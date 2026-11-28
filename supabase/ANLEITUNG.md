@@ -186,6 +186,18 @@ alles wie vorher über die Abfrage.
 4. **Rückweg:** zuerst `ONLINE_REALTIME = false` veröffentlichen, dann `supabase/online-realtime-zurueck.sql`, aber nur
    wenn Schritt 1 „hinzugefuegt“ gemeldet hat. Es gehen keine Daten verloren.
 
+**Grenzen und Schlüssel:**
+- Im Gratis-Tarif erlaubt Supabase Realtime **200 gleichzeitige Verbindungen**, Pro 500 (Quelle: Supabase-Doku
+  „Realtime Limits“, https://supabase.com/docs/guides/realtime/limits, abgerufen 28.11.2026). Jede offene, sichtbare
+  Online-Partie belegt eine Verbindung; ein verborgener Tab schließt sie.
+- Ist die Grenze voll, lehnt Supabase ab (Fehler `too_many_connections`). Die App wertet das wie jeden Abbruch: Kanal
+  „weg“, sofort eine Abfrage, danach der heutige 600-ms-Takt, neuer Versuch nach 1 s, 2 s ... höchstens alle 30 s. Die
+  Partie läuft also weiter, nur ohne Sofort-Meldung (Test „Beitritt abgelehnt“ und „Kanal weg“ in
+  `tests/online.test.mjs`).
+- Der `apikey` in der WebSocket-Adresse ist der **öffentliche** Schlüssel aus `js/konto-config.js` (derselbe wie bei
+  jeder REST-Abfrage), kein Geheimnis. Wer welche Partie lesen darf, entscheidet allein das Benutzer-Token und die
+  Lese-Policy.
+
 ### Anti-Cheat Etappe 0 (Stand 29.10.2026): bitte neu einspielen
 
 **Für Flo, seit Etappe 1a wichtig: zuerst die Edge Function `online-zug` hochladen**, erst danach
