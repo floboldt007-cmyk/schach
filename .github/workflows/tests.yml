@@ -131,6 +131,8 @@ jobs:
         run: node tests/server-karte-titel.test.mjs
       - name: Gegner-sieht-Besitz-Vorschlag pruefen (nicht eingespielt; Koenig, Kronli, Erfinder-Rahmen nur mit Stueck, Sperr-Rueckweg)
         run: node tests/server-karte-besitz-sicht.test.mjs
+      - name: Erfinder-Banner-Vorschlag pruefen (nicht eingespielt; Beleg in banner_besitz nur ueber das Sonderstueck, RLS-Test, Rueckweg)
+        run: node tests/server-erfinder-banner.test.mjs
       - name: Benutzername-Monatssperre pruefen (nicht eingespielt; Sperre, Besitzer frei, RLS-Test, Rueckweg)
         run: node tests/server-benutzername-sperre.test.mjs
       - name: Benutzername-Haken pruefen (nicht eingespielt; Haken + Frist beim Bestaetigen, name_frei, Verwaltung, RLS-Test, Rueckweg)

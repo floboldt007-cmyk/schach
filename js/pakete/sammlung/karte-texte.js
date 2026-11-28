@@ -26,6 +26,7 @@ registriereTexte('p-karte', {
     'b.start': 'Erster Zug', 'b.saison-holz': 'Squire-Banner', 'b.saison-bronze': 'Knight-Banner', 'b.saison-silber': 'Warden-Banner',
     'b.saison-gold': 'Baron-Banner', 'b.saison-diamant': 'Sovereign-Banner', 'b.saison-krone': 'Crownmate-Banner',
     'b.erfolg-raetselmeister': 'Rätselmeister', 'b.erfolg-seriensieger': 'Seriensieger', 'b.erfolg-turmbezwinger': 'Turmbezwinger',
+    'b.erfinder-blatt-0': 'Erfinder-Banner',
     'b.weg.saison': 'Aus der Liga: Platz 1 der Wochen-Gruppe oder erster Aufstieg',
     'b.weg.stufe': 'Aus der Liga: Platz 1 in {stufe} oder Aufstieg nach {stufe}', 'b.weg.stufeUnten': 'Aus der Liga: Platz 1 einer Gruppe in {stufe}', 'b.weg.erfolg': 'Gold-Stufe: {name}',
     // R19 Season auf der Karte des Gegners: bestes Abzeichen und ein selbst gewaehlter Titel (Flo 14.11.2026)
@@ -53,6 +54,7 @@ registriereTexte('p-karte', {
     'b.start': 'First move', 'b.saison-holz': 'Squire banner', 'b.saison-bronze': 'Knight banner', 'b.saison-silber': 'Warden banner',
     'b.saison-gold': 'Baron banner', 'b.saison-diamant': 'Sovereign banner', 'b.saison-krone': 'Crownmate banner',
     'b.erfolg-raetselmeister': 'Puzzle master', 'b.erfolg-seriensieger': 'Streak winner', 'b.erfolg-turmbezwinger': 'Tower breaker',
+    'b.erfinder-blatt-0': 'Inventor banner',
     'b.weg.saison': 'From the league: first place in the weekly group or a first promotion',
     'b.weg.stufe': 'From the league: first place in {stufe} or promotion to {stufe}', 'b.weg.stufeUnten': 'From the league: first place in a {stufe} group', 'b.weg.erfolg': 'Gold tier: {name}',
     'saison.abzeichen': 'S{n} · {stufe}', 'saison.abzeichenLang': 'Best season badge: Season {n}, {stufe}',

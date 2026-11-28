@@ -18,6 +18,10 @@
     "daten-schema.sql": {
       "pflicht": "jetzt"
     },
+    "erfinder-banner-schema.sql": {
+      "pflicht": "warnung",
+      "pflicht_ab": "Erfinder-Banner (T-054) eingespielt; danach jetzt (bis dahin fehlt karte_sonder_banner)"
+    },
     "freunde-schema.sql": {
       "pflicht": "jetzt"
     },

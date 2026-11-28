@@ -157,6 +157,7 @@ if (ansicht) {
   pruefe('verdientes Banner gesperrt, vergebenes an', /data-banner="saison-holz" aria-pressed="true" disabled/.test(manuell)
     && /data-banner="saison-gold" aria-pressed="true">/.test(manuell), manuell.match(/data-banner="saison-(holz|gold)"[^>]*>/g));
   pruefe('Start-Banner nicht vergebbar', !ansicht.VERGEBBAR.includes('start') && ansicht.VERGEBBAR.includes('erfolg-turmbezwinger'));
+  pruefe('Erfinder-Banner nicht vergebbar (T-054: Beleg nur ueber das Sonderstueck)', !ansicht.VERGEBBAR.includes('erfinder-blatt-0'));
   const ohne = ansicht.kontoAnsicht(boese, { premium: false, abo: null, editionen: [], sonderstuecke: [], banner: [] });
   pruefe('ohne Premium: kein Zuruecknehmen', ohne.includes('data-tage="365"') && !ohne.includes('premium-weg') && ohne.includes(DE['k.keineKaeufe']));
   const prot = ansicht.protokollAnsicht([{ am: '2026-11-13T10:00:00Z', was: 'name', nachher: { benutzername: '<s>' } }]);
