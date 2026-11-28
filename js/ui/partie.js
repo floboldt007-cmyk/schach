@@ -129,7 +129,7 @@ import { BOTS, botNachId, botZug, botSatz, staerkeFuerElo, ANLASS_NACH_ERGEBNIS 
 import { zugZufall } from '../tag.js';
 import {
   bewerteZug, analysierePartie, klassifiziere, gewinnChance, sanDeutsch, sanAnzeige, materialBilanz, seitenGenauigkeit, warKnapp, coachKern,
-  analyseSchluessel,
+  analyseSchluessel, ANALYSE_KNOTEN,
 } from '../review.js';
 import { eroeffnung, eroeffnungsAnzeige, eroeffnungVorbereiten } from '../openings.js';
 import { klang, klassenKlang } from '../sounds.js';
@@ -1262,8 +1262,10 @@ export function zeige(root, params, app) {
     const p = bewertungsEngine()
       .then((e) => {
         eintrag.engine = e;
+        // derselbe Knoten-Deckel wie die Spielanalyse (T-021): so endet die Suche meist am Deckel statt an der Zeit,
+        // und die Analyse am Ende nimmt das Ergebnis ohne neue Suche (review.js ausVorab); movetime bleibt Notbremse
         return e.analyse(fen, {
-          depth: tiefe(), multipv: 2, movetime: stau ? LIVE_STAU_MS : LIVE_MAX_MS, prioritaet: eintrag.vorne ? 'vorne' : undefined,
+          depth: tiefe(), multipv: 2, nodes: ANALYSE_KNOTEN, movetime: stau ? LIVE_STAU_MS : LIVE_MAX_MS, prioritaet: eintrag.vorne ? 'vorne' : undefined,
           beiTiefe: () => { eintrag.laeuft = true; },
         });
       })
@@ -2970,7 +2972,8 @@ export function zeige(root, params, app) {
 
   (async () => {
     if (!laufend) {
-      app.vorab.clear();
+      // app.vorab wird nicht mehr geleert (T-021): der Vorab-Speicher ist gedeckelt und dauerhaft, damit Verlauf,
+      // Neuladen und Nachholen die Live-Suchen dieser und frueherer Partien wiederfinden
       speichereLaufend();
     }
     // Begruessung nur zum Start, nicht beim Fortsetzen mitten in der Partie

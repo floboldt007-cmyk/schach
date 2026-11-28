@@ -62,6 +62,7 @@
 import { protokolliere, merkeEngineStart } from './protokoll.js';
 import * as erweiterungen from './erweiterungen.js';
 import { Engine } from './engine.js';
+import { erstelleVorabSpeicher } from './vorab-speicher.js';
 import { klang } from './sounds.js';
 import { setzeSymbole } from './board.js';
 import { SYMBOLE } from './symbole.js';
@@ -955,9 +956,13 @@ export const app = {
   meldung,
   frage,
   schliesseDialog,
-  vorab: new Map(),
+  // gerechnete Stellungen (Live-Bewertung, Analyse), dauerhaft und gedeckelt (T-021, js/vorab-speicher.js)
+  vorab: erstelleVorabSpeicher(),
   test: TEST,
 };
+// "Alles loeschen" leert auch die gerechneten Stellungen im Arbeitsspeicher (sonst schriebe der Vorab-Speicher sie
+// beim naechsten Sichern zurueck)
+hoere('speicher:zurueckgesetzt', () => app.vorab.clear());
 
 // ---------- Service Worker (offline, Updates; Bau C) ----------
 // Nur ueber https oder localhost, Fehler bleiben still. Mit ?test nur zusammen mit ?sw, weil

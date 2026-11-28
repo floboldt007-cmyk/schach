@@ -996,7 +996,8 @@ function pruefeAnalyse(a, fen) {
 // opts.analyseVorher/analyseNachher: schon gerechnete Analysen, die Engine rechnet dann nur den Rest.
 export async function bewerteZug(engine, fenVorher, zug, opts = {}) {
   const { tiefe = 14, multipv = 2, analyseVorher = null, analyseNachher = null, buch = false, eroeffnung: name = null,
-    gegnerKlasse = null, vorigerZug = null, vorigerSchlag, du = true, ply = null } = opts;
+    gegnerKlasse = null, vorigerZug = null, vorigerSchlag, du = true, ply = null, knoten = ANALYSE_KNOTEN } = opts;
+  const grenzen = suchGrenzen(tiefe, multipv, knoten);
   const c = neuesBrett(fenVorher);
   if (!c) throw new Error('Ungültige Stellung: ' + fenVorher);
   const anzahl = c.moves().length;
@@ -1007,10 +1008,10 @@ export async function bewerteZug(engine, fenVorher, zug, opts = {}) {
   const passt = (a, fen, n) => a && !a.abgebrochen && a.lines && a.lines.length >= n
     && analyseSchluessel(a.fen || fen) === analyseSchluessel(fen);
   const aV = pruefeAnalyse(passt(analyseVorher, fenVorher, Math.min(multipv, anzahl)) ? analyseVorher
-    : await engine.analyse(fenVorher, { depth: tiefe, multipv }), fenVorher);
+    : await engine.analyse(fenVorher, grenzen), fenVorher);
   const anzahlNachher = c.moves().length;
   const aN = pruefeAnalyse(passt(analyseNachher, fenNachher, Math.min(1, anzahlNachher)) ? analyseNachher
-    : await engine.analyse(fenNachher, { depth: tiefe, multipv }), fenNachher);
+    : await engine.analyse(fenNachher, grenzen), fenNachher);
   const vorher = typeof vorigerZug === 'string' && vorigerSchlag != null
     ? { lan: vorigerZug, to: vorigerZug.slice(2, 4), captured: vorigerSchlag ? 'x' : undefined }
     : vorigerZug;
@@ -1024,15 +1025,32 @@ export async function bewerteZug(engine, fenVorher, zug, opts = {}) {
 
 // Schon gerechnete Analyse (z. B. aus der Live-Bewertung) wiederverwenden.
 // vorab: Map oder Objekt, Schluessel = analyseSchluessel(fen), Wert = Analyse.
-function ausVorab(vorab, fen, multipv, minTiefe) {
+// Genommen wird eine Analyse ab minTiefe ODER eine, deren Suche der Knoten-Deckel beendet hat (grund 'knoten') mit
+// mindestens so vielen Knoten wie heute verlangt: die ist genau so viel wert wie eine neue Suche (T-021). Eine Suche,
+// die nur die Zeit (movetime im Stau) beendet hat, bleibt flach und wird neu gerechnet.
+function ausVorab(vorab, fen, multipv, minTiefe, knoten = 0) {
   if (!vorab) return null;
   const s = analyseSchluessel(fen);
   const a = typeof vorab.get === 'function' ? vorab.get(s) : vorab[s];
   if (!a || a.abgebrochen || !Array.isArray(a.lines) || !a.lines.length || !a.lines[0].eval) return null;
   const c = neuesBrett(fen);
   const anzahl = c ? c.moves().length : 0;
-  if (anzahl > 0 && (a.lines.length < Math.min(multipv, anzahl) || !((a.depth ?? a.lines[0].depth ?? 0) >= minTiefe))) return null;
-  return a;
+  if (anzahl === 0) return a;
+  if (a.lines.length < Math.min(multipv, anzahl)) return null;
+  if ((a.depth ?? a.lines[0].depth ?? 0) >= minTiefe) return a;
+  if (knoten > 0 && a.grund === 'knoten' && a.knotenGrenze >= knoten) return a;
+  return null;
+}
+
+// Knoten-Deckel je Stellung (T-021, 28.11.2026): Stockfish sucht bis zur Wunschtiefe ODER bis zu so vielen Knoten,
+// was zuerst kommt. Ohne Deckel brauchte eine Partie kalt am PC 58 s, die teuerste Stellung allein 4,8 s; auf dem
+// Handy ein Vielfaches. Gleich fuer Analyse, Live-Bewertung, Nachholen und Liste, damit Live-Suchen wiederverwendbar
+// sind. Wert gemessen mit werkzeuge/analyse-tempo.mjs (Messreihe und Klassen-Abweichung im PR zu T-021).
+export const ANALYSE_KNOTEN = 100000;
+
+// Suchgrenzen fuer engine.analyse; knoten 0 = ohne Deckel (nur Tiefe)
+function suchGrenzen(tiefe, multipv, knoten) {
+  return knoten > 0 ? { depth: tiefe, multipv, nodes: knoten } : { depth: tiefe, multipv };
 }
 
 // So viele Zuege ordnet analysierePartie mit stueckeln am Stueck ein (ca. 25 ms im Desktop-Browser)
@@ -1044,11 +1062,17 @@ const STUECK_ZUEGE = 10;
 //         vorab (Map analyseSchluessel -> Analyse, z. B. aus der Live-Bewertung), vorabMinTiefe = 1,
 //         vorabMerken (true: neu gerechnete Analysen auch in vorab ablegen, fuer einen Abbruch mit Neustart),
 //         stueckeln (true: beim Nachspielen und Einordnen der Zuege den Hauptthread regelmaessig per
-//         setTimeout freigeben, fuer das stille Nachholen; das Ergebnis ist dasselbe) }
+//         setTimeout freigeben, fuer das stille Nachholen; das Ergebnis ist dasselbe),
+//         knoten (Knoten-Deckel je Stellung, Standard ANALYSE_KNOTEN, 0 = ohne),
+//         beiZug(eintrag, i, gesamt) (T-021: jeder Zug, sobald die Stellung danach gerechnet ist, fuer die Anzeige
+//         Zug fuer Zug; der Eintrag ist derselbe wie spaeter in review.zuege) }
 // Abbruch: signal.abort() oder engine.stop() -> Promise wird mit Fehler (fehler.abgebrochen) abgelehnt.
 export async function analysierePartie(engine, zuege, opts = {}) {
   const tiefe = opts.tiefe ?? 16;
   const multipv = opts.multipv ?? 2;
+  const knoten = opts.knoten ?? ANALYSE_KNOTEN;
+  const grenzen = suchGrenzen(tiefe, multipv, knoten);
+  const beiZug = typeof opts.beiZug === 'function' ? opts.beiZug : null;
   const startFen = opts.startFen || START_FEN;
   const beiFortschritt = typeof opts.beiFortschritt === 'function' ? opts.beiFortschritt : null;
 
@@ -1083,40 +1107,48 @@ export async function analysierePartie(engine, zuege, opts = {}) {
   };
   melde(0);
   const analysen = [];
-  const signal = opts.signal || null;
-  const stopp = () => { try { if (typeof engine.stop === 'function') engine.stop(); } catch (e) { /* egal */ } };
-  if (signal) signal.addEventListener('abort', stopp, { once: true });
-  try {
-    for (let k = 0; k < fens.length; k++) {
-      if (signal && signal.aborted) throw abbruch();
-      const alt = ausVorab(opts.vorab, fens[k], multipv, opts.vorabMinTiefe ?? 1);
-      const a = alt || await engine.analyse(fens[k], { depth: tiefe, multipv });
-      if (signal && signal.aborted) throw abbruch();
-      analysen.push(pruefeAnalyse(a, fens[k]));
-      if (!alt && opts.vorabMerken && opts.vorab && typeof opts.vorab.set === 'function') opts.vorab.set(analyseSchluessel(fens[k]), a);
-      melde(k + 1);
-    }
-  } finally {
-    if (signal) signal.removeEventListener('abort', stopp);
-  }
-
-  // Zuege einordnen (mit stueckeln in Portionen, dazwischen ist der Hauptthread frei)
   const eintraege = [];
-  for (let i = 0; i < daten.length; i++) {
-    if (opts.stueckeln && i > 0 && i % STUECK_ZUEGE === 0) {
-      await pause();
-      if (signal && signal.aborted) throw abbruch();
-    }
+  // Zug i einordnen, sobald die Stellungen davor und danach gerechnet sind (T-021: so kann die Anzeige Zug fuer Zug
+  // mitwachsen; vorher lief das in einer zweiten Schleife nach allen Suchen, das Ergebnis ist dasselbe)
+  const ordneEin = (i) => {
     const x = daten[i];
     const du = !opts.spielerFarbe || opts.spielerFarbe === x.zug.color;
-    eintraege.push(baueEintrag({
+    const eintrag = baueEintrag({
       ply: i, fenVorher: x.fenVorher, fenNachher: x.fenNachher, zug: x.zug,
       aV: analysen[i], aN: analysen[i + 1],
       buch: !!er.buch[i], name: er.namen[i] || er.name,
       gegnerKlasse: i > 0 ? eintraege[i - 1].klasse : null,
       vorigerZug: i > 0 ? daten[i - 1].zug : null,
       du,
-    }));
+    });
+    eintraege.push(eintrag);
+    if (beiZug) {
+      try { beiZug(eintrag, i, daten.length); } catch (e) { /* Anzeige-Fehler ignorieren */ }
+    }
+  };
+  const signal = opts.signal || null;
+  const stopp = () => { try { if (typeof engine.stop === 'function') engine.stop(); } catch (e) { /* egal */ } };
+  if (signal) signal.addEventListener('abort', stopp, { once: true });
+  try {
+    for (let k = 0; k < fens.length; k++) {
+      if (signal && signal.aborted) throw abbruch();
+      const alt = ausVorab(opts.vorab, fens[k], multipv, opts.vorabMinTiefe ?? 1, knoten);
+      const a = alt || await engine.analyse(fens[k], grenzen);
+      if (signal && signal.aborted) throw abbruch();
+      analysen.push(pruefeAnalyse(a, fens[k]));
+      if (!alt && opts.vorabMerken && opts.vorab && typeof opts.vorab.set === 'function') opts.vorab.set(analyseSchluessel(fens[k]), a);
+      melde(k + 1);
+      if (k > 0) {
+        // mit stueckeln in Portionen einordnen, dazwischen ist der Hauptthread frei (Vorab-Treffer laufen ohne await)
+        if (opts.stueckeln && k > 1 && (k - 1) % STUECK_ZUEGE === 0) {
+          await pause();
+          if (signal && signal.aborted) throw abbruch();
+        }
+        ordneEin(k - 1);
+      }
+    }
+  } finally {
+    if (signal) signal.removeEventListener('abort', stopp);
   }
 
   // Genauigkeit je Seite (volatilitaetsgewichtet + harmonisch)

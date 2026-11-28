@@ -665,6 +665,8 @@ async function testeOptionen(seite, h, fehler) {
 async function testeNebenlaeufig(seite, h, fehler) {
   gruppe = 'Nebenläufig';
   await seite.evaluate(() => {
+    // kalt anfangen: der Vorab-Speicher bleibt seit T-021 ueber Partien erhalten, sonst ist Zug 1 schon gerechnet
+    window.__app.vorab.clear();
     window.__test = { maxWarten: 0, botPause: 30, botZug: () => window.__partie.chess().moves({ verbose: true }).map((m) => m.lan).sort()[0] };
   });
   await h.starte({ botId: 'benno', farbe: 'w' });
@@ -1106,27 +1108,30 @@ async function testeNachpruefung(browser) {
         const t = window.__tiefe;
         const k = fen.split(' ').slice(0, 4).join(' ');
         if (!o.movetime) { t.nachher.push(k); return orig(fen, o); }
-        return orig(fen, t.flach ? { ...o, depth: 4 } : o).then((a) => { if (a && !a.abgebrochen && !a.ende) t.live[k] = a.depth; return a; });
+        // T-021: mit Grund; eine Suche, die der Knoten-Deckel beendet hat, ist vollwertig, auch unter Tiefe 14
+        return orig(fen, t.flach ? { ...o, depth: 4 } : o).then((a) => { if (a && !a.abgebrochen && !a.ende) t.live[k] = { d: a.depth, grund: a.grund }; return a; });
       };
     });
     for (const flach of [true, false]) {
-      await seite.evaluate((f) => { window.__tiefe.flach = f; window.__tiefe.live = {}; }, flach);
+      // je Runde kalt: der Vorab-Speicher ueberlebt seit T-021 die neue Partie (dieselbe Schaefer-Partie waere sonst
+      // schon gerechnet und es gaebe keine Live-Suche zu pruefen)
+      await seite.evaluate((f) => { window.__tiefe.flach = f; window.__tiefe.live = {}; window.__app.vorab.clear(); }, flach);
       await schaeferBisMatt(seite, h);
       await seite.evaluate(() => { window.__tiefe.nachher = []; });
       await h.zugTippen('h5f7');
       await seite.waitForSelector('.ergebnis-overlay.gefuellt:not(.vorlaeufig)', { timeout: 60000 });
       const r = await seite.evaluate(() => {
         const t = window.__tiefe;
-        const vorab = [...window.__app.vorab.entries()].map(([k, a]) => [k, a.depth, a.ende || null]);
+        const vorab = [...window.__app.vorab.entries()].map(([k, a]) => [k, a.depth, a.ende || null, a.grund || null]);
         const id = JSON.parse(localStorage.getItem('schach-arena:v1:partien'))[0].id;
         return { live: t.live, nachher: [...new Set(t.nachher)], vorab, review: localStorage.getItem('schach-arena:v1:review:' + id) != null };
       });
-      const flachLive = Object.entries(r.live).filter(([, d]) => d < 14).map(([k]) => k).sort();
+      const flachLive = Object.entries(r.live).filter(([, x]) => x.d < 14 && x.grund !== 'knoten').map(([k]) => k).sort();
       if (flach) {
         pruefe('Flache Live-Suchen (Tiefe 4 statt 14) rechnet die Analyse neu', flachLive.length >= 6
           && JSON.stringify(r.nachher.slice().sort()) === JSON.stringify(flachLive), JSON.stringify({ flachLive: flachLive.length, nachher: r.nachher.length }));
-        pruefe('Danach liegen alle Stellungen mit voller Tiefe vor (vorabMerken)', r.vorab.length >= 7 && r.vorab.every(([, d, ende]) => ende || d >= 14),
-          JSON.stringify(r.vorab.filter(([, d, ende]) => !ende && d < 14)));
+        pruefe('Danach liegen alle Stellungen mit voller Tiefe vor (vorabMerken)', r.vorab.length >= 7 && r.vorab.every(([, d, ende, grund]) => ende || d >= 14 || grund === 'knoten'),
+          JSON.stringify(r.vorab.filter(([, d, ende, grund]) => !ende && d < 14 && grund !== 'knoten')));
       } else {
         pruefe('Normalfall: tiefe Live-Suchen werden wiederverwendet, nur flache neu gerechnet', Object.keys(r.live).length >= 6
           && JSON.stringify(r.nachher.slice().sort()) === JSON.stringify(flachLive), JSON.stringify({ live: Object.keys(r.live).length, flachLive, nachher: r.nachher }));

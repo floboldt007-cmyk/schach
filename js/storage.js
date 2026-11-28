@@ -72,6 +72,7 @@ import { BOTS, botNachId, endgegnerDerWelt } from './bots.js';
 import { sende } from './ereignisse.js';
 import { kompaktReview, ergaenzeReviewFelder, begrenzeLeistung } from './review.js';
 import { t as uebersetze } from './sprache.js';
+import { VORAB_SCHLUESSEL } from './vorab-speicher.js';
 
 // Zug-Klassen (wie review.js KLASSEN), zum Pruefen gespeicherter Daten
 const KLASSEN_LISTE = ['brillant', 'stark', 'bester', 'exzellent', 'gut', 'buch', 'ungenau', 'fehler', 'verpasst', 'patzer', 'erzwungen'];
@@ -1115,5 +1116,7 @@ export function setzeZurueck({ mitEinstellungen = false } = {}) {
     }
   } catch (e) { /* egal */ }
   for (const k of weg) entferne(k);
+  // der Vorab-Speicher (gerechnete Stellungen, js/vorab-speicher.js) liegt bewusst ausserhalb des Praefixes
+  entferne(VORAB_SCHLUESSEL);
   try { sende('speicher:zurueckgesetzt', { mitEinstellungen: !!mitEinstellungen }); } catch (e) { /* egal */ }
 }
