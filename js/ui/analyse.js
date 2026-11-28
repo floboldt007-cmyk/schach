@@ -797,6 +797,11 @@ export function zeige(root, params = {}, app) {
     const z = neu >= 0 ? st.zuege[neu] : null;
     const fen = st.fens[neu + 1];
     const b = st.brett;
+    // Ein Takt je Zug (R32, T-032): ein Schritt des Abspielens laesst das Abzeichen ruhig nach der Figur einblenden
+    // (css/analyse.css .an-auto). Die Klasse haengt am Schritt, nicht am Zustand "laeuft": haelt das Abspielen an diesem
+    // Zug an (Schluesselmoment, Ende), bliebe sonst der Hupf ohne Warten (Kaltreview #313). Erst ein Schritt von Hand
+    // nimmt sie weg; sein Abzeichen ist ein neues Element und bekommt den Hupf wie bisher.
+    sec.classList.toggle('an-auto', auto);
     b.setzeStellung(fen, {
       // reduzierte Bewegung: die Figuren stehen sofort (Standbild), auch beim Abspielen
       animieren: animieren ?? (Math.abs(schritt) === 1 && !reduziert()),
@@ -1108,8 +1113,7 @@ export function zeige(root, params = {}, app) {
     k.setAttribute('aria-pressed', laeuft ? 'true' : 'false');
     k.setAttribute('aria-label', t(laeuft ? 'analyse.an.navi.anhalten' : 'analyse.an.navi.abspielen'));
     k.classList.toggle('laeuft', laeuft);
-    // Ein Takt je Zug: die Figur gleitet ruhig, das Abzeichen kommt erst, wenn sie steht (css/analyse.css .an-auto)
-    sec.classList.toggle('an-auto', laeuft);
+    // Beim Abspielen gleitet die Figur ruhig (BEW.kommt), von Hand kurz wie bisher; .an-auto setzt springe() je Schritt
     if (st.brett && laeuft) st.brett.setzeDauer(BEW.kommt);
     else if (st.brett) st.brett.setzeDauer(HAND_DAUER);
   }

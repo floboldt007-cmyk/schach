@@ -107,7 +107,9 @@ pruefe('Bildschirmwechsel: neuer Inhalt blendet ein (BEW.kommt, gleiten)', /anim
 const analyse = lies('js/ui/analyse.js');
 pruefe('Analyse-Abspielen: Figur gleitet BEW.kommt', /setzeDauer\(BEW\.kommt\)/.test(analyse));
 pruefe('Analyse-Abspielen: Handschritt wieder kurz', /setzeDauer\(HAND_DAUER\)/.test(analyse));
-pruefe('Analyse-Abspielen: Klasse an-auto waehrend des Abspielens', /classList\.toggle\('an-auto', laeuft\)/.test(analyse));
+pruefe('Analyse-Abspielen: Klasse an-auto je Schritt (springe), nicht am Zustand laeuft', /classList\.toggle\('an-auto', auto\)/.test(analyse)
+  && !/classList\.toggle\('an-auto', laeuft\)/.test(analyse));
+// Das zeitliche Verhalten (Abzeichen erst nach der Figur, auch am Halt) prueft tests/r32-abspielen-takt.test.mjs im Browser
 
 const fehler = ergebnisse.filter((e) => !e.ok);
 console.log(`\n${ergebnisse.length - fehler.length}/${ergebnisse.length} ok`);
