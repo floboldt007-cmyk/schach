@@ -5,6 +5,11 @@ registriereTexte('p-sammlung', {
   de: {
     an: 'Ausgerüstet', frei: 'Freigeschaltet', geschafft: 'Geschafft',
     bretter: 'Bretter', klaenge: 'Klänge', erfolge: 'Erfolge',
+    // R32 (Flo 28.11.2026): Shop-Stücke im Inventar, Zug-Animationen und Sieg-Effekte, "Ansehen"
+    nichtGekauft: 'Noch nicht gekauft', zugEffekte: 'Zug-Animationen', siegEffekte: 'Sieg-Effekte',
+    zugEffekteHinweis: 'Läuft online nach jedem deiner Züge, bei weniger Bewegung nie.',
+    siegEffekteHinweis: 'Läuft nach deinem Sieg, nach dem Finisher. Bei weniger Bewegung nie.',
+    'ansehen.nochmal': 'Nochmal', 'ansehen.finisherText': 'So sieht dein Sieg mit diesem Finisher aus.',
     'brett.nacht': 'Nacht', 'brett.gruen': 'Grün', 'brett.holz': 'Holz',
     'brett.kuerbis': 'Kürbis', 'brett.frost': 'Frost', 'brett.marmor': 'Marmor', 'brett.nussbaum': 'Nussbaum', 'brett.thron': 'Thron', 'brett.acker': 'Acker', 'brett.moos': 'Moos', 'brett.pflaster': 'Pflaster', 'brett.brandung': 'Brandung', 'brett.tiefsee': 'Tiefsee',
     // 65 Bretter (Flo 14.11.2026), erst im Labor
@@ -122,6 +127,10 @@ registriereTexte('p-sammlung', {
   en: {
     an: 'Equipped', frei: 'Unlocked', geschafft: 'Done',
     bretter: 'Boards', klaenge: 'Sounds', erfolge: 'Achievements',
+    nichtGekauft: 'Not owned yet', zugEffekte: 'Move animations', siegEffekte: 'Victory effects',
+    zugEffekteHinweis: 'Plays online after each of your moves, never with reduced motion.',
+    siegEffekteHinweis: 'Plays after your win, after the finisher. Never with reduced motion.',
+    'ansehen.nochmal': 'Again', 'ansehen.finisherText': 'This is how your win looks with this finisher.',
     'brett.nacht': 'Night', 'brett.gruen': 'Green', 'brett.holz': 'Wood',
     'brett.kuerbis': 'Pumpkin', 'brett.frost': 'Frost', 'brett.marmor': 'Marble', 'brett.nussbaum': 'Walnut', 'brett.thron': 'Throne', 'brett.acker': 'Farmland', 'brett.moos': 'Moss', 'brett.pflaster': 'Cobblestone', 'brett.brandung': 'Surf', 'brett.tiefsee': 'Deep sea',
     // 65 Bretter (Flo 14.11.2026), erst im Labor

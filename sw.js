@@ -7,8 +7,8 @@
 //   node tests/sw.test.mjs --aktualisieren   (zaehlt hoch und setzt STAND neu).
 // Die neue Version wartet, bis die App neu startet oder Flo im Hinweis "Neu laden" tippt
 // (Nachricht 'aktivieren', siehe js/app.js).
-const VERSION = 391;
-const STAND = '94af7b8a19ee';   // Pruefsumme ueber alle DATEIEN (tests/sw.test.mjs prueft sie)
+const VERSION = 394;
+const STAND = '9acf5f963d03';   // Pruefsumme ueber alle DATEIEN (tests/sw.test.mjs prueft sie)
 const PRAEFIX = 'schach-arena-';
 const CACHE = PRAEFIX + 'v' + VERSION;
 const BASIS = new URL('./', self.location).pathname;   // z. B. /schach/
@@ -78,6 +78,7 @@ const DATEIEN = [
   'js/pakete/sammlung/index.js',
   'js/pakete/sammlung/shop.js',
   'js/pakete/sammlung/shop-entwurf.js',
+  'js/pakete/sammlung/ansehen.js',
   'js/pakete/sammlung/erfinder.js',
   'js/pakete/sammlung/profil.js',
   'js/pakete/sammlung/titel.js',
@@ -233,6 +234,7 @@ const DATEIEN = [
   'js/profil.js', 'js/rahmen-kunst.js', 'js/sammlung-kunst.js', 'js/kreaturen-kunst.js', 'js/emote-kunst.js', 'js/titel-kunst.js',
   'js/sonderstuecke.js', 'js/labor.js', 'js/brett-flaechen.js', 'js/brett-motive.js', 'js/brett-motive-v4.js',
   'js/figurensatz.js',
+  'js/ausruestung.js',
   'js/abo.js',
   'js/verwaltung.js',
   'js/pakete/abo/index.js',
@@ -977,6 +979,7 @@ const KERN = [
   'js/sonderstuecke.js',
   'js/labor.js',
   'js/figurensatz.js',
+  'js/ausruestung.js',
   'js/abo.js',
   'js/verwaltung.js',
   'js/pakete/verwaltung/index.js',
