@@ -20,7 +20,6 @@ import { figurenPfad, satzPfad } from '../figurensatz.js';
 import { kopfBretter, vorratName } from '../ausruestung.js';
 import { meldeEffekte, effekteDerPartie, gegnerEffekteAn } from '../gegner-effekte.js';
 import { spieleZugEffekt, eigenerZugEffekt } from '../zug-effekt.js';
-import { spieleSiegEffekt, eigenerSiegEffekt } from '../sieg-effekt.js';
 import { sanAnzeige, materialBilanz } from '../review.js';
 import { sitzung, ladeProfil, kontoFreigeschaltet, bestaetigteNamen, hatHaken, hakenHtml } from '../konto.js';
 import * as online from '../online.js';
@@ -1009,10 +1008,16 @@ export function zeige(root, params, app) {
     }
   }
   // Sieg-Effekt aus der Sammlung (js/sieg-effekt.js); die Lichtsaeule steht auf dem Koenig des Verlierers
+  // erst nach dem Sieg geladen, nicht im Kern des ersten Besuchs (sw-erstbesuch: jede Kern-Datei kostet Zeit)
   function siegFx(verlierer) {
     const ebene = inhalt.querySelector('.on-effekte');
-    const id = eigenerSiegEffekt(app.einstellungen());
-    if (!ebene || !brett || id === 'aus') return;
+    if (!ebene || !brett) return;
+    import('../sieg-effekt.js').then(({ spieleSiegEffekt, eigenerSiegEffekt }) => {
+      const id = eigenerSiegEffekt(app.einstellungen());
+      if (id !== 'aus') siegFxSpielen(spieleSiegEffekt, ebene, id, verlierer);
+    }).catch(() => {});
+  }
+  function siegFxSpielen(spieleSiegEffekt, ebene, id, verlierer) {
     let koenigFeld = null;
     for (const reihe of chess.board()) for (const f of reihe) if (f && f.type === 'k' && f.color === verlierer) koenigFeld = f.square;
     const feld = (f) => {

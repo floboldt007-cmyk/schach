@@ -126,7 +126,6 @@ import { Chess } from '../../vendor/chess/chess.js';
 import { Brett, zielKarte, symbolSvg } from '../board.js';
 import { figurenPfad } from '../figurensatz.js';
 import { kopfBretter, vorratName } from '../ausruestung.js';
-import { spieleSiegEffekt, eigenerSiegEffekt } from '../sieg-effekt.js';
 import { BOTS, botNachId, botZug, botSatz, staerkeFuerElo, ANLASS_NACH_ERGEBNIS } from '../bots.js';
 import { zugZufall } from '../tag.js';
 import {
@@ -2002,14 +2001,17 @@ export function zeige(root, params, app) {
     return Number.isFinite(t) ? t : MATT_HOOK_WARTEN_MS;
   };
   // R32: Sieg-Effekt aus der Sammlung (js/sieg-effekt.js), die Lichtsaeule steht auf dem Koenig des Verlierers
+  // erst nach dem Sieg geladen, nicht im Kern des ersten Besuchs (sw-erstbesuch: jede Kern-Datei kostet Zeit)
   function siegFx() {
-    const id = eigenerSiegEffekt(app.einstellungen());
-    if (id === 'aus') return;
     let koenigFeld = null;
     const verlierer = farbe === 'w' ? 'b' : 'w';
     for (const reihe of z.chess.board()) for (const f of reihe) if (f && f.type === 'k' && f.color === verlierer) koenigFeld = f.square;
-    spieleSiegEffekt({ ebene: effekteEl, feld: (f) => buehne.feld(f), id, koenigFeld })
-      .then((lief) => melde({ typ: 'sieg-effekt', id, lief })).catch(() => {});
+    import('../sieg-effekt.js').then(({ spieleSiegEffekt, eigenerSiegEffekt }) => {
+      const id = eigenerSiegEffekt(app.einstellungen());
+      if (id === 'aus') return;
+      return spieleSiegEffekt({ ebene: effekteEl, feld: (f) => buehne.feld(f), id, koenigFeld })
+        .then((lief) => melde({ typ: 'sieg-effekt', id, lief }));
+    }).catch(() => {});
   }
   async function mattHook(ergebnis) {
     // Ein Tipp gilt ab dem Mattzug: auch waehrend noch auf partie:beendet gewartet wird (der Finisher bekommt dann ein
