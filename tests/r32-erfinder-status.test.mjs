@@ -62,10 +62,24 @@ pruefe('deutscher Wortlaut wie von Flo bestellt', t('einstellungen.info.erfinder
   && t('einstellungen.info.erfinderFehlt') === 'Erfinder-Status: für dieses Konto nicht gefunden',
   [t('einstellungen.info.erfinderAktiv'), t('einstellungen.info.erfinderFehlt')]);
 
-const ein = readFileSync(path.join(WURZEL, 'js/ui/einstellungen.js'), 'utf8');
+// R32_EINSTELLUNGEN: anderen Stand der Datei pruefen (nur fuer die Rot-Probe gegen den alten Commit)
+const ein = readFileSync(process.env.R32_EINSTELLUNGEN || path.join(WURZEL, 'js/ui/einstellungen.js'), 'utf8');
 const lizenzEnde = ein.indexOf('</ul>', ein.indexOf('es-lizenzen'));
 const zeile = ein.indexOf('es-version');
 pruefe('Zeile steht ganz unten in "Info und Lizenzen" (nach der Lizenzliste)', zeile > lizenzEnde && lizenzEnde > 0, { zeile, lizenzEnde });
+
+// Kaltreview #311: die Zeile liest den Status bei JEDEM Malen neu und malt nach der Server-Antwort noch einmal
+// (sonst bliebe "wird geprueft" stehen, wenn die Antwort erst nach dem Oeffnen kommt)
+const zv = ein.slice(ein.indexOf('function zeigeVersion'), ein.indexOf('function ordne'));
+const maleKoerper = zv.slice(zv.indexOf('const male'), zv.indexOf('male();'));
+pruefe('zeigeVersion: male() liest den Status selbst (nicht einmal vorher)', /statusText\(\)|erfinderStatus\(\)/.test(maleKoerper), maleKoerper.slice(0, 200));
+pruefe('zeigeVersion: bei "offen" wird nach der Server-Antwort neu gemalt', /ladeSonderstuecke\(\)\.then\(male/.test(zv), 'kein ladeSonderstuecke().then(male');
+// dasselbe als Verhalten: offen -> Antwort kommt -> derselbe Aufruf liefert jetzt aktiv
+anmelden(); localStorage.removeItem(so.SONDER_SCHLUESSEL);
+const vorAntwort = status();
+merker([so.ERFINDER.titel]);
+pruefe('Status vor der Antwort offen, nach der Antwort aktiv (neu gelesen)', vorAntwort === 'offen' && status() === 'aktiv', [vorAntwort, status()]);
+localStorage.removeItem(SITZUNG_SCHLUESSEL); localStorage.removeItem(so.SONDER_SCHLUESSEL);
 
 // Pin fuer die Altgeraete auf Version 239 (Umzugs-Hinweis)
 const man = JSON.parse(readFileSync(path.join(WURZEL, 'manifest.webmanifest'), 'utf8'));

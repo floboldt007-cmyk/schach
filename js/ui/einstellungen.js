@@ -21,7 +21,7 @@ import { fuelle } from '../orte.js';
 import { SPRACHWAHL, t, sprache } from '../sprache.js';
 import { BOTS } from '../bots.js';
 import { sitzung, istAbgeglichen } from '../konto.js';
-import { istErfinder, erfinderStatus } from '../sonderstuecke.js';
+import { istErfinder, erfinderStatus, ladeSonderstuecke } from '../sonderstuecke.js';
 import '../sprachen/allgemein.js';
 import '../sprachen/einstellungen.js';
 import '../sprachen/bericht.js';
@@ -268,15 +268,19 @@ export function zeige(root, params = {}, app) {
     const el = sec.querySelector('.es-version');
     const STATUS_TEXT = { aktiv: 'info.erfinderAktiv', fehlt: 'info.erfinderFehlt', offen: 'info.erfinderOffen' };
     let version = '';
-    let status = '';
-    try { const s = erfinderStatus(); status = s ? E(STATUS_TEXT[s]) : ''; } catch (e) { /* ohne Status */ }
+    // Status bei jedem Malen neu lesen (Kaltreview #311): kommt die Server-Antwort nach dem Oeffnen, wird aus
+    // "wird geprueft" ohne Neuaufbau des Screens "aktiv" oder "nicht gefunden"
+    const statusText = () => { try { const s = erfinderStatus(); return s ? E(STATUS_TEXT[s]) : ''; } catch (e) { return ''; } };
     const male = () => {
       if (beendet || !el) return;
-      const text = [version, status].filter(Boolean).join(' · ');
+      const text = [version, statusText()].filter(Boolean).join(' · ');
       el.textContent = text;
       el.hidden = !text;
     };
     male();
+    try {
+      if (erfinderStatus() === 'offen') ladeSonderstuecke().then(male, male);
+    } catch (e) { /* ohne Status */ }
     import('../bericht.js').then((m) => m.swVersion()).then((v) => {
       if (v) version = E('info.version', { version: v.version });
       male();
