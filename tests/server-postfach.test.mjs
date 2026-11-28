@@ -1,0 +1,180 @@
+// Postfach (T-029, supabase/postfach-schema.sql, noch nicht eingespielt): fuehrt die echten Schemata in PGlite aus (ohne
+// Netz, ohne Supabase). Briefe entstehen nur auf dem Server (Begruessung beim Profil und einmal fuer Bestandskonten,
+// Aufstieg aus liga_belohnungen 'aufstieg-banner'), der Client kann keine anlegen, aendern oder loeschen und sieht nur
+// eigene. Abholen genau einmal: zweiter Aufruf 'schon_abgeholt', fremder Brief 'nicht_gefunden', Premium ohne Abo
+// 'premium'. Wiederholtes Einspielen legt nichts doppelt an, der Rueckweg nimmt alles heraus.
+// Lokal nur mit PGlite in node_modules (npm install --no-save --ignore-scripts @electric-sql/pglite@0.5.11).
+//   node tests/server-postfach.test.mjs
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const lies = (d) => readFileSync(path.join(WURZEL, d), 'utf8');
+let ok = 0;
+let gesamt = 0;
+function pruefe(name, bedingung, info) {
+  gesamt++;
+  if (bedingung) { ok++; console.log('ok     ' + name); } else console.log('FEHLER ' + name + (info !== undefined ? '  -> ' + info : ''));
+}
+
+let PGlite;
+try {
+  ({ PGlite } = await import('@electric-sql/pglite'));
+} catch (e) {
+  console.log('FEHLER PGlite fehlt (nur im CI-Job "sql" installiert): ' + e.message);
+  process.exit(1);
+}
+
+const ATTRAPPE = `
+create schema if not exists auth;
+create table auth.users (id uuid primary key, email text, created_at timestamptz not null default now(),
+  last_sign_in_at timestamptz, raw_app_meta_data jsonb not null default '{}', raw_user_meta_data jsonb not null default '{}');
+create or replace function auth.uid() returns uuid language sql stable as $$
+  select coalesce(nullif(current_setting('request.jwt.claim.sub', true), ''),
+    (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'))::uuid;
+$$;
+create role anon nologin;
+create role authenticated nologin;
+create role service_role nologin;
+grant usage on schema public, auth to anon, authenticated, service_role;
+alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
+`;
+// dieselbe Kette wie tests/server-benutzername-bestaetigt.test.mjs (profile, abos, liga_belohnungen mit Spalte liga)
+const SCHEMATA = ['schema', 'online-schema', 'freunde-schema', 'abo-schema', 'werkstatt-schema', 'pionier-schema',
+  'coach-schema', 'schule-schema', 'kronen-schema', 'zaehler-schema', 'karte-schema', 'raetsel-duell-schema',
+  'liga-bild-schema', 'zwei-ligen-schema', 'daten-schema', 'verwaltung-schema', 'benutzername-sperre-schema'];
+
+const A = 'a1000000-0000-4000-8000-0000000000a1';   // Bestandskonto vor dem Einspielen
+const B = 'b2000000-0000-4000-8000-0000000000b2';   // Bestandskonto vor dem Einspielen
+const C = 'c3000000-0000-4000-8000-0000000000c3';   // legt sein Profil nach dem Einspielen an
+const ALS = (uid) => `select set_config('request.jwt.claims', '{"sub":"${uid}","role":"authenticated"}', false); set role authenticated;`;
+const ANON = `select set_config('request.jwt.claims', '{"role":"anon"}', false); set role anon;`;
+const BESITZER = `reset role; select set_config('request.jwt.claims', '', false);`;
+
+async function versuch(db, sql) {
+  try { await db.exec(sql); return null; } catch (e) { return e; } finally { try { await db.exec(BESITZER); } catch (e) { /* egal */ } }
+}
+async function wert(db, wer, sql) {
+  await db.exec(wer);
+  try { return { w: (await db.query(sql)).rows }; } catch (e) { return { e }; } finally { await db.exec(BESITZER); }
+}
+async function briefe(db, uid) {
+  await db.exec(BESITZER);
+  return (await db.query(`select id, art, schluessel, stueck_id, stueck_art, premium, abgeholt_am, inhalt
+    from public.postfach_briefe where user_id = '${uid}' order by erstellt_am, schluessel`)).rows;
+}
+const abholen = (db, uid, id) => wert(db, uid ? ALS(uid) : ANON, `select public.postfach_abholen('${id}') as r`);
+
+const db = new PGlite();
+await db.exec(ATTRAPPE);
+for (const s of SCHEMATA) await db.exec(lies(`supabase/${s}.sql`));
+await db.exec(`insert into auth.users (id, email) values ('${A}', 'a@example.invalid'), ('${B}', 'b@example.invalid'), ('${C}', 'c@example.invalid');
+  insert into public.profile (user_id, benutzername) values ('${A}', 'postfach_a'), ('${B}', 'postfach_b');`);
+const SCHEMA = lies('supabase/postfach-schema.sql');
+await db.exec(SCHEMA);
+
+// ---------- Erzeugen nur auf dem Server ----------
+let a = await briefe(db, A);
+pruefe('Bestandskonto bekommt beim Einspielen genau einen Begruessungsbrief', a.length === 1 && a[0].art === 'begruessung', JSON.stringify(a));
+pruefe('Begruessung schenkt das Brett aus postfach_konstanten', a[0] && a[0].stueck_id === 'sandstein' && a[0].stueck_art === 'brett' && !a[0].abgeholt_am, JSON.stringify(a[0]));
+await db.exec(`insert into public.profile (user_id, benutzername) values ('${C}', 'postfach_c');`);
+const c = await briefe(db, C);
+pruefe('neues Profil bekommt per Trigger den Begruessungsbrief', c.length === 1 && c[0].art === 'begruessung', JSON.stringify(c));
+await db.exec(SCHEMA);
+pruefe('erneutes Einspielen legt nichts doppelt an', (await briefe(db, A)).length === 1 && (await briefe(db, C)).length === 1);
+
+// Aufstieg nur aus dem Beleg des Servers
+await db.exec(`insert into public.liga_belohnungen (user_id, woche, stufe, platz, art, menge, liga)
+  values ('${A}', '2026-11-23', 3, 1, 'aufstieg-banner', 1, 'online'),
+         ('${A}', '2026-11-23', 2, 1, 'banner', 1, 'online');`);
+a = await briefe(db, A);
+const auf = a.filter((x) => x.art === 'aufstieg');
+pruefe('aufstieg-banner erzeugt genau einen Aufstiegsbrief, banner keinen', auf.length === 1 && auf[0].schluessel === 'aufstieg:online:3', JSON.stringify(a));
+pruefe('Aufstiegsbrief traegt Liga und Stufe', auf[0] && auf[0].inhalt.liga === 'online' && auf[0].inhalt.stufe === 3, JSON.stringify(auf[0]));
+await db.exec(`insert into public.liga_belohnungen (user_id, woche, stufe, platz, art, menge, liga)
+  values ('${A}', '2026-11-30', 3, 2, 'aufstieg-banner', 1, 'online');`);
+pruefe('derselbe Aufstieg zweimal ergibt keinen zweiten Brief', (await briefe(db, A)).filter((x) => x.art === 'aufstieg').length === 1);
+
+// Echter Lauf: liga_abrechnen zweimal fuer dieselbe Woche (Auftrag abo-sql 28.11.), D steigt in der Raetsel-Liga (Duell) von Stufe 2 auf 3
+const D = 'd4000000-0000-4000-8000-0000000000d4';
+await db.exec(`insert into auth.users (id, email) values ('${D}', 'd@example.invalid');
+  select public.kronen_einfach_buchen('${D}', 'duell', 'postfach-d', 'sieg');
+  update public.raetsel_stand set stufe = 2 where user_id = '${D}';
+  update public.liga_gruppen g set stufe = 2 where exists (select 1 from public.liga_mitglieder m where m.gruppe = g.id and m.user_id = '${D}');
+  update public.liga_gruppen set woche = woche - 7 where not abgerechnet;
+  update public.liga_mitglieder set woche = woche - 7, kronen = kronen + 1000 where user_id = '${D}';
+  select public.liga_abrechnen(); select public.liga_abrechnen();`);
+const dAuf = (await briefe(db, D)).filter((x) => x.art === 'aufstieg');
+const dStufe = (await db.query(`select stufe from public.raetsel_stand where user_id = '${D}'`)).rows[0];
+pruefe('liga_abrechnen zweimal: Aufstieg auf 3 ergibt genau einen Brief', dAuf.length === 1 && dStufe && dStufe.stufe === 3 && dAuf[0].inhalt.stufe === 3,
+  JSON.stringify({ dAuf, dStufe }));
+
+// ---------- Client: nur lesen, nur eigene ----------
+const sicht = await wert(db, ALS(A), 'select user_id from public.postfach_briefe');
+pruefe('Spieler sieht nur eigene Briefe', !sicht.e && sicht.w.length === 2 && sicht.w.every((r) => r.user_id === A), sicht.e ? sicht.e.message : JSON.stringify(sicht.w));
+const anonSicht = await wert(db, ANON, 'select count(*)::int as n from public.postfach_briefe');
+pruefe('anon sieht keine Briefe', !!anonSicht.e || anonSicht.w[0].n === 0, anonSicht.e ? anonSicht.e.message : JSON.stringify(anonSicht.w));
+const bId = (await briefe(db, B))[0].id;
+for (const [name, sql] of [
+  ['insert', `insert into public.postfach_briefe (user_id, art, schluessel, stueck_id, stueck_art) values ('${A}', 'begruessung', 'x-geschenk', 'mitternacht', 'brett')`],
+  ['update eigener Brief', `update public.postfach_briefe set stueck_id = 'mitternacht' where user_id = '${A}'`],
+  ['update abgeholt_am', `update public.postfach_briefe set abgeholt_am = null where user_id = '${A}'`],
+  ['delete', `delete from public.postfach_briefe where user_id = '${A}'`],
+  ['Begruessung selbst anlegen', `select public.postfach_begruessung_anlegen('${A}')`],
+]) {
+  const f = await versuch(db, ALS(A) + sql);
+  pruefe(`Client darf nicht: ${name}`, !!f, 'ging durch');
+}
+const unveraendert = await briefe(db, A);
+pruefe('nach den Versuchen sind die Briefe unveraendert', unveraendert.length === 2 && unveraendert.every((x) => x.stueck_id !== 'mitternacht'), JSON.stringify(unveraendert));
+
+// ---------- Abholen genau einmal ----------
+const begr = unveraendert.find((x) => x.art === 'begruessung');
+let r = await abholen(db, A, begr.id);
+pruefe('eigenen Brief abholen: ok mit Stueck', !r.e && r.w[0].r.ok === true && r.w[0].r.stueck_id === 'sandstein' && r.w[0].r.stueck_art === 'brett', r.e ? r.e.message : JSON.stringify(r.w));
+r = await abholen(db, A, begr.id);
+pruefe('zweites Abholen: schon_abgeholt', !r.e && r.w[0].r.ok === false && r.w[0].r.grund === 'schon_abgeholt', r.e ? r.e.message : JSON.stringify(r.w));
+pruefe('abgeholt_am ist gesetzt', !!(await briefe(db, A)).find((x) => x.id === begr.id).abgeholt_am);
+r = await abholen(db, A, bId);
+pruefe('fremder Brief: nicht_gefunden', !r.e && r.w[0].r.grund === 'nicht_gefunden', r.e ? r.e.message : JSON.stringify(r.w));
+pruefe('fremder Brief bleibt unabgeholt', !(await briefe(db, B))[0].abgeholt_am);
+r = await abholen(db, A, '00000000-0000-4000-8000-000000000000');
+pruefe('unbekannter Brief: nicht_gefunden', !r.e && r.w[0].r.grund === 'nicht_gefunden');
+r = await abholen(db, null, begr.id);
+pruefe('anon kann nicht abholen', !!r.e, JSON.stringify(r.w));
+
+// Premium: verschlossen sichtbar, abholbar erst mit Abo
+await db.exec(`insert into public.postfach_briefe (user_id, art, schluessel, stueck_id, stueck_art, premium)
+  values ('${B}', 'aufstieg', 'aufstieg:online:6', 'mitternacht', 'brett', true);`);
+const prem = (await briefe(db, B)).find((x) => x.premium);
+const premSicht = await wert(db, ALS(B), `select premium from public.postfach_briefe where id = '${prem.id}'`);
+pruefe('Premium-Brief ist sichtbar', !premSicht.e && premSicht.w.length === 1 && premSicht.w[0].premium === true);
+r = await abholen(db, B, prem.id);
+pruefe('Premium ohne Abo: premium, bleibt offen', !r.e && r.w[0].r.grund === 'premium' && !(await briefe(db, B)).find((x) => x.premium).abgeholt_am, JSON.stringify(r.w));
+await db.exec(`insert into public.abos (user_id, status, gueltig_bis) values ('${B}', 'aktiv', now() + interval '30 days');`);
+r = await abholen(db, B, prem.id);
+pruefe('Premium mit Abo: ok', !r.e && r.w[0].r.ok === true && r.w[0].r.stueck_id === 'mitternacht', r.e ? r.e.message : JSON.stringify(r.w));
+
+// ---------- Konto weg, Briefe weg ----------
+await db.exec(`delete from auth.users where id = '${C}';`);
+pruefe('geloeschtes Konto nimmt seine Briefe mit', (await briefe(db, C)).length === 0);
+
+// ---------- Rueckweg ----------
+await db.exec(lies('supabase/postfach-zurueck.sql'));
+const weg = (await db.query(`select to_regclass('public.postfach_briefe') as t,
+  to_regprocedure('public.postfach_abholen(uuid)') as f,
+  (select count(*)::int from pg_trigger where tgname in ('postfach_profil_neu', 'postfach_aufstieg')) as trig`)).rows[0];
+pruefe('Rueckweg nimmt Tabelle, Funktion und Trigger heraus', !weg.t && !weg.f && weg.trig === 0, JSON.stringify(weg));
+const f2 = await versuch(db, `insert into auth.users (id, email) values ('e5000000-0000-4000-8000-0000000000e5', 'e@example.invalid');
+  insert into public.profile (user_id, benutzername) values ('e5000000-0000-4000-8000-0000000000e5', 'postfach_e');
+  insert into public.liga_belohnungen (user_id, woche, stufe, platz, art, menge, liga) values ('${A}', '2026-12-07', 6, 1, 'aufstieg-banner', 1, 'online');`);
+pruefe('nach dem Rueckweg gehen Profil und Liga-Abrechnung wie vorher', !f2, f2 && f2.message);
+await db.exec(lies('supabase/postfach-zurueck.sql'));
+await db.exec(SCHEMA);
+pruefe('Rueckweg wiederholbar, danach wieder einspielbar', (await briefe(db, A)).length === 1);
+
+console.log(`\n${ok}/${gesamt} bestanden`);
+process.exitCode = ok === gesamt ? 0 : 1;
