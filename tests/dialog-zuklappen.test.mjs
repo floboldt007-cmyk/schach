@@ -100,6 +100,8 @@ try {
     // die Tipps kamen ("Probe lief im Zuklapp-Fenster" rot). Darum haelt die Probe genau diesen einen Timer an: der erste
     // 200-ms-Timer, der gestellt wird, waehrend .dialog-ort.weg steht. Erst nach den Tipps laeuft er ab. Die Pruefung bleibt
     // gleich streng: echte Tipps gehen durch den zuklappenden Dialog aufs Brett.
+    // R32 (Bewegungsregel): der Timer ist BEW.geht mal Tempo, also 200 ms bei "normal" und 0 ms bei "aus" (so laeuft diese
+    // Probe); gehalten wird darum der erste Timer bis 200 ms, der gestellt wird, waehrend .dialog-ort.weg steht.
     const f2 = await mitte('.zz-brett .feld[data-feld="f2"]'), f3 = await mitte('.zz-brett .feld[data-feld="f3"]');
     await frage(); await offen();
     await s.evaluate(() => {
@@ -107,7 +109,7 @@ try {
       window.__zuGehalten = null;
       window.__zuEcht = echt;
       window.setTimeout = function (fn, ms, ...rest) {
-        if (ms === 200 && !window.__zuGehalten && document.querySelector('.dialog-ort.weg')) {
+        if (typeof ms === 'number' && ms <= 200 && !window.__zuGehalten && document.querySelector('.dialog-ort.weg')) {
           window.__zuGehalten = () => fn(...rest);
           window.setTimeout = echt;
           return 0;
