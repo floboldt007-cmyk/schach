@@ -11,7 +11,7 @@
 //   frei(stueck) -> boolean             Standard immer; Sonderstueck nur mit Besitz; Labor nur der Erfinder;
 //                                       Shop und Edition: Erfinder oder Kauf-Besitz
 //   Weiter: ARTEN, STANDARD, EDITIONEN, stuecke(art), alleStuecke(), wahl(art, id), kopfBretter(aktuell), vorratName(s), ladeBesitz(),
-//   besitzBekannt(), besitzQuelle(quelle) (weitere Besitz-Quelle, z. B. Postfach T-029), setzeBesitzFetch(fn) (nur Tests)
+//   besitzBekannt(), Ereignis 'schach:besitz' am window, wenn ladeBesitz() einen geaenderten Besitz merkt, besitzQuelle(quelle) (weitere Besitz-Quelle, z. B. Postfach T-029), setzeBesitzFetch(fn) (nur Tests)
 //
 //   Stueck: { id, art, herkunft, name?, name_en?, seltenheit?, hell?, dunkel?, rand?, datei?, ordner? }
 //     art 'brett' | 'figuren' | 'zugEffekt' | 'siegEffekt' (die Namen der Einstellungen)
@@ -152,7 +152,12 @@ export async function ladeBesitz() {
     }
     const jetzt = sitzung();
     if (!jetzt || userId(jetzt) !== uid) return null;
+    const vorher = eigenerMerker();
     try { globalThis.localStorage.setItem(BESITZ_SCHLUESSEL, JSON.stringify({ konto: uid, ids })); } catch (e) { /* nur Komfort */ }
+    // geaendert (neuer Kauf, abgeholtes Geschenk, erstattet): js/app.js wendet Brett und Figuren neu an und zeichnet neu
+    if (!vorher || vorher.ids.length !== ids.length || ids.some((id) => !vorher.ids.includes(id))) {
+      try { globalThis.dispatchEvent?.(new CustomEvent('schach:besitz', { detail: { ids } })); } catch (e) { /* ohne Fenster */ }
+    }
     return ids;
   } catch (e) { return null; }
 }

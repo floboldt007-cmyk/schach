@@ -79,7 +79,7 @@ import './sprachen/allgemein.js';
 import './sprachen/rahmen.js';
 import { linkAnmeldungFrisch } from './konto.js';
 import { klangWahl, brettFlaeche } from './labor.js';
-import { wahl as ausWahl, ladeBesitz, besitzBekannt } from './ausruestung.js';
+import { wahl as ausWahl, ladeBesitz } from './ausruestung.js';
 import { ladeSonderstuecke, sonderstueckeBekannt, istErfinder } from './sonderstuecke.js';
 import { profilWahl } from './profil.js';
 import { sitzung, eigenerName, ladeProfil, userId, kontoHinweis } from './konto.js';
@@ -1220,20 +1220,31 @@ let sonderLaeuft = false;
 let sonderFehlerBis = 0;
 // Kauf-Besitz (R32, js/ausruestung.js): wie die Sonderstuecke einmal je Konto vom Server holen (rest/v1/besitz, nur lesend
 // ueber die vorhandene Regel). Bringt die Antwort Stuecke, gelten Brett, Figuren und Effekte sofort, ausser mitten im Spiel.
+// Einmal je App-Start und Konto frisch vom Server (ein Kauf oder Geschenk auf einem anderen Geraet kommt sonst nie an),
+// dazu beim Zurueckkehren in die App, hoechstens jede Minute (die Kasse oeffnet ein eigenes Fenster; abo-sql 28.11.2026).
+// Was sich aendert, meldet ladeBesitz als 'schach:besitz'; beiBesitz wendet es an (auch nach dem Abholen im Postfach).
 let besitzLaeuft = false;
 let besitzFehlerBis = 0;
-function pruefeKaufBesitz() {
+let besitzFuer = null;   // Konto, dessen Besitz in diesem Start schon frisch kam
+let besitzZuletzt = 0;
+function pruefeKaufBesitz(frisch = false) {
+  let id;
   try {
-    if (besitzLaeuft || Date.now() < besitzFehlerBis || !sitzung() || besitzBekannt()) return;
+    id = userId(sitzung());
+    if (besitzLaeuft || Date.now() < besitzFehlerBis || !id || (besitzFuer === id && !frisch)) return;
+    if (frisch && Date.now() - besitzZuletzt < 60000) return;
   } catch (e) { return; }
   besitzLaeuft = true;
+  besitzZuletzt = Date.now();
   ladeBesitz().then((ids) => {
     if (!ids) { besitzFehlerBis = Date.now() + 60000; return; }
-    if (!ids.length) return;
-    wendeEinstellungenAn(ladeEinstellungen());
-    if (!aktuell || SPIEL_SCREENS.has(aktuell.name) || ladeNr !== ladeFertig) return;
-    zeigeScreen(aktuell.name, aktuell.params || {}, aktuell.hash);
+    besitzFuer = id;
   }).catch(() => { besitzFehlerBis = Date.now() + 60000; }).finally(() => { besitzLaeuft = false; });
+}
+function beiBesitz() {
+  wendeEinstellungenAn(ladeEinstellungen());
+  if (!aktuell || SPIEL_SCREENS.has(aktuell.name) || ladeNr !== ladeFertig) return;
+  zeigeScreen(aktuell.name, aktuell.params || {}, aktuell.hash);
 }
 function pruefeSonderstuecke() {
   pruefeKaufBesitz();
@@ -1290,6 +1301,8 @@ function pruefeName() {
 function ersterStart() {
   window.addEventListener('schach:paket-fehler', beiPaketFehler);
   window.addEventListener('popstate', beiVerlauf);
+  window.addEventListener('schach:besitz', beiBesitz);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pruefeKaufBesitz(true); });
   window.addEventListener('hashchange', () => {
     if (aktuell && location.hash === aktuell.hash) return;  // schon ueber popstate erledigt
     beiVerlauf();

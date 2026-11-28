@@ -109,7 +109,16 @@ postfach = null;
 localStorage.removeItem(a.BESITZ_SCHLUESSEL);
 pruefe('faellt eine Quelle aus: null und kein Merker', (await a.ladeBesitz()) === null && !a.besitzBekannt(), '');
 postfach = [];
+// 4c. Ereignis 'schach:besitz' nur bei Aenderung (app.js wendet dann an); Abmelden vergisst den Merker (konto.js)
+const ereignisse = [];
+globalThis.dispatchEvent = (e) => { ereignisse.push(e.type); return true; };
 await a.ladeBesitz();   // Merker wieder wie nach 4 (nur sandstein) fuer Teil 5
+pruefe('Ereignis schach:besitz nach geaendertem Besitz', ereignisse.join() === 'schach:besitz', ereignisse);
+await a.ladeBesitz();
+pruefe('kein Ereignis, wenn sich nichts aendert', ereignisse.length === 1, ereignisse);
+delete globalThis.dispatchEvent;
+pruefe('konto.js vergisst beim Abmelden genau diesen Merker', lies('js/konto.js').includes(`removeItem('${a.BESITZ_SCHLUESSEL}')`), a.BESITZ_SCHLUESSEL);
+pruefe('app.js laedt den Besitz je Start frisch (kein besitzBekannt-Riegel mehr)', !/besitzBekannt\(\)/.test(lies('js/app.js')) && /besitzFuer/.test(lies('js/app.js')), '');
 localStorage.removeItem(SITZUNG_SCHLUESSEL);
 
 // 5. wahl(): gespeicherte Wahl bleibt, gesperrt faellt auf Standard

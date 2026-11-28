@@ -126,6 +126,7 @@ import { Chess } from '../../vendor/chess/chess.js';
 import { Brett, zielKarte, symbolSvg } from '../board.js';
 import { figurenPfad } from '../figurensatz.js';
 import { kopfBretter, vorratName } from '../ausruestung.js';
+import { spieleSiegEffekt, eigenerSiegEffekt } from '../sieg-effekt.js';
 import { BOTS, botNachId, botZug, botSatz, staerkeFuerElo, ANLASS_NACH_ERGEBNIS } from '../bots.js';
 import { zugZufall } from '../tag.js';
 import {
@@ -1943,6 +1944,8 @@ export function zeige(root, params, app) {
     await warte(grund === 'aufgabe' ? 250 : 900);
     if (finisher) await finisher;
     if (weg) return;
+    // R32 (Flo 28.11.2026): der Sieg-Effekt NACH dem Finisher, nie beide zugleich; das Ergebnis wartet nicht auf ihn
+    if (ergebnis === 'sieg' && !z.feierGetippt) siegFx();
     overlay = baueOverlay(ergebnis, grund);
     // Das Ergebnis wartet nur kurz auf die Auswertung (nach dem Fortsetzen kann sie lange
     // dauern): Knoepfe und Sterne kommen sofort, die Genauigkeit wird nachgereicht.
@@ -1998,6 +2001,16 @@ export function zeige(root, params, app) {
     const t = app.test && window.__test ? window.__test.mattHookWarten : undefined;
     return Number.isFinite(t) ? t : MATT_HOOK_WARTEN_MS;
   };
+  // R32: Sieg-Effekt aus der Sammlung (js/sieg-effekt.js), die Lichtsaeule steht auf dem Koenig des Verlierers
+  function siegFx() {
+    const id = eigenerSiegEffekt(app.einstellungen());
+    if (id === 'aus') return;
+    let koenigFeld = null;
+    const verlierer = farbe === 'w' ? 'b' : 'w';
+    for (const reihe of z.chess.board()) for (const f of reihe) if (f && f.type === 'k' && f.color === verlierer) koenigFeld = f.square;
+    spieleSiegEffekt({ ebene: effekteEl, feld: (f) => buehne.feld(f), id, koenigFeld })
+      .then((lief) => melde({ typ: 'sieg-effekt', id, lief })).catch(() => {});
+  }
   async function mattHook(ergebnis) {
     // Ein Tipp gilt ab dem Mattzug: auch waehrend noch auf partie:beendet gewartet wird (der Finisher bekommt dann ein
     // schon abgebrochenes signal, zeigt hoechstens sein Endbild, und das Ergebnis wartet nicht)
@@ -2027,6 +2040,7 @@ export function zeige(root, params, app) {
       if (mattOrt.wartend > 0) await Promise.race([mattOrt.fertig, warte(BRETT_FEIER.dauerMs, ctrl.signal)]);
     } finally {
       melde({ typ: 'matt-hook-ende', abgebrochen: ctrl.signal.aborted });
+      z.feierGetippt = ctrl.signal.aborted;   // ein Tipp ueberspringt auch den Sieg-Effekt danach (R32)
       ctrl.abort();   // spaetestens jetzt springen die Finisher ans Ende
       s.removeEventListener('pointerdown', tipp, true);
     }

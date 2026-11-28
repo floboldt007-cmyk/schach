@@ -7,8 +7,8 @@
 //   node tests/sw.test.mjs --aktualisieren   (zaehlt hoch und setzt STAND neu).
 // Die neue Version wartet, bis die App neu startet oder Flo im Hinweis "Neu laden" tippt
 // (Nachricht 'aktivieren', siehe js/app.js).
-const VERSION = 394;
-const STAND = '9acf5f963d03';   // Pruefsumme ueber alle DATEIEN (tests/sw.test.mjs prueft sie)
+const VERSION = 395;
+const STAND = '13426457cff2';   // Pruefsumme ueber alle DATEIEN (tests/sw.test.mjs prueft sie)
 const PRAEFIX = 'schach-arena-';
 const CACHE = PRAEFIX + 'v' + VERSION;
 const BASIS = new URL('./', self.location).pathname;   // z. B. /schach/
@@ -259,6 +259,7 @@ const DATEIEN = [
   'js/storage.js',
   'js/gegner-effekte.js',
   'js/zug-effekt.js',
+  'js/sieg-effekt.js',
   'js/vorzug.js',
   'js/symbole.js',
   'js/zugklassen.js',
@@ -997,6 +998,7 @@ const KERN = [
   'js/storage.js',
   'js/gegner-effekte.js',
   'js/zug-effekt.js',
+  'js/sieg-effekt.js',
   'js/vorzug.js',
   'js/symbole.js',
   'js/zugklassen.js',

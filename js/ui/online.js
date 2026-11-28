@@ -20,6 +20,7 @@ import { figurenPfad, satzPfad } from '../figurensatz.js';
 import { kopfBretter, vorratName } from '../ausruestung.js';
 import { meldeEffekte, effekteDerPartie, gegnerEffekteAn } from '../gegner-effekte.js';
 import { spieleZugEffekt, eigenerZugEffekt } from '../zug-effekt.js';
+import { spieleSiegEffekt, eigenerSiegEffekt } from '../sieg-effekt.js';
 import { sanAnzeige, materialBilanz } from '../review.js';
 import { sitzung, ladeProfil, kontoFreigeschaltet, bestaetigteNamen, hatHaken, hakenHtml } from '../konto.js';
 import * as online from '../online.js';
@@ -996,16 +997,37 @@ export function zeige(root, params, app) {
     if (widerspruch || !endePasst(p, chess)) return;
     try { klang.ende(p.ergebnis === '1/2-1/2' ? null : (p.ergebnis === '1-0' ? 'w' : 'b') === online.meineFarbe(p)); } catch (e) { /* still */ }
     const sieger = p.ergebnis === '1-0' ? 'w' : 'b';
+    feierCtrl = null;
     if (p.grund === 'matt' && sieger === online.meineFarbe(p)) finisher();
     // R26: gewinnt der Gegner per Matt, sein Finisher (vom Server belegt), nie bei Schalter aus oder weniger Bewegung
     else if (p.grund === 'matt' && fremdAn() && gegnerFx[sieger]?.finisher && gegnerFx[sieger].finisher !== 'aus') finisher(gegnerFx[sieger].finisher);
+    // R32 (Flo 28.11.2026): eigener Sieg (auch ohne Matt): der Sieg-Effekt NACH dem Finisher, nie beide zugleich; ein Tipp
+    // ueberspringt die Feier und damit auch ihn
+    if (p.ergebnis !== '1/2-1/2' && sieger === online.meineFarbe(p)) {
+      const nach = feier || Promise.resolve(), c = feierCtrl;
+      nach.then(() => { if (!weg && !(c && c.signal.aborted)) siegFx(sieger === 'w' ? 'b' : 'w'); });
+    }
+  }
+  // Sieg-Effekt aus der Sammlung (js/sieg-effekt.js); die Lichtsaeule steht auf dem Koenig des Verlierers
+  function siegFx(verlierer) {
+    const ebene = inhalt.querySelector('.on-effekte');
+    const id = eigenerSiegEffekt(app.einstellungen());
+    if (!ebene || !brett || id === 'aus') return;
+    let koenigFeld = null;
+    for (const reihe of chess.board()) for (const f of reihe) if (f && f.type === 'k' && f.color === verlierer) koenigFeld = f.square;
+    const feld = (f) => {
+      if (typeof f !== 'string' || !/^[a-h][1-8]$/.test(f)) return null;
+      const d = f.charCodeAt(0) - 97, r = Number(f[1]) - 1;
+      return brett.ausrichtung === 'w' ? { x: d, y: 7 - r } : { x: 7 - d, y: r };
+    };
+    spieleSiegEffekt({ ebene, feld, id, koenigFeld }).catch(() => {});
   }
   // Matt-Finisher wie in der Bot-Partie (Ort partie:matt, js/pakete/finisher): nur beim eigenen Matt, das diese Ansicht
   // selbst erlebt hat (klingt oben); ein Tipp oder das Verlassen beendet ihn. Die Buehne ist nur, was der Finisher braucht:
   // das Feld in Brett-Lage (wie partie.js spalteZeile) und die Effekt-Ebene ueber den Feldern (Kaltreview 6b 17.11.2026).
   // feier: solange ein Finisher laeuft, wartet das Ergebnisblatt darauf (baueBlatt), hoechstens BRETT_FEIER.dauerMs, ein Tipp
   // beendet beides sofort; wie die Bot-Partie (partie.js: erst der Finisher, dann das Blatt; Kaltreview de 17.11.2026)
-  let mattOrt = null, feier = null;
+  let mattOrt = null, feier = null, feierCtrl = null;
   function finisher(fremd) {
     const effekte = inhalt.querySelector('.on-effekte');
     if (!effekte || !brett) return;
@@ -1019,6 +1041,7 @@ export function zeige(root, params, app) {
       return brett.ausrichtung === 'w' ? { x: d, y: 7 - r } : { x: 7 - d, y: r };
     } });
     const ctrl = new AbortController();
+    feierCtrl = ctrl;
     s.addEventListener('pointerdown', () => ctrl.abort(), { capture: true, once: true });
     const reduziert = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || tempo() === 0;
     mattOrt?.verlasse();
