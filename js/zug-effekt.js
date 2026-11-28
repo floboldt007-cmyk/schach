@@ -7,13 +7,14 @@
 //   spieleZugEffekt({ ebene, brett, id, von, nach })
 import { ladeEffekt, dauerSek } from './pakete/sammlung/effekt-vorschau.js';
 import { reduziert } from './bewegung.js';
-import { istErfinder } from './sonderstuecke.js';
 import { EINSTELLUNG_WERTE } from './storage.js';
+import { wahl } from './ausruestung.js';
 
 const WURZEL = new URL('../', import.meta.url);
 const ZUG = EINSTELLUNG_WERTE.zugEffekt.filter((x) => x !== 'aus');
 export const istZugEffekt = (id) => ZUG.includes(id);
-export const eigenerZugEffekt = (e) => (e && istZugEffekt(e.zugEffekt) && istErfinder() ? e.zugEffekt : 'aus');
+// frei mit Kauf-Besitz oder fuer den Erfinder (R32, js/ausruestung.js)
+export const eigenerZugEffekt = (e) => (e && istZugEffekt(e.zugEffekt) ? wahl('zugEffekt', e.zugEffekt) : 'aus');
 
 let vorrat = null;
 const ladeVorrat = () => (vorrat ||= fetch(new URL('assets/shop/vorrat.json', WURZEL)).then((r) => (r.ok ? r.json() : null))

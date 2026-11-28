@@ -17,6 +17,7 @@ const O = (k, w) => t('online.' + k, w);
 import { Brett, zielKarte } from '../board.js';
 import { icon } from './icons.js';
 import { figurenPfad, satzPfad } from '../figurensatz.js';
+import { kopfBretter, vorratName } from '../ausruestung.js';
 import { meldeEffekte, effekteDerPartie, gegnerEffekteAn } from '../gegner-effekte.js';
 import { spieleZugEffekt, eigenerZugEffekt } from '../zug-effekt.js';
 import { sanAnzeige, materialBilanz } from '../review.js';
@@ -71,8 +72,8 @@ const WARTEND_ABFRAGE_MS = 30 * 1000;
 // js/ui/partie.js (.partie > .inhalt > .brettzone + .seite, Spielerleisten, .spielknoepfe), damit css/partie.css Brett,
 // Leisten, Uhren und Knoepfe gleich setzt. Auf dem Handy rechnet layout() unten die Brettgroesse wie dort.
 const BRETT_MIN = 280;
-// Brettwahl im Kopf (R7, wie BRETTER in js/ui/partie.js, dort nicht exportiert): id, helles und dunkles Feld des Musters
-const BRETTER = Object.freeze([['nacht', '#e4e8f6', '#7c87b6'], ['gruen', '#eeeed2', '#769656'], ['holz', '#f0d9b5', '#b58863']]);
+// Brettwahl im Kopf (R7, wie in js/ui/partie.js): seit R32 aus der einen Liste (js/ausruestung.js kopfBretter)
+const brettKopf = (an) => kopfBretter(an).map((s) => [s.id, s.hell, s.dunkel, vorratName(s)]);
 const WERT = { q: 9, r: 5, b: 3, n: 3, p: 1 };
 const STREIFEN_AB = 760; // wie js/ui/partie.js
 const UHR_SYMBOL = '<svg class="ico uhr-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
@@ -701,7 +702,7 @@ export function zeige(root, params, app) {
     const gewaehlt = app.einstellungen().brett;
     // hinter die (leeren) Chips: die schieben mit margin-left: auto alles Folgende an den rechten Rand
     kopfEl.querySelector('.kopf-chips').insertAdjacentHTML('afterend', `<div class="brettwahl" role="radiogroup" aria-label="${esc(t('partie.kopf.brettfarbe'))}">`
-      + BRETTER.map(([id, h, d]) => `<button class="dr" type="button" role="radio" data-brett="${id}" aria-label="${esc(t('partie.kopf.brett', { name: t('partie.brett.' + id) }))}" `
+      + brettKopf(gewaehlt).map(([id, h, d, n]) => `<button class="dr" type="button" role="radio" data-brett="${id}" aria-label="${esc(t('partie.kopf.brett', { name: n || t('partie.brett.' + id) }))}" `
         + `aria-checked="${gewaehlt === id}"><i style="--h:${h};--d:${d}"><b></b><b></b><b></b><b></b></i></button>`).join('') + '</div>');
     zeigeKopfTitel();
   }

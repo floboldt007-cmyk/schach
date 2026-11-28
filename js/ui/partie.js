@@ -125,6 +125,7 @@
 import { Chess } from '../../vendor/chess/chess.js';
 import { Brett, zielKarte, symbolSvg } from '../board.js';
 import { figurenPfad } from '../figurensatz.js';
+import { kopfBretter, vorratName } from '../ausruestung.js';
 import { BOTS, botNachId, botZug, botSatz, staerkeFuerElo, ANLASS_NACH_ERGEBNIS } from '../bots.js';
 import { zugZufall } from '../tag.js';
 import {
@@ -213,8 +214,8 @@ function kurzform(b) {
   return RUFNAME_EIGEN.has(b.id) ? t('partie.rufname.' + b.id) : (b.rufname || b.name || '');
 }
 const rufnameVon = (b) => kurzform(b) || (b && (b.rufname || b.name)) || '';
-// U7: Brettwahl im Kopf (Feldfarben wie tokens.css, fest wie die Brettfarben selbst)
-const BRETTER = Object.freeze([['nacht', '#e4e8f6', '#7c87b6'], ['gruen', '#eeeed2', '#769656'], ['holz', '#f0d9b5', '#b58863']]);
+// U7: Brettwahl im Kopf; seit R32 aus der einen Liste (js/ausruestung.js): die drei freien und das getragene Shop-Brett
+const brettKopf = (an) => kopfBretter(an).map((s) => [s.id, s.hell, s.dunkel, vorratName(s)]);
 // U7: Sprechblase blendet nach 3,5 s aus (Begruessung quer etwas laenger, sie kommt vor dem ersten Zug und verdeckt dort nichts)
 const BLASE_MS = 3500;
 // Bot-Saetze, die nicht zur Lage passen, je Sprache: Matt-Saetze nach einer Aufgabe, "ich fang an", wenn Flo anfaengt
@@ -464,7 +465,7 @@ export function zeige(root, params, app) {
   // Zug zurueck/vor als schmale Spalten der Knopfreihe: nur sichtbar, wo der Zugstreifen unter den Knoepfen liegt (Handy
   // unter 760 px Hoehe, iPad hoch; css/partie.css "Pfeile in der Knopfreihe"), sonst lag er unter dem Bildschirmrand
   const pfeilKnopf = (aktion, ico, extra) => `<button class="knopf aktion dr sk-pfeil ${extra}" type="button" data-aktion="${aktion}" aria-label="${esc(t(aktion === 'zug-vor' ? 'partie.zuege.vor' : 'partie.zuege.zurueck'))}">${icon(ico)}</button>`;
-  const brettwahl = BRETTER.map(([id, h, d]) => `<button class="dr" type="button" role="radio" data-brett="${id}" aria-label="${esc(t('partie.kopf.brett', { name: t('partie.brett.' + id) }))}" `
+  const brettwahl = brettKopf(einst.brett).map(([id, h, d, n]) => `<button class="dr" type="button" role="radio" data-brett="${id}" aria-label="${esc(t('partie.kopf.brett', { name: n || t('partie.brett.' + id) }))}" `
     + `aria-checked="${einst.brett === id}"><i style="--h:${h};--d:${d}"><b></b><b></b><b></b><b></b></i></button>`).join('');
   const uhrHtml = (wer) => `<div class="uhr zahl" data-wer="${wer}" hidden>${UHR_SYMBOL}<span class="uhr-zeit"></span></div>`;
   s.innerHTML = `

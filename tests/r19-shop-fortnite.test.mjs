@@ -60,7 +60,7 @@ const angeboteneEmotes = [...AUSLAGE.plaetze.filter((p) => p.art === 'emote'), .
 pruefe('Auslage: kein fester Emote-Platz', !AUSLAGE.plaetze.some((p) => p.art === 'emote'), AUSLAGE.plaetze);
 pruefe('Auslage: kein Grund-Sticker wird angeboten, den jeder schon besitzt', EMOTE_STICKER.length === 8 && !angeboteneEmotes.some((id) => EMOTE_STICKER.includes(id)), angeboteneEmotes);
 // Editionen (Bretter) aus KATALOG in js/pakete/sammlung/shop.js, aus dem Quelltext gelesen
-const KATALOG_EDITIONEN = [...readFileSync(new URL('../js/pakete/sammlung/shop.js', import.meta.url), 'utf8')
+const KATALOG_EDITIONEN = [...readFileSync(new URL('../js/ausruestung.js', import.meta.url), 'utf8')   // R32: KATALOG = EDITIONEN aus js/ausruestung.js
   .matchAll(/^\s*'([a-z0-9-]+)': Object\.freeze\(\{ art: 'brett'/gm)].map((m) => m[1]);
 // Probe "die Datenliste ist die Quelle": andere Figur, kein Klang-Eintrag, Reihenfolge verdreht; ein Emote-Eintrag bekommt keinen Platz
 const UMGEBAUT = { plaetze: [{ art: 'emote', id: 'applaus' }, { art: 'finisher', id: 'krone' }, { art: 'figur', id: 'lampion' },

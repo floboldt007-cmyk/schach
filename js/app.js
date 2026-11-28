@@ -78,7 +78,8 @@ import { setzeSprache, geraeteSprache, SPRACHEN, t } from './sprache.js';
 import './sprachen/allgemein.js';
 import './sprachen/rahmen.js';
 import { linkAnmeldungFrisch } from './konto.js';
-import { brettWahl, klangWahl, brettFlaeche } from './labor.js';
+import { klangWahl, brettFlaeche } from './labor.js';
+import { wahl as ausWahl, ladeBesitz, besitzBekannt } from './ausruestung.js';
 import { ladeSonderstuecke, sonderstueckeBekannt, istErfinder } from './sonderstuecke.js';
 import { profilWahl } from './profil.js';
 import { sitzung, eigenerName, ladeProfil, userId, kontoHinweis } from './konto.js';
@@ -138,8 +139,9 @@ function wendeEinstellungenAn(e) {
   setzeBewegung(e.bewegung);
   wendeThemaAn({ thema: e.thema, modus: e.modus }).catch((f) => console.error(f));
   const html = document.documentElement;
-  // Labor-Bretter nur fuer den Erfinder (js/labor.js); andere sehen still das Standardbrett
-  html.dataset.brett = brettWahl(e.brett);
+  // Labor-Bretter nur fuer den Erfinder, Shop-Bretter mit Kauf-Besitz (js/ausruestung.js); sonst still das Standardbrett,
+  // die gespeicherte Wahl bleibt (die Sammlung zeigt sie mit Schloss)
+  html.dataset.brett = ausWahl('brett', e.brett);
   if (DESIGN_PROBE) html.dataset.design = DESIGN_PROBE;
   // Oberflaeche der seltenen Labor-Bretter (js/brett-flaechen.js, nur dann geladen)
   brettFlaeche(html, html.dataset.brett);
@@ -1216,7 +1218,25 @@ function starte() {
 // nicht mitten im Spiel. Hoechstens eine Anfrage zur Zeit, nach einem Fehler fruehestens nach einer Minute wieder.
 let sonderLaeuft = false;
 let sonderFehlerBis = 0;
+// Kauf-Besitz (R32, js/ausruestung.js): wie die Sonderstuecke einmal je Konto vom Server holen (rest/v1/besitz, nur lesend
+// ueber die vorhandene Regel). Bringt die Antwort Stuecke, gelten Brett, Figuren und Effekte sofort, ausser mitten im Spiel.
+let besitzLaeuft = false;
+let besitzFehlerBis = 0;
+function pruefeKaufBesitz() {
+  try {
+    if (besitzLaeuft || Date.now() < besitzFehlerBis || !sitzung() || besitzBekannt()) return;
+  } catch (e) { return; }
+  besitzLaeuft = true;
+  ladeBesitz().then((ids) => {
+    if (!ids) { besitzFehlerBis = Date.now() + 60000; return; }
+    if (!ids.length) return;
+    wendeEinstellungenAn(ladeEinstellungen());
+    if (!aktuell || SPIEL_SCREENS.has(aktuell.name) || ladeNr !== ladeFertig) return;
+    zeigeScreen(aktuell.name, aktuell.params || {}, aktuell.hash);
+  }).catch(() => { besitzFehlerBis = Date.now() + 60000; }).finally(() => { besitzLaeuft = false; });
+}
 function pruefeSonderstuecke() {
+  pruefeKaufBesitz();
   try {
     if (sonderLaeuft || Date.now() < sonderFehlerBis || !sitzung() || sonderstueckeBekannt()) return;
   } catch (e) { return; }

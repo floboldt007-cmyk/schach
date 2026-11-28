@@ -69,9 +69,11 @@ try { erzeugt = (await import('../werkzeuge/bretter-css.mjs')).bretterCss(); } c
 const zwischen = (/\/\* BRETTER-65 ANFANG[^\n]*\n([\s\S]*?)\/\* BRETTER-65 ENDE \*\//.exec(css) || [])[1];
 pruefe('Block zwischen den Marken ist die Ausgabe von werkzeuge/bretter-css.mjs', erzeugt !== null && zwischen === erzeugt,
   erzeugt === null ? 'Werkzeug fehlt' : zwischen === undefined ? 'Marken fehlen' : 'abweichend');
-// dazu die 20 Motiv-Bretter (js/labor.js MOTIV_BRETTER, eigener Test tests/bretter-v4-app.test.mjs)
-pruefe('Einstellung brett kennt alle 65 Ids und sonst nur die Motiv-Bretter', ids.every((id) => EINSTELLUNG_WERTE.brett.includes(id))
-  && EINSTELLUNG_WERTE.brett.length === 65 + MOTIV_BRETTER.length,
+// dazu die 20 Motiv-Bretter (js/labor.js MOTIV_BRETTER, eigener Test tests/bretter-v4-app.test.mjs) und seit R32 die
+// Shop-Bretter und Editionen (js/ausruestung.js, eigener Test tests/r32-ausruestung.test.mjs)
+const SHOP_BRETTER = (await import('../js/ausruestung.js')).stuecke('brett').filter((s) => s.herkunft === 'shop' || s.herkunft === 'edition');
+pruefe('Einstellung brett kennt alle 65 Ids und sonst nur die Motiv- und Shop-Bretter', ids.every((id) => EINSTELLUNG_WERTE.brett.includes(id))
+  && EINSTELLUNG_WERTE.brett.length === 65 + MOTIV_BRETTER.length + SHOP_BRETTER.length,
   ids.filter((id) => !EINSTELLUNG_WERTE.brett.includes(id)));
 for (const sp of ['de', 'en']) {
   setzeSprache(sp);
