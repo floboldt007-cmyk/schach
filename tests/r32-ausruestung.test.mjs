@@ -116,6 +116,15 @@ await a.ladeBesitz();   // Merker wieder wie nach 4 (nur sandstein) fuer Teil 5
 pruefe('Ereignis schach:besitz nach geaendertem Besitz', ereignisse.join() === 'schach:besitz', ereignisse);
 await a.ladeBesitz();
 pruefe('kein Ereignis, wenn sich nichts aendert', ereignisse.length === 1, ereignisse);
+// Kaltreview 28.11.: ohne Merker (erster Start, privates Fenster) und ohne Besitz kein Ereignis, sonst zeichnete jeder Start neu
+const fetchMitSand = async () => ({ ok: true, json: async () => [{ produkt_id: 'sandstein', status: 'aktiv' }] });
+a.setzeBesitzFetch(async () => ({ ok: true, json: async () => [] }));
+localStorage.removeItem(a.BESITZ_SCHLUESSEL);
+await a.ladeBesitz();
+pruefe('erster Lauf mit leerem Besitz: kein Ereignis', ereignisse.length === 1, ereignisse);
+a.setzeBesitzFetch(fetchMitSand);
+await a.ladeBesitz();   // wieder sandstein (Aenderung: Ereignis), fuer Teil 5
+pruefe('danach Kauf: Ereignis', ereignisse.length === 2, ereignisse);
 delete globalThis.dispatchEvent;
 pruefe('konto.js vergisst beim Abmelden genau diesen Merker', lies('js/konto.js').includes(`removeItem('${a.BESITZ_SCHLUESSEL}')`), a.BESITZ_SCHLUESSEL);
 pruefe('app.js laedt den Besitz je Start frisch (kein besitzBekannt-Riegel mehr)', !/besitzBekannt\(\)/.test(lies('js/app.js')) && /besitzFuer/.test(lies('js/app.js')), '');

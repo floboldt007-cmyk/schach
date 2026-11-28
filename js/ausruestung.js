@@ -155,7 +155,9 @@ export async function ladeBesitz() {
     const vorher = eigenerMerker();
     try { globalThis.localStorage.setItem(BESITZ_SCHLUESSEL, JSON.stringify({ konto: uid, ids })); } catch (e) { /* nur Komfort */ }
     // geaendert (neuer Kauf, abgeholtes Geschenk, erstattet): js/app.js wendet Brett und Figuren neu an und zeichnet neu
-    if (!vorher || vorher.ids.length !== ids.length || ids.some((id) => !vorher.ids.includes(id))) {
+    // nur bei echter Aenderung: ohne Merker (erster Start, privates Fenster) zaehlt ein leerer Besitz nicht (Kaltreview 28.11.)
+    const alt = vorher ? vorher.ids : [];
+    if (alt.length !== ids.length || ids.some((id) => !alt.includes(id))) {
       try { globalThis.dispatchEvent?.(new CustomEvent('schach:besitz', { detail: { ids } })); } catch (e) { /* ohne Fenster */ }
     }
     return ids;
