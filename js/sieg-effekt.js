@@ -6,7 +6,8 @@
 //   eigenerSiegEffekt(einstellungen) -> Kennung oder 'aus'
 //   spieleSiegEffekt({ ebene, feld, id, koenigFeld }) -> Promise<boolean>   true, wenn er lief
 //     feld(f) -> { x, y } in Feldern ab links oben, wie das Brett es gerade zeigt (buehne.feld der Partie)
-import { ladeEffekt, dauerSek } from './pakete/sammlung/effekt-vorschau.js';
+// effekt-vorschau.js liegt im Sammlungs-Paket: erst laden, wenn wirklich ein Effekt laeuft (der Kern laedt ohne Wahl
+// keine Paket-Datei, tests/e2e.test.mjs "Ohne Pakete")
 import { reduziert } from './bewegung.js';
 import { stueck, wahl } from './ausruestung.js';
 
@@ -24,6 +25,7 @@ export async function spieleSiegEffekt({ ebene, feld, id, koenigFeld }) {
   if (!ebene || !s || !s.datei || reduziert() || laeuft) return false;
   laeuft = id;
   try {
+    const { ladeEffekt, dauerSek } = await import('./pakete/sammlung/effekt-vorschau.js');
     const svg = await ladeEffekt(new URL(s.datei, WURZEL).href);
     if (!svg || !ebene.isConnected || reduziert()) return false;
     const huelle = document.createElement('div');
