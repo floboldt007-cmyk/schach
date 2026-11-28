@@ -54,6 +54,7 @@ import { SUPABASE_URL, SUPABASE_KEY, mitRegion } from './konto-config.js';
 import { t } from './sprache.js';
 import { probe as zeitProbe, FRISCH_MS } from './serverzeit.js';
 import './sprachen/online.js';
+import { verbindeRealtime, realtimeMoeglich } from './online-realtime.js';
 const O = (k, w) => t('online.' + k, w);
 import { sitzung, erneuereSitzung, aktiveSitzung as kontoSitzung, userId, kontoFreigeschaltet } from './konto.js';
 
@@ -252,14 +253,18 @@ const ABSTAND_MAX_MS = 30000;
 // R28 (Flo 22.11.2026 "online spielen geht, aber noch zeitverzoegert"): gemessen kam ein Zug des Gegners im Mittel
 // ~1 s, bis 2 s nach dem Verbuchen an, fast nur durch den 2-s-Takt. Darum fragt beobachte() kurz (KURZ_MS), solange die
 // Partie laeuft und der GEGNER am Zug ist; sonst (ich am Zug, Einladung, Ende, Partie unbekannt) weiter `alle`.
-// Verborgene Seite pausiert wie bisher, Fehler wachsen wie bisher ab `alle`. Realtime bleibt der spaetere Weg.
+// Verborgene Seite pausiert wie bisher, Fehler wachsen wie bisher ab `alle`.
+// T-033 (28.11.2026, Flo: "noch zu langsam"): dazu die Realtime-Klingel (js/online-realtime.js, Schalter ONLINE_REALTIME).
+// Jede Meldung loest sofort eine normale Abfrage aus (die Zeile kommt weiter per REST, mit allen Pruefungen wie bisher).
+// Steht der Kanal ("bereit"), genuegt als Kontrolle der ruhige Takt `alle`; ist er weg, gilt sofort wieder der kurze Takt
+// und er wird mit wachsendem Abstand (1 s, 2 s ... 30 s) neu aufgebaut. Verborgene Seite: Kanal zu, beim Zurueckkehren neu.
 export const KURZ_MS = 600;
 // Fehler beim Holen der Sitzung: keine Sitzung oder Erneuern vom Server abgelehnt (4xx) heisst abgemeldet; ein
 // Netzfehler beim Erneuern (ohne Status) ist nur offline.
 function istAnmeldeFehler(e) {
   return e?.message === FEHLER_TEXTE.ONLINE_NICHT_ANGEMELDET || (Number.isInteger(e?.status) && e.status >= 400 && e.status < 500);
 }
-export function beobachte(id, { alle = 2000, kurz = KURZ_MS, partie = null, seit = null, beiAenderung, beiFehler, bisEnde = true, dokument = globalThis.document } = {}) {
+export function beobachte(id, { alle = 2000, kurz = KURZ_MS, partie = null, seit = null, beiAenderung, beiFehler, bisEnde = true, dokument = globalThis.document, realtime = true } = {}) {
   let letzte = partie && partie.id === id ? partie : null; // letzte bekannte Zeile: entscheidet den Takt
   let aktiv = true;
   let timer = null;
@@ -271,12 +276,45 @@ export function beobachte(id, { alle = 2000, kurz = KURZ_MS, partie = null, seit
   let sofort = false;      // nach erfolgreichem Erneuern gleich noch einmal fragen
   let vorherGefragt = null; // Absendezeit der letzten beantworteten Abfrage: eine Aenderung danach ist frisch
   let endGrund = null;
+  const mitKanal = realtime !== false && realtimeMoeglich();
+  let kanal = null;        // T-033: offene Realtime-Verbindung dieser Partie (oder null)
+  let kanalBereit = false; // Supabase hat das Abo bestaetigt: Kontrolle im ruhigen Takt genuegt
+  let kanalToken = null;
+  let kanalTimer = null;   // Wiederaufbau nach einem Abbruch
+  let kanalFehler = 0;
   const versteckt = () => !!dokument?.hidden;
   const melde = (fn, wert) => { if (!aktiv) return; try { fn?.(wert); } catch (e) { try { console.error('Online-Beobachter:', e); } catch (x) { /* egal */ } } };
-  const beiSichtbarkeit = () => { if (aktiv && !versteckt()) tick(); };
+  const beiSichtbarkeit = () => { if (!aktiv) return; if (versteckt()) { kanalZu(); return; } tick(); };
+  function kanalZu() {
+    clearTimeout(kanalTimer); kanalTimer = null;
+    if (kanal) { const k = kanal; kanal = null; k.schliesse(); }
+    kanalBereit = false;
+  }
+  // Meldung ueber den Kanal: sofort fragen; laeuft schon eine Abfrage, gleich nach ihr noch einmal (nichts geht verloren)
+  function klingel() {
+    if (!aktiv || versteckt()) return;
+    if (unterwegs) { sofort = true; return; }
+    tick();
+  }
+  function kanalAuf(token) {
+    if (!mitKanal || kanal || kanalTimer || !aktiv || versteckt() || !token) return;
+    kanalToken = token;
+    const k = verbindeRealtime({ id, token, beiMeldung: klingel, beiZustand: (z) => {
+      if (!aktiv || kanal !== k) return;
+      if (z === 'bereit') { kanalBereit = true; kanalFehler = 0; klingel(); return; } // Luecke seit dem letzten Stand schliessen
+      if (z === 'weg') {
+        kanal = null; kanalBereit = false; kanalFehler++;
+        kanalTimer = setTimeout(() => { kanalTimer = null; kanalAuf(sitzung()?.access_token || kanalToken); },
+          Math.min(1000 * 2 ** (kanalFehler - 1), ABSTAND_MAX_MS));
+        klingel(); // Rueckfall: sofort fragen, danach wieder der kurze Takt
+      }
+    } });
+    kanal = k;
+  }
   function anhalten(grund) {
     if (!aktiv) return;
     aktiv = false; endGrund = grund; clearTimeout(timer); timer = null;
+    kanalZu();
     try { dokument?.removeEventListener?.('visibilitychange', beiSichtbarkeit); } catch (e) { /* egal */ }
   }
   function abmelden(e) {
@@ -290,7 +328,7 @@ export function beobachte(id, { alle = 2000, kurz = KURZ_MS, partie = null, seit
     return !!f && letzte.status === 'laeuft' && letzte.am_zug !== f;
   };
   const abstand = () => (fehlerFolge ? Math.min(alle * 2 ** fehlerFolge, Math.max(alle, ABSTAND_MAX_MS))
-    : gegnerAmZug() ? Math.min(kurz, alle) : alle);
+    : gegnerAmZug() && !kanalBereit ? Math.min(kurz, alle) : alle);
   async function tick() {
     if (!aktiv || unterwegs) return;
     clearTimeout(timer); timer = null;
@@ -301,6 +339,8 @@ export function beobachte(id, { alle = 2000, kurz = KURZ_MS, partie = null, seit
       let s;
       try { s = await aktiveSitzung(); } catch (e) { if (istAnmeldeFehler(e)) { abmelden(e); return; } throw e; }
       if (!aktiv) return;
+      if (kanal) { if (s.access_token !== kanalToken) { kanalToken = s.access_token; kanal.token(kanalToken); } }
+      else kanalAuf(s.access_token);
       const filter = stand ? `&aktualisiert_am=gt.${encodeURIComponent(stand)}` : '';
       const gefragt = Date.now();
       const d = await anfrage(zeilenPfad(id, filter), { token: s.access_token });

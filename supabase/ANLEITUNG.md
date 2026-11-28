@@ -167,6 +167,25 @@ Eine Oberfläche dafür gibt es noch nicht; die Schritte hier bereiten den Serve
    Minute. Bei vielen gleichzeitigen Partien die Grenzen unter **Settings > API** prüfen oder den Abstand in
    `js/online.js` (`beobachte`, `alle`) vergrößern.
 
+### Realtime für Online-Züge (T-033, Stand 28.11.2026): vorbereitet, noch NICHT eingespielt
+
+Ziel: Ein Zug kommt beim Gegner sofort an (etwa 0,2 bis 0,3 s statt bis zu 0,8 s), und es gibt weniger Abfragen. Die
+App hat dafür einen eigenen kleinen Realtime-Anschluss (`js/online-realtime.js`, keine neue Bibliothek). Die Meldung ist
+nur eine Klingel: die App holt den Zug danach wie bisher per REST und prüft ihn wie bisher. Fällt Realtime aus, läuft
+alles wie vorher über die Abfrage.
+
+1. **SQL einspielen:** Im SQL Editor `supabase/online-realtime-schema.sql` ausführen. Die Meldung notieren:
+   „hinzugefuegt“ oder „war schon Mitglied“. Die Probe am Ende muss genau eine Zeile zeigen. Es ändert sich nur die
+   Publication `supabase_realtime`; Policies, Rechte und Daten bleiben gleich. Wer Meldungen bekommt, entscheidet die
+   vorhandene Lese-Policy (nur Weiß, Schwarz, Ersteller).
+2. **App einschalten:** in `js/konto-config.js` `ONLINE_REALTIME = true` (eigener kleiner PR, erst nach Schritt 1, sonst
+   würde die App sich auf Meldungen verlassen, die nie kommen).
+3. **Probe mit zwei Geräten:** zwei Konten, eine Partie, ein paar Züge. Der Zug soll ohne spürbares Warten erscheinen.
+   Danach am einen Gerät kurz das WLAN aus und wieder an: die Partie läuft weiter (Rückfall auf die Abfrage).
+   Gegenprobe Zugriff: ein drittes Konto sieht die Partie nicht (Lese-Policy, `supabase/online-rls-test.sql`).
+4. **Rückweg:** zuerst `ONLINE_REALTIME = false` veröffentlichen, dann `supabase/online-realtime-zurueck.sql`, aber nur
+   wenn Schritt 1 „hinzugefuegt“ gemeldet hat. Es gehen keine Daten verloren.
+
 ### Anti-Cheat Etappe 0 (Stand 29.10.2026): bitte neu einspielen
 
 **Für Flo, seit Etappe 1a wichtig: zuerst die Edge Function `online-zug` hochladen**, erst danach

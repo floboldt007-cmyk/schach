@@ -1813,8 +1813,13 @@ Zwischenreiter Verlauf dabeibleibt (`REITER = ['verlauf', 'bestenliste']`), ents
 **Was es ist:** Partien gegen Freunde per Einladungscode oder -link, kein Chat, keine Fremden, kein Matchmaking.
 Der Server (Supabase, Frankfurt) ist Schiedsrichter fuer Reihenfolge und Uhr, nicht fuer die Schachregeln (beide
 Clients pruefen mit chess.js; fuer Fremde spaeter eine Edge Function). Verbindung weg: Die Partie steht in der
-Datenbank und geht beim naechsten Oeffnen weiter. Echtzeit vorerst per Abfrage alle 2 s ueber REST (kein Websocket,
-keine Bibliothek); Realtime kann spaeter dazukommen.
+Datenbank und geht beim naechsten Oeffnen weiter. Echtzeit per Abfrage ueber REST (2 s, 600 ms solange der Gegner am Zug
+ist, keine Bibliothek). Seit T-033 (28.11.2026) dazu die Realtime-Klingel `js/online-realtime.js`: eigener schlanker
+WebSocket-Client (Phoenix-Protokoll vsn 1.0.0, kein supabase-js), Postgres Changes auf `partien_online` fuer genau eine
+Partie; jede Meldung loest sofort eine normale Abfrage aus (die Zeile kommt weiter per REST, Pruefungen unveraendert),
+bei stehendem Kanal genuegt der 2-s-Takt als Kontrolle, faellt er aus, gilt sofort wieder der kurze Takt. Schalter
+`ONLINE_REALTIME` in `js/konto-config.js` (aus, bis `supabase/online-realtime-schema.sql` eingespielt ist). Messung:
+`node werkzeuge/zug-ankunft.mjs`.
 
 **Dateien:** `supabase/online-schema.sql` (Tabelle `partien_online`, Trigger, Funktionen, RLS, Rechte; mehrfach
 ausfuehrbar), `supabase/online-rls-test.sql` (Pruefung mit drei Nutzern, rollt alles zurueck), `js/online.js`

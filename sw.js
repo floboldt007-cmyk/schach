@@ -7,8 +7,8 @@
 //   node tests/sw.test.mjs --aktualisieren   (zaehlt hoch und setzt STAND neu).
 // Die neue Version wartet, bis die App neu startet oder Flo im Hinweis "Neu laden" tippt
 // (Nachricht 'aktivieren', siehe js/app.js).
-const VERSION = 391;
-const STAND = '94af7b8a19ee';   // Pruefsumme ueber alle DATEIEN (tests/sw.test.mjs prueft sie)
+const VERSION = 392;
+const STAND = '6c071082a266';   // Pruefsumme ueber alle DATEIEN (tests/sw.test.mjs prueft sie)
 const PRAEFIX = 'schach-arena-';
 const CACHE = PRAEFIX + 'v' + VERSION;
 const BASIS = new URL('./', self.location).pathname;   // z. B. /schach/
@@ -244,6 +244,7 @@ const DATEIEN = [
   'js/pakete/schule/index.js',
   'js/nachholen.js',
   'js/online.js',
+  'js/online-realtime.js',
   'js/serverzeit.js',
   'js/uhr.js',
   'js/freunde.js',
@@ -982,6 +983,7 @@ const KERN = [
   'js/pakete/verwaltung/index.js',
   'js/nachholen.js',
   'js/online.js',
+  'js/online-realtime.js',
   'js/serverzeit.js',
   'js/uhr.js',
   'js/freunde.js',
