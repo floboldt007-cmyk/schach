@@ -2,6 +2,7 @@
 // das Wiederverwenden gedeckelter Live-Suchen, die Anzeige Zug fuer Zug und den dauerhaften Vorab-Speicher.
 //   node tests/t021-analyse-tempo.test.mjs     (Node, ohne Browser)
 import { Chess } from '../vendor/chess/chess.js';
+import * as R from '../js/review.js';
 import { analysierePartie, bewerteZug, analyseSchluessel, ANALYSE_KNOTEN } from '../js/review.js';
 import { leseInfo, suchGrund } from '../js/engine.js';
 import { erstelleVorabSpeicher, VORAB_SCHLUESSEL, VORAB_MAX, VORAB_PV } from '../js/vorab-speicher.js';
@@ -171,6 +172,29 @@ pruefe('ANALYSE_KNOTEN ist gesetzt', Number.isInteger(ANALYSE_KNOTEN) && ANALYSE
   s.setItem('schach-arena:v1:partien', '[]');
   setzeZurueck();
   pruefe('setzeZurueck entfernt den Vorab-Speicher', !s.m.has(VORAB_SCHLUESSEL) && !s.m.has('schach-arena:v1:partien'));
+}
+
+// ---------- nimmVorab: EINE Pruefung fuer Analyse und Live-Bewertung (Kaltreview #312, partie.js analysiere) ----------
+{
+  const nimm = R.nimmVorab;
+  pruefe('nimmVorab ist exportiert', typeof nimm === 'function');
+  if (typeof nimm === 'function') {
+    const fen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+    const k = analyseSchluessel(fen);
+    const zwei = [{ multipv: 1, depth: 4, eval: { cp: 20, mate: null }, pv: ['e7e5'] }, { multipv: 2, depth: 4, eval: { cp: 10, mate: null }, pv: ['c7c5'] }];
+    const mit = (a) => new Map([[k, { fen, lines: zwei, ...a }]]);
+    const o = { multipv: 2, minTiefe: 14, knoten: ANALYSE_KNOTEN };
+    pruefe('flache Stau-Suche (grund zeit, Tiefe 4) wird nicht genommen', nimm(mit({ depth: 4, grund: 'zeit' }), fen, o) === null);
+    pruefe('Eintrag ohne Grund unter der Tiefe wird nicht genommen', nimm(mit({ depth: 4 }), fen, o) === null);
+    pruefe('am Deckel beendete Suche wird genommen', !!nimm(mit({ depth: 12, grund: 'knoten', knotenGrenze: ANALYSE_KNOTEN }), fen, o));
+    pruefe('kleinerer Deckel als verlangt wird nicht genommen', nimm(mit({ depth: 12, grund: 'knoten', knotenGrenze: 20000 }), fen, o) === null);
+    pruefe('volle Tiefe wird genommen', !!nimm(mit({ depth: 14, grund: 'tiefe' }), fen, o));
+    pruefe('nur eine Zeile bei multipv 2 wird nicht genommen', nimm(mit({ depth: 14, lines: zwei.slice(0, 1) }), fen, o) === null);
+    const matt = 'rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3';
+    const km = analyseSchluessel(matt);
+    pruefe('Endstellung (keine Zuege) wird genommen', !!nimm(new Map([[km, { fen: matt, depth: 0, lines: [{ multipv: 1, depth: 0, eval: { cp: null, mate: 0 }, pv: [] }] }]]), matt, o));
+    pruefe('leerer Speicher gibt null', nimm(new Map(), fen, o) === null && nimm(null, fen, o) === null);
+  }
 }
 
 console.log(`\n${ok} OK, ${fehler} FEHLER`);

@@ -1141,6 +1141,30 @@ async function testeNachpruefung(browser) {
       await seite.evaluate(() => window.__app.gehe('arena'));
       await seite.waitForSelector('.screen.arena');
     }
+    // Kaltreview #312: eine flache Stau-Suche (grund 'zeit', Tiefe 4) aus einer frueheren Partie liegt seit T-021 dauerhaft
+    // im Vorab-Speicher. Die Live-Bewertung darf sie nicht ungeprueft nehmen, sondern rechnet die Stellung neu.
+    {
+      const NACH_E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+      await seite.evaluate((fen) => {
+        const t = window.__tiefe;
+        t.flach = false; t.live = {};
+        window.__app.vorab.clear();
+        window.__app.vorab.set(fen.split(' ').slice(0, 5).join(' '), {
+          fen, depth: 4, grund: 'zeit', lines: [
+            { multipv: 1, depth: 4, eval: { cp: 900, mate: null }, pv: ['e7e5'] },
+            { multipv: 2, depth: 4, eval: { cp: 800, mate: null }, pv: ['c7c5'] }],
+        });
+      }, NACH_E4);
+      await schaeferBisMatt(seite, h);
+      const r = await seite.evaluate((fen) => {
+        const k = fen.split(' ').slice(0, 4).join(' ');
+        const neu = window.__app.vorab.get(fen.split(' ').slice(0, 5).join(' '));
+        return { live: k in window.__tiefe.live, grund: neu && neu.grund, tiefe: neu && neu.depth };
+      }, NACH_E4);
+      pruefe('Flache Stau-Suche aus dem Vorab-Speicher wird live neu gerechnet', r.live && r.grund !== 'zeit', JSON.stringify(r));
+      await seite.evaluate(() => window.__app.gehe('arena'));
+      await seite.waitForSelector('.screen.arena');
+    }
     pruefe('Keine Konsolenfehler', fehler.length === 0, fehler.join(' | '));
     await kontext.close();
   }

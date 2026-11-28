@@ -1028,6 +1028,11 @@ export async function bewerteZug(engine, fenVorher, zug, opts = {}) {
 // Genommen wird eine Analyse ab minTiefe ODER eine, deren Suche der Knoten-Deckel beendet hat (grund 'knoten') mit
 // mindestens so vielen Knoten wie heute verlangt: die ist genau so viel wert wie eine neue Suche (T-021). Eine Suche,
 // die nur die Zeit (movetime im Stau) beendet hat, bleibt flach und wird neu gerechnet.
+// nimmVorab ist dieselbe Pruefung fuer die Live-Bewertung (js/ui/partie.js analysiere; Kaltreview #312: dort wurde
+// jeder Eintrag ungeprueft genommen, seit der Speicher dauerhaft ist auch flache Stau-Suchen frueherer Partien).
+export function nimmVorab(vorab, fen, { multipv = 2, minTiefe = 1, knoten = 0 } = {}) {
+  return ausVorab(vorab, fen, multipv, minTiefe, knoten);
+}
 function ausVorab(vorab, fen, multipv, minTiefe, knoten = 0) {
   if (!vorab) return null;
   const s = analyseSchluessel(fen);

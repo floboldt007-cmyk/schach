@@ -129,7 +129,7 @@ import { BOTS, botNachId, botZug, botSatz, staerkeFuerElo, ANLASS_NACH_ERGEBNIS 
 import { zugZufall } from '../tag.js';
 import {
   bewerteZug, analysierePartie, klassifiziere, gewinnChance, sanDeutsch, sanAnzeige, materialBilanz, seitenGenauigkeit, warKnapp, coachKern,
-  analyseSchluessel, ANALYSE_KNOTEN,
+  analyseSchluessel, ANALYSE_KNOTEN, nimmVorab,
 } from '../review.js';
 import { eroeffnung, eroeffnungsAnzeige, eroeffnungVorbereiten } from '../openings.js';
 import { klang, klassenKlang } from '../sounds.js';
@@ -1250,7 +1250,9 @@ export function zeige(root, params, app) {
   // Stellung (im Stau waere das doppelte Engine-Arbeit).
   function analysiere(fen, { vorne = false } = {}) {
     const key = analyseSchluessel(fen);
-    const fertig = app.vorab.get(key);
+    // nur vollwertige Eintraege (Tiefe erreicht oder am Knoten-Deckel beendet); eine flache Stau-Suche, auch aus einer
+    // frueheren Partie, wird neu gerechnet und danach ueberschrieben (Kaltreview #312)
+    const fertig = nimmVorab(app.vorab, fen, { multipv: 2, minTiefe: tiefe(), knoten: ANALYSE_KNOTEN });
     if (fertig) return Promise.resolve(fertig);
     const da = laufendeAnalysen.get(key);
     if (da) {
@@ -1301,7 +1303,8 @@ export function zeige(root, params, app) {
     });
   }
   function balkenAktualisieren() {
-    const a = app.vorab.get(analyseSchluessel(z.chess.fen()));
+    // dieselbe Pruefung wie analysiere(): ein flacher Eintrag frueherer Partien speist den Balken nicht (Kaltreview #312)
+    const a = nimmVorab(app.vorab, z.chess.fen(), { multipv: 2, minTiefe: tiefe(), knoten: ANALYSE_KNOTEN });
     if (a) beiAnalyse(z.chess.fen(), a);
     else analysiere(z.chess.fen()).catch(() => {});
   }
