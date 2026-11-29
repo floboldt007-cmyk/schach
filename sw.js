@@ -7,14 +7,17 @@
 //   node tests/sw.test.mjs --aktualisieren   (zaehlt hoch und setzt STAND neu).
 // Die neue Version wartet, bis die App neu startet oder Flo im Hinweis "Neu laden" tippt
 // (Nachricht 'aktivieren', siehe js/app.js).
-const VERSION = 404;
-const STAND = '95ea7690b1c4';   // Pruefsumme ueber alle DATEIEN (tests/sw.test.mjs prueft sie)
+const VERSION = 405;
+const STAND = 'e99cd94e9bcd';   // Pruefsumme ueber alle DATEIEN (tests/sw.test.mjs prueft sie)
 const PRAEFIX = 'schach-arena-';
 const CACHE = PRAEFIX + 'v' + VERSION;
 const BASIS = new URL('./', self.location).pathname;   // z. B. /schach/
 
 // Alle Dateien der App, relativ zu sw.js (tests/sw.test.mjs vergleicht mit dem Projektordner)
 const DATEIEN = [
+  'agb-en.html',
+  'agb.html',
+  'widerruf.html',
   'js/pakete/lernen/erste-schritte.js',
   'js/pakete/sammlung/effekt-vorschau.js',
   'js/pakete/sammlung/taten.js',
@@ -239,6 +242,7 @@ const DATEIEN = [
   'js/verwaltung.js',
   'js/pakete/abo/index.js',
   'js/pakete/abo/trainer.js',
+  'js/pakete/abo/kuendigen.js',
   'js/pakete/verwaltung/index.js',
   'js/coach-ki.js',
   'js/pakete/coach-ki/index.js',

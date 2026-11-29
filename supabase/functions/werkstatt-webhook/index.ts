@@ -9,12 +9,14 @@
 //   STRIPE_WERKSTATT_WEBHOOK_SECRET   eigenes Signaturgeheimnis dieses Endpunkts (whsec_...), selbst setzen
 //   STRIPE_RK                         derselbe eingeschraenkte Test-Schluessel wie bei werkstatt-kasse (fuer Erstattungen)
 //   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY   stellt Supabase jeder Edge Function selbst bereit
-import { verarbeiteWebhook } from '../_gemeinsam/werkstatt.js';
+import { MAX_KOERPER_WEBHOOK, verarbeiteWebhook } from '../_gemeinsam/werkstatt.js';
+import { leseKoerper } from '../_gemeinsam/online-zug.js';
 
 Deno.serve(async (anfrage: Request): Promise<Response> => {
-  const koerper = anfrage.method === 'POST' ? await anfrage.text() : '';
+  // Hoechstens MAX_KOERPER_WEBHOOK Bytes lesen, nie den ganzen Koerper puffern (Codex-Pruefung 29.11.2026, Befund 4)
+  const { text: koerper, zuGross } = anfrage.method === 'POST' ? await leseKoerper(anfrage, MAX_KOERPER_WEBHOOK) : { text: '', zuGross: false };
   const ergebnis = await verarbeiteWebhook(
-    { methode: anfrage.method, koerper, signatur: anfrage.headers.get('stripe-signature') },
+    { methode: anfrage.method, koerper, zuGross, signatur: anfrage.headers.get('stripe-signature') },
     {
       STRIPE_WERKSTATT_WEBHOOK_SECRET: Deno.env.get('STRIPE_WERKSTATT_WEBHOOK_SECRET') ?? '',
       STRIPE_RK: Deno.env.get('STRIPE_RK') ?? '',

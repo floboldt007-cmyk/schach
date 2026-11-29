@@ -519,7 +519,9 @@ const erstatten = (o = {}) => ({ status: 200, body: { ereignis: KAUF_EREIGNIS.id
     && /deploy werkstatt-kasse$/m.test(kasseTs) && !/deploy werkstatt-kasse --no-verify-jwt/.test(kasseTs) && kasseTs.split('\n').length < 40
     && /headers\.get\('authorization'\)/.test(kasseTs));
   pruefe('werkstatt-webhook/index.ts: nur die Huelle (verarbeiteWebhook, eigenes Geheimnis, stripe-signature, --no-verify-jwt)',
-    /^import \{ verarbeiteWebhook \} from '\.\.\/_gemeinsam\/werkstatt\.js';$/m.test(hookTs) && (hookTs.match(/^import /gm) || []).length === 1
+    /^import \{ MAX_KOERPER_WEBHOOK, verarbeiteWebhook \} from '\.\.\/_gemeinsam\/werkstatt\.js';$/m.test(hookTs)
+    && /^import \{ leseKoerper \} from '\.\.\/_gemeinsam\/online-zug\.js';$/m.test(hookTs) && (hookTs.match(/^import /gm) || []).length === 2
+    && /leseKoerper\(anfrage, MAX_KOERPER_WEBHOOK\)/.test(hookTs) && !/anfrage\.text\(/.test(hookTs)
     && ['STRIPE_WERKSTATT_WEBHOOK_SECRET', 'STRIPE_RK', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'].every((k) => hookTs.includes(`Deno.env.get('${k}')`))
     && !hookTs.includes("Deno.env.get('STRIPE_WEBHOOK_SECRET')") && /headers\.get\('stripe-signature'\)/.test(hookTs)
     && /deploy werkstatt-webhook --no-verify-jwt/.test(hookTs) && hookTs.split('\n').length < 40);
@@ -559,6 +561,13 @@ const erstatten = (o = {}) => ({ status: 200, body: { ereignis: KAUF_EREIGNIS.id
       const w1 = await handler(new Request(hurl, { method: 'POST', body: k, headers: { 'Stripe-Signature': signiere(k, t) } }));
       const w2 = await handler(new Request(hurl, { method: 'POST', body: k, headers: { 'Stripe-Signature': signiere(k, t, 'whsec_falsch_probe') } }));
       const w3 = await handler(new Request(hurl));
+      // Codex-Pruefung 29.11.2026, Befund 4: ein endloser Strom darf nur bis zur Grenze gelesen werden
+      let gezogen = 0;
+      const rpcVor = f2.rpcs('edition_stripe_ereignis').length;
+      const strom = new ReadableStream({ pull(c) { gezogen++; if (gezogen > 200) c.close(); else c.enqueue(new Uint8Array(64 * 1024)); } });
+      const w4 = await handler(new Request(hurl, { method: 'POST', body: strom, duplex: 'half', headers: { 'Stripe-Signature': 't=1,v1=' + '0'.repeat(64) } }));
+      pruefe('Befund 4: werkstatt-webhook liest einen 12,5-MiB-Strom nur bis 512 KiB (413, hoechstens 10 Teile gezogen, keine Datenbank)',
+        w4.status === 413 && gezogen <= 10 && f2.rpcs('edition_stripe_ereignis').length === rpcVor, { status: w4.status, gezogen });
       pruefe('werkstatt-webhook/index.ts laeuft: gueltig 200 mit RPC, gefaelscht 400, GET 405 (Deno-Attrappe)', w1.status === 200
         && (await w1.json()).ergebnis === 'zugeteilt' && f2.rpcs('edition_stripe_ereignis').length === 1 && w2.status === 400 && w3.status === 405);
       pruefe('Huellen: Protokoll nur mit Kennungen', zeilen.length > 0 && zeilen.every((z) => /^werkstatt-(kasse|webhook) /.test(z) && ![RK, DIENST, UID, '@'].some((x) => z.includes(x))), zeilen);

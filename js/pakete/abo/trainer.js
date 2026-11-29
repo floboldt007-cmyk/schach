@@ -83,20 +83,20 @@ const ZUSAGEN = Object.freeze([
   'Das Abo bringt nie mehr Funken, Punkte oder Wertung.',
   'Bezahlt wird über Stripe. Die App sieht keine Kartendaten.',
 ]);
-export const GEPLANT_HINWEIS = 'Noch nicht enthalten. Es kommt erst in den Trainer, wenn es fertig ist.';
+export const GEPLANT_HINWEIS = 'Noch nicht enthalten. Es kommt erst zu Premium, wenn es fertig ist.';
 // Ein Konto gibt es ab 13, Einwilligungen ab 16 (Flo 18.11.2026). Ein Abo ist ein Vertrag mit laufenden Kosten; Minderjaehrige
 // schliessen es nach Regel 22 nur ueber die Familienfreigabe der Stores ab. Im Web gibt es die nicht, also dort ab 18.
 // Ob es spaeter einen Weg mit Zustimmung der Eltern gibt, entscheidet Flo mit der Fachperson (ANLEITUNG, Abschnitt Abo).
-export const ALTER_HINWEIS = 'Den Trainer gibt es im Web ab 18. Spielen und Lernen in Crownmate bleiben frei.';
-export const ALTER_FRAGE = 'Eine Frage vorab: Bist du 18 oder älter? Ein Abo ist ein Vertrag mit laufenden Kosten, deshalb gibt es den Trainer im Web erst ab 18.';
-export const UNTER_18 = 'Den Trainer gibt es im Web erst ab 18. Alles andere in Crownmate bleibt für dich frei.';
+export const ALTER_HINWEIS = 'Premium gibt es im Web ab 18. Spielen und Lernen in Crownmate bleiben frei.';
+export const ALTER_FRAGE = 'Eine Frage vorab: Bist du 18 oder älter? Ein Abo ist ein Vertrag mit laufenden Kosten, deshalb gibt es Premium im Web erst ab 18.';
+export const UNTER_18 = 'Premium gibt es im Web erst ab 18. Alles andere in Crownmate bleibt für dich frei.';
 const TEST_HINWEIS = 'Stripe-Testmodus: Es fließt kein echtes Geld.';
 const TEXTE = Object.freeze({
   laedt: '',
-  vorschau: 'Der Trainer ist noch in Vorbereitung. Bis dahin ist alles frei.',
-  offline: 'Gerade keine Verbindung. Öffne den Trainer später noch einmal.',
+  vorschau: 'Premium ist noch in Vorbereitung. Bis dahin ist alles frei.',
+  offline: 'Gerade keine Verbindung. Öffne Premium später noch einmal.',
   abgemeldet: 'Zum Abschließen brauchst du ein Konto (Einstellungen, Konto).',
-  store: 'In dieser App ist der Trainer noch nicht verfügbar. Bis dahin ist alles frei.',
+  store: 'In dieser App ist Premium noch nicht verfügbar. Bis dahin ist alles frei.',
   bestaetigen: 'Stripe bestätigt deine Zahlung. Das dauert meist nur ein paar Sekunden.',
   wartet: 'Noch keine Bestätigung von Stripe. Hast du bezahlt, kommt sie meist in ein paar Minuten. Sonst kannst du neu abschließen.',
   alter: ALTER_FRAGE,
@@ -139,7 +139,7 @@ export function zeigeTrainer({ app = null } = {}) {
       <div class="sheet-griff" aria-hidden="true"></div>
       <div class="trainer-kopf">
         <span class="trainer-marke" aria-hidden="true">${icon('stern')}</span>
-        <div class="trainer-kopf-text"><h3 id="trainer-titel">Crownmate Trainer</h3>
+        <div class="trainer-kopf-text"><h3 id="trainer-titel">Crownmate Premium</h3>
           <p class="trainer-unter">${esc(A('untertitel'))}</p></div>
       </div>
       <p class="trainer-beschreibung" hidden></p>
@@ -157,6 +157,7 @@ export function zeigeTrainer({ app = null } = {}) {
       <ul class="trainer-zusagen">${ZUSAGEN.map((_, i) => li(A('zusagen.' + i))).join('')}</ul>
       <p class="trainer-alter">${esc(A('alterHinweis'))}</p>
       <p class="trainer-test" hidden>${esc(A('test'))}</p>
+      <p class="trainer-frage" aria-live="polite" hidden></p>
       <div class="trainer-knoepfe"></div>
     </div>`;
   const karte = ort.querySelector('.trainer-karte');
@@ -165,7 +166,7 @@ export function zeigeTrainer({ app = null } = {}) {
   const vorherFokus = document.activeElement;
   let produkt;           // undefined: noch nicht geladen, null: kein aktives Produkt
   let meldung = '';
-  let frage = false;     // Altersfrage gerade offen (nach "Trainer abschließen" ohne Angabe)
+  let frage = false;     // Altersfrage gerade offen (nach "Premium abschließen" ohne Angabe)
   let fertig = false;
 
   function knopf(textInhalt, art, aktion, { aus = false } = {}) {
@@ -206,12 +207,22 @@ export function zeigeTrainer({ app = null } = {}) {
     karte.dataset.zustand = zustand;
     ort.querySelector('.trainer-alter').hidden = ['premium', 'store', 'alter', 'unter18'].includes(zustand);
     ort.querySelector('.trainer-test').hidden = !(istTestLink(p) && ['kaufbar', 'alter', 'wartet', 'bestaetigen'].includes(zustand));
+    // Die Altersfrage steht direkt ueber ihren Knoepfen (Rechtspruefung 09.11.2026), nicht oben im Stand
+    const frageText = ort.querySelector('.trainer-frage');
+    frageText.hidden = zustand !== 'alter';
+    frageText.textContent = zustand === 'alter' ? zustandText('alter') : '';
     // Zustandstexte, die eine Antwort brauchen, gehen vor; sonst Meldung zum letzten Klick, eigener Stand, Zustand
-    const stand = ['bestaetigen', 'alter', 'unter18', 'offline'].includes(zustand) ? zustandText(zustand) : (meldung || standText(st) || zustandText(zustand) || '');
+    const stand = zustand === 'alter' ? '' : ['bestaetigen', 'unter18', 'offline'].includes(zustand) ? zustandText(zustand) : (meldung || standText(st) || zustandText(zustand) || '');
     ort.querySelector('.trainer-stand').textContent = stand;
     const knoepfe = [];
     if (zustand === 'premium') {
       if (p && p.portalLink && !huelle) knoepfe.push(knopf(A('verwalten'), 'primaer', 'verwalten'));
+      // Pflichtknoepfe (§ 312k, § 356a BGB): immer sichtbar, solange ein Stripe-Abo laeuft. Ob die Widerrufsfrist noch
+      // laeuft, entscheidet der Server (abo-beenden, 409 frist_vorbei mit Hinweis aufs Kuendigen).
+      if (!huelle && st.quelle === 'stripe') {
+        if (st.status !== 'gekuendigt') knoepfe.push(knopf(A('kuendigenKnopf'), '', 'abo-kuendigen'));
+        knoepfe.push(knopf(A('widerrufenKnopf'), '', 'abo-widerrufen'));
+      }
     } else if (zustand === 'kaufbar') {
       knoepfe.push(knopf(A('kaufen'), 'primaer', 'kaufen'));
     } else if (zustand === 'alter') {
@@ -238,14 +249,23 @@ export function zeigeTrainer({ app = null } = {}) {
     }
   }
 
-  // Kauf: ohne await bis zum Oeffnen (Nutzergeste), auch direkt aus "Ja, 18 oder älter"
+  // Kauf: kaufen() oeffnet das Fenster noch im Klick (Nutzergeste), auch direkt aus "Ja, 18 oder älter"
+  // Doppelklick: nur ein Kauf zur Zeit (sonst zwei Fenster und eine falsche Fehlermeldung)
+  let kaufLaeuft = false;
   function kaufe() {
-    kaufen({ produkt: produkt || null }).then((r) => {
+    if (kaufLaeuft) return;
+    kaufLaeuft = true;
+    kaufen({ produkt: produkt || null }).finally(() => { kaufLaeuft = false; }).then((r) => {
       meldung = r.ok ? A('stripe')
         : r.grund === 'abgemeldet' ? zustandText('abgemeldet')
           : r.grund === 'alter' ? ''
-            : A('kaufFehler');
+            : r.grund === 'schon_premium' ? A('schonPremium')
+              : r.grund === 'kauf_laeuft' ? A('kaufLaeuft')
+                : r.grund === 'offline' ? A('kaufOffline')
+                  : A('kaufFehler');
       aktualisiere();
+      // Der Server kennt ein Abo, das die App noch nicht kannte: Stand sofort neu holen
+      if (r.grund === 'schon_premium') istPremium({ neu: true }).then(() => aktualisiere()).catch(() => {});
     });
   }
 
@@ -276,6 +296,12 @@ export function zeigeTrainer({ app = null } = {}) {
       meldung = '';
       bestaetigeKauf().then(() => aktualisiere()).catch(() => {});
       aktualisiere();
+      return;
+    }
+    if (a === 'abo-kuendigen' || a === 'abo-widerrufen') {
+      ende();
+      import('./kuendigen.js').then((m) => m.zeigeBeenden({ aktion: a === 'abo-widerrufen' ? 'widerrufen' : 'kuendigen' }))
+        .catch((f) => console.error('Kündigen-Blatt nicht geladen', f));
       return;
     }
     if (a === 'verwalten') {

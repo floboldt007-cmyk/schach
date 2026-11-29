@@ -850,15 +850,19 @@ async function testePremium(browser) {
     const plaene = [...document.querySelectorAll('.pm-plan')];
     const kaufen = document.querySelector('.pm-kaufen');
     return { hash: location.hash, plaene: plaene.map((b) => b.dataset.plan + ':' + b.getAttribute('aria-checked')).join(),
-      preise: plaene.map((b) => b.querySelector('.pm-preis').textContent), kaufen: { aus: kaufen.disabled, text: kaufen.textContent.trim() },
+      preise: plaene.map((b) => b.querySelector('.pm-preis').textContent), planZeilen: plaene.map((b) => b.querySelector('.pm-plan-zeile').textContent), kaufen: { aus: kaufen.disabled, text: kaufen.textContent.trim() },
       zeilen: document.querySelectorAll('.pm-vergleich [role="row"]').length, stand: document.querySelector('.pm-stand').dataset.art,
       ueber: document.scrollingElement.scrollWidth - innerWidth, text: document.querySelector('.pm-screen').textContent.replace(/\s+/g, ' '),
       klein: [...document.querySelectorAll('.pm-screen button')].filter((b) => { const r = b.getBoundingClientRect(); return r.width && (r.width < 44 || r.height < 44); }).length,
       plaeneImBild: plaene.every((b) => b.getBoundingClientRect().bottom <= innerHeight), leiste: !!document.querySelector('.reiter-leiste:not([hidden]):not(.weg)') };
   });
-  pruefe('Krone oeffnet Premium (#premium): drei Plaene, Jahr vorgewaehlt', p.hash === '#premium' && p.plaene === 'monat:false,jahr:true,immer:false', JSON.stringify(p.plaene));
+  pruefe('Krone oeffnet Premium (#premium): zwei Plaene ohne Jahresabo (Flo 26.11.2026), Monat vorgewaehlt', p.hash === '#premium' && p.plaene === 'monat:true,immer:false', JSON.stringify(p.plaene));
   pruefe('Preise nie im Code: "Preis folgt", Knopf "Bald verfügbar" gesperrt, Vorschau-Hinweis', p.preise.every((x) => x === 'Preis folgt') && p.kaufen.aus
     && p.kaufen.text === 'Bald verfügbar' && p.stand === 'vorschau', JSON.stringify({ preise: p.preise, kaufen: p.kaufen, stand: p.stand }));
+  // Paragraf 312j Abs. 2 BGB (Rechtspruefung 09.11.2026): Laufzeit und automatische Verlaengerung stehen am Preis
+  pruefe('am Preis: Monat nennt die automatische Verlaengerung, "Für immer" kein Abo, kein Jahresplan',
+    /Monatlich kündbar/.test(p.planZeilen[0]) && /verlängert sich automatisch um je einen Monat/.test(p.planZeilen[0])
+    && p.planZeilen.length === 2 && !p.planZeilen.some((z) => /Jahr/.test(z)) && /kein Abo/.test(p.planZeilen[1]), JSON.stringify(p.planZeilen));
   pruefe('Vergleich: Kopfzeile und 7 Zeilen', p.zeilen === 8, String(p.zeilen));
   pruefe('kein Druck, kein Betrag (nur noch, letzte Chance, Euro, Komma-Preise)', !/nur noch|letzte chance|€|\bEUR\b|\d+,\d\d/i.test(p.text), p.text.slice(0, 120));
   pruefe('Handy 390 x 844: Plaene ohne Scrollen im Bild, kein Ueberlauf, Knoepfe >= 44 px', p.plaeneImBild && p.ueber <= 0 && p.klein === 0, JSON.stringify(p));
@@ -866,7 +870,7 @@ async function testePremium(browser) {
   await h.seite.click('.pm-plan[data-plan="monat"]');
   await h.seite.keyboard.press('ArrowRight');
   const gewaehlt = await h.seite.evaluate(() => [...document.querySelectorAll('.pm-plan')].filter((b) => b.getAttribute('aria-checked') === 'true').map((b) => b.dataset.plan).join());
-  pruefe('Plan per Tipp (Monat) und Pfeiltaste (weiter zu Jahr) waehlbar, immer genau einer', gewaehlt === 'jahr', gewaehlt);
+  pruefe('Plan per Tipp (Monat) und Pfeiltaste (weiter zu "Für immer") waehlbar, immer genau einer', gewaehlt === 'immer', gewaehlt);
   await h.seite.click('.pm-screen .haupt-kopf [data-aktion="zurueck"]');
   await h.seite.waitForSelector('.screen.arena .knoten');
   pruefe('Zurueck fuehrt in die Arena', await h.seite.evaluate(() => location.hash === '#arena' || location.hash === ''));

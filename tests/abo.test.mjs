@@ -11,17 +11,18 @@
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { setzeSpeicher } from '../js/storage.js';
 import { setzeKontoFetch, SITZUNG_SCHLUESSEL, lokalerStand } from '../js/konto.js';
 import {
-  istPremium, premiumStand, ladeProdukt, kaufAdresse, kaufen, verwalten, vergiss, premiumHinweis, setzeAboFetch, setzeAboUhr,
+  istPremium, premiumStand, ladeProdukt, KASSE_PFAD, kaufen, verwalten, vergiss, premiumHinweis, setzeAboFetch, setzeAboUhr,
   kaufGestartet, pruefeProdukt, inStoreHuelle, PRODUKT_ID, STAND_SCHLUESSEL, PRODUKT_SCHLUESSEL, KAUF_SCHLUESSEL, PRUEF_MS, PRODUKT_MS,
   ALTER_SCHLUESSEL, alterAngabe, setzeAlterAngabe, kaufOffen, kaufStand, bestaetigeKauf, setzeNachfragen, NACH_KAUF_MS, NACHFRAGEN_MS,
   registriereVorteil, vorteilBereit, produktOffline, istTestLink, aufraeumen, aboHinweisZumLoeschen, OHNE_HINWEIS_SCREENS,
 } from '../js/abo.js';
 import { COUNTDOWN_RE } from '../js/inhalte.js';
+import { mitRegion } from '../js/konto-config.js';
 import { browserTyp } from './browser.mjs';
 
 const require = createRequire(import.meta.url);
@@ -48,6 +49,7 @@ const UID = '0f8b6c1e-2d3a-4b5c-8d9e-0a1b2c3d4e5f';
 const MAIL = 'flo.probe@example.invalid';
 const token = (sub) => 'a.' + Buffer.from(JSON.stringify({ sub })).toString('base64url') + '.x';
 const SITZUNG = { access_token: token(UID), refresh_token: 'r1', expires_at: 9999999999, user: { id: UID, email: MAIL }, email: MAIL };
+const KASSE_URL = 'https://checkout.stripe.com/c/pay/cs_test_Probe1#probe';
 const PRODUKT = { id: 'trainer', name: 'Crownmate Trainer', beschreibung: null, preis_text: 'Probe-Preistext je Monat',
   kauf_link: 'https://buy.stripe.example/probe-link?locale=de', portal_link: 'https://billing.stripe.example/p/login/probe' };
 // Texte, die auf einer Abo-Seite nie stehen duerfen (Auszug aus tests/fairness.test.mjs plus Kauf-Druck)
@@ -75,6 +77,10 @@ async function nodeTeil() {
     // beiRpc: Haken fuer die Serie nach dem Kauf, laeuft vor der Antwort (der Webhook kommt "zwischen" zwei Nachfragen)
     if (url.includes('/rpc/ist_premium') && typeof server.beiRpc === 'function') server.beiRpc();
     await warte(1);
+    if (url.includes(KASSE_PFAD)) {
+      const st = server.kasseStatus || 200;
+      return { ok: st < 400, status: st, async json() { return st < 400 ? { kassen_url: server.kasseUrl || KASSE_URL } : { fehler: server.kasseFehler || 'probe' }; } };
+    }
     const body = url.includes('/rpc/ist_premium') ? server.premium : url.includes('/abos?') ? server.abo : url.includes('/produkte?') ? server.produkt : null;
     return { ok: server.status < 400, status: server.status, async json() { return server.status < 400 ? body : { message: 'kaputt' }; } };
   });
@@ -179,11 +185,6 @@ async function nodeTeil() {
   await ladeProdukt({ neu: true });
 
   // ---------- Kauf und Verwaltung ----------
-  const url = new URL(kaufAdresse(p, SITZUNG));
-  pruefe('Kauf-Adresse: kauf_link + client_reference_id (Nutzer-ID) + prefilled_email, vorhandene Parameter bleiben',
-    url.origin + url.pathname === 'https://buy.stripe.example/probe-link' && url.searchParams.get('client_reference_id') === UID
-    && url.searchParams.get('prefilled_email') === MAIL && url.searchParams.get('locale') === 'de', url.toString());
-  pruefe('Kauf-Adresse: ohne Anmeldung oder ohne Link keine Adresse', kaufAdresse(p, null) === null && kaufAdresse({ ...p, kaufLink: null }, SITZUNG) === null);
   let geoeffnet = [];
   const oeffne = (u) => geoeffnet.push(u);
   localStorage.removeItem(SITZUNG_SCHLUESSEL);
@@ -197,11 +198,42 @@ async function nodeTeil() {
   pruefe('Altersangabe einer anderen Person gilt nicht', alterAngabe() === null && (await kaufen({ produkt: p, oeffne })).grund === 'alter');
   pruefe('Altersangabe: nur ja/nein mit Nutzer-ID gespeichert, ausserhalb von schach-arena:v1:', setzeAlterAngabe(true) && alterAngabe() === true
     && JSON.stringify(JSON.parse(localStorage.getItem(ALTER_SCHLUESSEL))) === JSON.stringify({ uid: UID, ab18: true }) && !ALTER_SCHLUESSEL.startsWith('schach-arena:v1:'));
-  const versprechen = kaufen({ produkt: p, oeffne });
-  const sofort = geoeffnet.length;
-  const k = await versprechen;
-  pruefe('kaufen mit geladenem Produkt: Fenster sofort im Klick (ohne await), Kauf gemerkt', sofort === 1 && k.ok && geoeffnet[0] === k.url
-    && k.url.includes('client_reference_id=' + UID) && kaufGestartet() === jetzt && localStorage.getItem(KAUF_SCHLUESSEL) === String(jetzt));
+  // Fehlerwege zuerst (ohne Merker); der erfolgreiche Kauf danach setzt den Merker, auf dem die Serie unten aufbaut
+  server.kasseStatus = 409;
+  pruefe('Server: schon Premium -> grund schon_premium, nichts geoeffnet, kein Merker', (await kaufen({ produkt: p, oeffne })).grund === 'schon_premium'
+    && geoeffnet.length === 0 && kaufGestartet() === null);
+  server.kasseFehler = 'kauf_laeuft';
+  pruefe('Server: Kauf wird verbucht -> grund kauf_laeuft, nichts geoeffnet, kein Merker', (await kaufen({ produkt: p, oeffne })).grund === 'kauf_laeuft'
+    && geoeffnet.length === 0 && kaufGestartet() === null);
+  server.kasseFehler = null;
+  {
+    // Eigenes leeres Fenster (ohne oeffne), das der Nutzer in der Wartezeit schliesst
+    server.kasseStatus = 200;
+    const altOpen = globalThis.open;
+    const w = { closed: false, geschlossen: 0, location: {}, close() { this.geschlossen++; } };
+    globalThis.open = () => { w.closed = true; return w; };
+    const r = await kaufen({ produkt: p });
+    globalThis.open = altOpen;
+    pruefe('Fenster in der Wartezeit geschlossen: grund kasse, keine Adresse gesetzt, kein Merker', r.grund === 'kasse'
+      && !w.location.href && kaufGestartet() === null);
+  }
+  server.kasseStatus = 503;
+  pruefe('Server oder Stripe gerade nicht: grund kasse', (await kaufen({ produkt: p, oeffne })).grund === 'kasse' && geoeffnet.length === 0);
+  server.kasseStatus = 200;
+  server.kasseUrl = 'https://boese.example/pay';
+  pruefe('fremde Adresse in der Server-Antwort wird nie geoeffnet: grund kasse', (await kaufen({ produkt: p, oeffne })).grund === 'kasse' && geoeffnet.length === 0);
+  server.kasseUrl = null;
+  server.offline = true;
+  pruefe('offline: grund offline', (await kaufen({ produkt: p, oeffne })).grund === 'offline' && geoeffnet.length === 0 && kaufGestartet() === null);
+  server.offline = false;
+  const vorKauf = aufrufe.length;
+  const k = await kaufen({ produkt: p, oeffne });
+  const kasse = aufrufe.slice(vorKauf).filter((a) => a.url.endsWith(mitRegion(KASSE_PFAD)));
+  pruefe('kaufen: Bezahlseite vom Server (POST abo-kasse mit Anmelde-Token), geoeffnet, Kauf gemerkt', k.ok && k.url === KASSE_URL
+    && geoeffnet.length === 1 && geoeffnet[0] === KASSE_URL && kasse.length === 1 && kasse[0].method === 'POST'
+    && kasse[0].headers.Authorization === 'Bearer ' + SITZUNG.access_token && kasse[0].body === '{}'
+    && kaufGestartet() === jetzt && localStorage.getItem(KAUF_SCHLUESSEL) === String(jetzt));
+  pruefe('kaufen: keine Nutzer-ID in irgendeiner Adresse (Code-Check 05.11.2026)', !aufrufe.some((a) => a.url.includes('client_reference_id') || a.url.includes(UID)));
   geoeffnet = [];
   pruefe('kaufen ohne Produkt bzw. ohne Link: klare Gruende', (await kaufen({ produkt: null, oeffne })).grund === 'kein_produkt'
     && (await kaufen({ produkt: { ...p, kaufLink: null }, oeffne })).grund === 'kein_link' && geoeffnet.length === 0);
@@ -265,9 +297,62 @@ async function nodeTeil() {
   pruefe('Capacitor im Browser (nicht nativ): normal', !inStoreHuelle());
   delete globalThis.Capacitor;
   pruefe('premiumHinweis ohne DOM (Node): null', premiumHinweis(null, 'x') === null);
+  {
+    // Pflichtknoepfe (§ 312k, § 356a BGB): Wortlaut zeichengenau, Deutsch wie im Gesetz
+    const { WORTE } = await import('../js/pakete/abo/kuendigen.js');
+    const { DE, EN } = await import('../js/pakete/abo/texte.js');
+    const { kuendigenAusAdresse } = await import('../js/pakete/abo/index.js');
+    pruefe('Pflichtwoerter: "Verträge hier kündigen", "jetzt kündigen", "Vertrag widerrufen", "Widerruf bestätigen"',
+      WORTE.kuendigen === 'Verträge hier kündigen' && WORTE.jetzt === 'jetzt kündigen' && WORTE.widerrufen === 'Vertrag widerrufen' && WORTE.bestaetigen === 'Widerruf bestätigen', WORTE);
+    pruefe('Texte (Deutsch) fuehren die Pflichtwoerter zeichengenau', DE.kuendigenKnopf === WORTE.kuendigen && DE.jetztKnopf === WORTE.jetzt
+      && DE.widerrufenKnopf === WORTE.widerrufen && DE.bestaetigenKnopf === WORTE.bestaetigen);
+    const fehlt = Object.keys(DE).filter((k) => !(k in EN)).concat(Object.keys(EN).filter((k) => !(k in DE)));
+    pruefe('Texte: Deutsch und Englisch haben dieselben Schluessel', fehlt.length === 0, fehlt);
+    const tok = 'a'.repeat(64);
+    pruefe('Adresse #kuendigen: Kuendigen-Blatt ohne Token', JSON.stringify(kuendigenAusAdresse('#kuendigen')) === JSON.stringify({ aktion: 'kuendigen', token: '' }));
+    pruefe('Adresse #kuendigen=<64 Hex>: Token wird uebernommen', kuendigenAusAdresse('#kuendigen=' + tok)?.token === tok);
+    pruefe('Adresse: kaputtes Token, fremder Hash und leer -> nichts', kuendigenAusAdresse('#kuendigen=xyz') === null
+      && kuendigenAusAdresse('#kuendigen=' + tok + 'a') === null && kuendigenAusAdresse('#arena') === null && kuendigenAusAdresse('') === null);
+    for (const d of ['impressum.html', 'impressum-en.html']) {
+      pruefe(`${d}: Link "./#kuendigen" (Kuendigen ohne Anmeldung)`, readFileSync(path.join(WURZEL, d), 'utf8').includes('href="./#kuendigen"'));
+    }
+  }
+  {
+    // T-069 (Flo 26.11.2026): Das Abo heisst "Crownmate Premium", nie mehr "Trainer" in einem sichtbaren Text (de und en).
+    // Geprueft wird der Code OHNE Kommentare; "Trainerin" (Schule, eine Person) ist ein anderes Wort und bleibt.
+    const ohneKommentare = (s) => s.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/<!--[\s\S]*?-->/g, ' ').replace(/(^|[^:'"`])\/\/[^\n]*/g, '$1');
+    // Kaltreview #297 (D): keine feste Liste, sondern ALLES Ausgelieferte: js/**/*.js, supabase/functions/**/*.js, die Seiten
+    // im Hauptordner und die Mailvorlagen unter supabase/. datenschutz*.html zieht #294 nach. Ausnahmen sind andere Woerter.
+    const sammle = (d, endung, liste = []) => {
+      for (const e of readdirSync(path.join(WURZEL, d), { withFileTypes: true })) {
+        const p = d ? `${d}/${e.name}` : e.name;
+        if (e.isDirectory()) { if (d) sammle(p, endung, liste); } else if (p.endsWith(endung)) liste.push(p);
+      }
+      return liste;
+    };
+    const SICHTBAR = [...sammle('js', '.js'), ...sammle('supabase/functions', '.js'),
+      ...readdirSync(WURZEL).filter((d) => d.endsWith('.html') && !/^datenschutz/.test(d)),
+      ...readdirSync(path.join(WURZEL, 'supabase')).filter((d) => d.endsWith('.html')).map((d) => `supabase/${d}`)];
+    const AUSNAHMEN = [/Trainerin(nen)?/g, /Zugfolge-Trainer/g];
+    const treffer = SICHTBAR.flatMap((d) => ohneKommentare(readFileSync(path.join(WURZEL, d), 'utf8')).split('\n')
+      .filter((z) => /\bTrainer\b/.test(AUSNAHMEN.reduce((s, a) => s.replace(a, ''), z))).map((z) => `${d}: ${z.trim().slice(0, 90)}`));
+    pruefe(`T-069: kein sichtbarer Text nennt das Abo "Trainer" (${SICHTBAR.length} Dateien: js, Functions, Seiten, Mailvorlagen)`, treffer.length === 0
+      && SICHTBAR.length > 100 && ['js/ui/lernen.js', 'js/pakete/abo/texte.js', 'supabase/functions/_gemeinsam/abo-beenden.js', 'impressum.html', 'index.html']
+        .every((d) => SICHTBAR.includes(d)) && !SICHTBAR.some((d) => /datenschutz/.test(d)), treffer.slice(0, 8));
+    const { DE, EN } = await import('../js/pakete/abo/texte.js');
+    pruefe('T-069: Produktname "Crownmate Premium" in Dank und Bestaetigung', /Crownmate Premium/.test(DE.danke) && /Crownmate Premium/.test(EN.danke), [DE.danke, EN.danke]);
+    for (const d of ['impressum.html', 'impressum-en.html']) {
+      pruefe(`T-069: ${d} nennt "Crownmate Premium" in der Kuendigen-Zeile`, /<h2>[^<]*Crownmate Premium[^<]*<\/h2>/.test(readFileSync(path.join(WURZEL, d), 'utf8')));
+    }
+    // Kein Jahresabo (Flo 26.11.2026): weder als Plan noch als Text im Angebot
+    const { PLAENE, EMPFOHLEN, PRODUKT_IDS } = await import('../js/ui/premium.js');
+    const premiumText = readFileSync(path.join(WURZEL, 'js/sprachen/premium.js'), 'utf8');
+    pruefe('T-069: kein Jahresplan (PLAENE, Empfehlung, Produkt-IDs, Texte plan.jahr/zeile.jahr)', !PLAENE.includes('jahr') && EMPFOHLEN !== 'jahr'
+      && PLAENE.includes(EMPFOHLEN) && !('jahr' in PRODUKT_IDS) && !/'(plan|zeile)\.jahr'/.test(premiumText), { PLAENE, EMPFOHLEN, PRODUKT_IDS });
+  }
   const sw = readFileSync(path.join(WURZEL, 'sw.js'), 'utf8');
   pruefe('Dateien des Pakets schon im Offline-Cache (sw.js), damit das Eintragen in PAKETE nur eine Zeile ist',
-    ['js/abo.js', 'js/pakete/abo/index.js', 'js/pakete/abo/trainer.js', 'css/pakete/abo.css'].every((d) => sw.includes(`'${d}'`)));
+    ['js/abo.js', 'js/pakete/abo/index.js', 'js/pakete/abo/trainer.js', 'js/pakete/abo/kuendigen.js', 'css/pakete/abo.css'].every((d) => sw.includes(`'${d}'`)));
   await istPremium({ neu: true });
   localStorage.setItem(KAUF_SCHLUESSEL, String(jetzt));
   pruefe('aufraeumen angemeldet: nichts', aufraeumen() === false && !!localStorage.getItem(STAND_SCHLUESSEL));
@@ -330,9 +415,10 @@ async function neueSeite(browser, { w = 1180, h = 820, schema = 'light', bewegun
   });
   await seite.route(SUPA + '/**', async (r) => {
     const u = r.request().url();
-    anfragen.push({ url: u, methode: r.request().method(), kopf: r.request().headers() });
+    anfragen.push({ url: u, methode: r.request().method(), kopf: r.request().headers(), daten: r.request().postData() });
     if (srv.offline) return r.abort('internetdisconnected');
-    const body = u.includes('/rpc/ist_premium') ? srv.premium : u.includes('/rest/v1/abos?') ? srv.abo : u.includes('/rest/v1/produkte?') ? srv.produkt : {};
+    const body = u.includes('/rpc/ist_premium') ? srv.premium : u.includes('/rest/v1/abos?') ? srv.abo : u.includes('/rest/v1/produkte?') ? srv.produkt
+      : u.includes('/functions/v1/abo-kasse') ? { kassen_url: KASSE_URL } : u.includes('/functions/v1/abo-beenden') ? (srv.beenden || {}) : {};
     return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
   await seite.addInitScript(({ konto, sitzung, vorher }) => {
@@ -342,7 +428,12 @@ async function neueSeite(browser, { w = 1180, h = 820, schema = 'light', bewegun
       for (const [k, v] of Object.entries(vorher || {})) localStorage.setItem(k, v);
     } catch (e) { /* egal */ }
     window.__geoeffnet = [];
-    window.open = (u) => { window.__geoeffnet.push(String(u)); return { opener: null }; };
+    window.__geschlossen = 0;
+    // Wie ein echtes Fenster: kaufen() oeffnet erst ein leeres (zaehlt nicht) und setzt dann location.href
+    window.open = (u) => {
+      if (u) window.__geoeffnet.push(String(u));
+      return { opener: null, close() { window.__geschlossen++; }, location: { set href(x) { window.__geoeffnet.push(String(x)); } } };
+    };
   }, { konto, sitzung, vorher });
   return { kontext, seite, fehler, anfragen, srv };
 }
@@ -370,6 +461,8 @@ const blattZustand = (seite) => seite.evaluate(() => {
   const r = k.getBoundingClientRect();
   return {
     zustand: k.dataset.zustand, preis: k.querySelector('.trainer-preis-text').textContent, stand: k.querySelector('.trainer-stand').textContent,
+    frage: k.querySelector('.trainer-frage')?.hidden === false ? k.querySelector('.trainer-frage').textContent : '',
+    frageVorKnoepfen: k.querySelector('.trainer-frage')?.nextElementSibling === k.querySelector('.trainer-knoepfe'),
     knoepfe: [...k.querySelectorAll('.trainer-knoepfe button')].map((b) => b.textContent + (b.disabled ? ' (aus)' : '')),
     vorteile: k.querySelector('.trainer-im-abo').hidden ? 0 : k.querySelectorAll('.trainer-im-abo li').length,
     imAbo: [...k.querySelectorAll('.trainer-im-abo li')].map((l) => l.textContent),
@@ -430,9 +523,12 @@ async function browserTeil(browser) {
     const z = await blattZustand(seite);
     pruefe('Blatt: Dialog, Preis folgt, "Bald verfügbar" aus, Schließen', z.dialog && z.zustand === 'vorschau' && z.preis === 'Preis folgt'
       && JSON.stringify(z.knoepfe) === JSON.stringify(['Bald verfügbar (aus)', 'Schließen']) && /in Vorbereitung/.test(z.stand), z);
-    pruefe('Blatt: ohne gebauten Vorteil nichts unter "Im Trainer", alle 9 unter "In Arbeit" (noch nicht enthalten), 5 immer gratis, jederzeit kündbar',
-      z.vorteile === 0 && z.geplant === 9 && /Noch nicht enthalten/.test(z.geplantHinweis) && z.gratis === 5
-      && /Jederzeit kündbar/.test(await seite.locator('.trainer-karte').innerText()), z);
+    pruefe('Blatt: ohne gebauten Vorteil nichts unter "Im Trainer", alle 9 unter "In Arbeit" (noch nicht enthalten), 5 immer gratis',
+      z.vorteile === 0 && z.geplant === 9 && /Noch nicht enthalten/.test(z.geplantHinweis) && z.gratis === 5, z);
+    // Paragraf 312j Abs. 2 BGB: Laufzeit und automatische Verlaengerung stehen am Preis, nicht erst auf der Bezahlseite
+    const amPreis = await seite.locator('.trainer-karte .trainer-preis').innerText();
+    pruefe('Blatt: am Preis steht, dass das Abo monatlich kündbar ist und sich automatisch verlängert',
+      /Monatlich kündbar/.test(amPreis) && /verlängert sich automatisch um je einen Monat/.test(amPreis), amPreis);
     // Luecken-Check 2 (Paragraf 5 UWG): "Immer gratis" nennt nur Gebautes; Wochen-Boss, Raetsel ohne Tageslimit, Lernpfad 1
     // bis 4 und Medaillen stehen gesondert als "Kommt noch, ebenfalls gratis"
     const ungebaut = /Wochen-Boss|ohne Tageslimit|Lernpfad|Medaillen/;
@@ -480,7 +576,7 @@ async function browserTeil(browser) {
     await seite.waitForFunction(() => ['abgemeldet', 'kaufbar'].includes(document.querySelector('.trainer-karte')?.dataset.zustand));
     const z = await blattZustand(seite);
     pruefe('Preis aus der Tabelle, Hinweis aufs Konto, Knopf "Zum Konto" statt Kauf', z.zustand === 'abgemeldet' && z.preis === PRODUKT.preis_text
-      && /brauchst du ein Konto/.test(z.stand) && z.knoepfe[0] === 'Zum Konto' && !z.knoepfe.includes('Trainer abschließen'), z);
+      && /brauchst du ein Konto/.test(z.stand) && z.knoepfe[0] === 'Zum Konto' && !z.knoepfe.includes('Premium abschließen'), z);
     // weit nach unten rollen, damit "Zum Konto" wirklich zur Gruppe Konto fuehren muss
     await seite.evaluate(() => document.querySelector('.es-info').scrollIntoView({ block: 'end' }));
     const kontoVorher = await seite.evaluate(() => document.querySelector('.konto-gruppe').getBoundingClientRect().top);
@@ -511,7 +607,7 @@ async function browserTeil(browser) {
     await seite.waitForFunction(() => ['vorschau', 'kaufbar'].includes(document.querySelector('.trainer-karte')?.dataset.zustand));
     const ohneVorteil = await blattZustand(seite);
     pruefe('aktives Produkt ohne gebauten Vorteil: "Bald verfügbar" statt Kauf, alle Vorteile "In Arbeit"', ohneVorteil.zustand === 'vorschau'
-      && !ohneVorteil.knoepfe.includes('Trainer abschließen') && ohneVorteil.knoepfe[0] === 'Bald verfügbar (aus)' && ohneVorteil.geplant === 9
+      && !ohneVorteil.knoepfe.includes('Premium abschließen') && ohneVorteil.knoepfe[0] === 'Bald verfügbar (aus)' && ohneVorteil.geplant === 9
       && ohneVorteil.vorteile === 0, ohneVorteil);
     await seite.keyboard.press('Escape');
     await seite.waitForSelector('.trainer-ort', { state: 'detached', timeout: 3000 });
@@ -519,7 +615,7 @@ async function browserTeil(browser) {
     await seite.click('.abo-gruppe [data-abo="zeigen"]');
     await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'kaufbar');
     const z = await blattZustand(seite);
-    pruefe('kaufbar: "Trainer abschließen" zuerst, Preis aus der Tabelle', z.knoepfe[0] === 'Trainer abschließen' && z.preis === PRODUKT.preis_text, z);
+    pruefe('kaufbar: "Premium abschließen" zuerst, Preis aus der Tabelle', z.knoepfe[0] === 'Premium abschließen' && z.preis === PRODUKT.preis_text, z);
     pruefe('kaufbar: nur der gemeldete Vorteil unter "Im Trainer", die anderen 8 "In Arbeit"', z.vorteile === 1 && /Coach-Erklärungen/.test(z.imAbo[0])
       && z.geplant === 8, z);
     pruefe('kaufbar: ruhiger Satz zum Alter sichtbar (Web ab 18, keine Altersgrenze 16 fuers Spielen), kein Testmodus-Satz', /Web ab 18/.test(z.alter) && !/ab 16/.test(z.alter)
@@ -529,20 +625,23 @@ async function browserTeil(browser) {
     await seite.click('.trainer-knoepfe [data-trainer="kaufen"]');
     await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'alter');
     const fr = await blattZustand(seite);
-    pruefe('erster Kauf: erst die Altersfrage (einmal), noch nichts geoeffnet', /18 oder älter/.test(fr.stand)
+    pruefe('erster Kauf: erst die Altersfrage (einmal) direkt über den Knöpfen, oben nicht doppelt, noch nichts geoeffnet',
+      /18 oder älter/.test(fr.frage) && fr.frageVorKnoepfen && !/18 oder älter/.test(fr.stand)
       && JSON.stringify(fr.knoepfe) === JSON.stringify(['Ja, 18 oder älter', 'Nein, jünger', 'Schließen']) && fr.alter === ''
       && (await seite.evaluate(() => window.__geoeffnet.length)) === 0, fr);
     await bild(seite, 'abo-altersfrage-hell');
     await seite.click('.trainer-knoepfe [data-trainer="alter-ja"]');
     await seite.waitForFunction(() => window.__geoeffnet.length === 1);
     const u = new URL(await seite.evaluate(() => window.__geoeffnet[0]));
-    pruefe('Kauf oeffnet Stripe mit client_reference_id und prefilled_email', u.origin + u.pathname === 'https://buy.stripe.example/probe-link'
-      && u.searchParams.get('client_reference_id') === UID && u.searchParams.get('prefilled_email') === MAIL, u.toString());
+    const kasse = anfragen.filter((a) => a.url === SUPA + mitRegion('/functions/v1/abo-kasse'));
+    pruefe('Kauf: Bezahlseite vom Server (abo-kasse, mit Anmelde-Token) im vorab geoeffneten Fenster, keine ID in einer Adresse',
+      u.toString() === KASSE_URL && kasse.length === 1 && kasse[0].methode === 'POST' && kasse[0].kopf.authorization === 'Bearer ' + SITZUNG.access_token
+      && !anfragen.some((a) => a.url.includes('client_reference_id')), u.toString());
     await seite.waitForFunction(() => /Bezahlseite/.test(document.querySelector('.trainer-stand').textContent));
     pruefe('Kauf gemerkt (fuer die Rueckkehr), Antwort "18 oder älter" gemerkt', !!(await seite.evaluate(() => localStorage.getItem('schach-arena:abo:kauf')))
       && JSON.parse(await seite.evaluate(() => localStorage.getItem('schach-arena:abo:alter'))).ab18 === true);
     const nachKauf = await blattZustand(seite);
-    pruefe('nach dem Kauf-Start kein zweites "Trainer abschließen": "Zahlung prüfen" zuerst, "Neu abschließen" daneben',
+    pruefe('nach dem Kauf-Start kein zweites "Premium abschließen": "Zahlung prüfen" zuerst, "Neu abschließen" daneben',
       nachKauf.zustand === 'wartet' && JSON.stringify(nachKauf.knoepfe) === JSON.stringify(['Zahlung prüfen', 'Neu abschließen', 'Schließen']), nachKauf);
     // Zahlung fertig: der Webhook hat das Abo eingetragen; Flo kommt in die App zurueck
     srv.premium = true;
@@ -550,17 +649,17 @@ async function browserTeil(browser) {
     await zurueck(seite);
     await seite.waitForSelector('.toast', { timeout: 5000 });
     const toast = await seite.locator('.toast').innerText();
-    pruefe('Rueckkehr: neu gefragt, einmal Danke', /Crownmate Trainer ist aktiv/.test(toast) && /Danke/.test(toast), toast);
+    pruefe('Rueckkehr: neu gefragt, einmal Danke', /Crownmate Premium ist aktiv/.test(toast) && /Danke/.test(toast), toast);
     await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'premium', null, { timeout: 3000 }).catch(() => {});
     const offen = await blattZustand(seite);
     pruefe('offenes Blatt zeichnet nach der Rueckkehr neu (aktiv, Meldung zum Kauf weg)', offen && offen.zustand === 'premium'
-      && /^Dein Trainer ist aktiv bis/.test(offen.stand) && offen.knoepfe[0] === 'Abo verwalten', offen);
+      && /^Dein Premium ist aktiv bis/.test(offen.stand) && offen.knoepfe[0] === 'Abo verwalten', offen);
     await seite.keyboard.press('Escape');
     await seite.waitForSelector('.trainer-ort', { state: 'detached', timeout: 3000 });
     await seite.waitForFunction(() => /aktiv bis/.test(document.querySelector('.abo-gruppe .abo-stand').textContent));
     pruefe('Gruppe zeichnet neu: aktiv bis, verlängert sich automatisch, Knopf "Mein Trainer"',
       /verlängert sich automatisch/.test(await seite.locator('.abo-gruppe .abo-stand').innerText())
-      && (await seite.locator('.abo-gruppe [data-abo="zeigen"]').innerText()) === 'Mein Trainer');
+      && (await seite.locator('.abo-gruppe [data-abo="zeigen"]').innerText()) === 'Mein Premium');
     pruefe('Kauf-Merker nach Erfolg weg', (await seite.evaluate(() => localStorage.getItem('schach-arena:abo:kauf'))) === null);
     // Tastatur: Fokus auf dem Knopf der Gruppe ueberlebt das Neuzeichnen und kommt aus dem Blatt zurueck
     await seite.focus('.abo-gruppe [data-abo="zeigen"]');
@@ -587,7 +686,7 @@ async function browserTeil(browser) {
     await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'kaufbar');
     await seite.click('.trainer-knoepfe [data-trainer="kaufen"]');
     await seite.waitForFunction(() => window.__geoeffnet.length === 1);
-    pruefe('mit gemerkter Altersangabe oeffnet "Trainer abschließen" Stripe direkt', true);
+    pruefe('mit gemerkter Altersangabe oeffnet "Premium abschließen" Stripe direkt', true);
     const rpcZahl = () => anfragen.filter((a) => a.url.endsWith('/rest/v1/rpc/ist_premium')).length;
     await zurueck(seite);   // Rueckkehr, der Webhook ist noch nicht verbucht
     await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'bestaetigen', null, { timeout: 3000 }).catch(() => {});
@@ -703,7 +802,7 @@ async function browserTeil(browser) {
     const r = await seite.evaluate(() => ({ text: document.querySelector('.abo-gruppe .abo-stand').textContent, premium: document.querySelector('.abo-gruppe').dataset.premium,
       knopf: document.querySelector('.abo-gruppe [data-abo="zeigen"]').textContent, stand: localStorage.getItem('schach-arena:abo:stand') }));
     pruefe('nach dem Abmelden: Gruppe sagt "Konto nötig", kein "aktiv" mehr, Stand vom Geraet weg', /brauchst du ein Konto/.test(r.text) && r.premium === 'nein'
-      && r.knopf === 'Mehr zum Trainer' && r.stand === null, r);
+      && r.knopf === 'Mehr zu Premium' && r.stand === null, r);
     // Anmeldung in einem anderen Tab (storage-Ereignis): Gruppe fragt neu und zeigt das Abo
     await seite.evaluate((s) => { localStorage.setItem('schach-arena:konto:sitzung', JSON.stringify(s)); window.dispatchEvent(new StorageEvent('storage', { key: 'schach-arena:konto:sitzung' })); }, SITZUNG);
     await seite.waitForFunction(() => /aktiv bis/.test(document.querySelector('.abo-gruppe .abo-stand').textContent), null, { timeout: 3000 }).catch(() => {});
@@ -716,21 +815,23 @@ async function browserTeil(browser) {
   gruppe = 'Premium';
   {
     const bis = Date.now() + 12 * 86400000;
-    const { kontext, seite, fehler } = await neueSeite(browser, { w: 390, h: 844, schema: 'dark', handy: true, sitzung: SITZUNG,
+    const { kontext, seite, fehler, anfragen, srv } = await neueSeite(browser, { w: 390, h: 844, schema: 'dark', handy: true, sitzung: SITZUNG,
       server: { produkt: [PRODUKT], premium: true, abo: [{ status: 'gekuendigt', plan: 'jahr', gueltig_bis: new Date(bis).toISOString(), quelle: 'stripe' }] } });
     await zuEinstellungen(seite);
     await seite.waitForSelector('.abo-gruppe');
     await seite.waitForFunction(() => /Gekündigt/.test(document.querySelector('.abo-gruppe .abo-stand').textContent));
     const text = await seite.locator('.abo-gruppe .abo-stand').innerText();
-    pruefe('Gruppe: gekündigt, gilt bis Datum (ohne Countdown)', text === `Gekündigt, dein Trainer gilt bis ${new Date(bis).toLocaleDateString('de-DE')}.`, text);
+    pruefe('Gruppe: gekündigt, gilt bis Datum (ohne Countdown)', text === `Gekündigt, dein Premium gilt bis ${new Date(bis).toLocaleDateString('de-DE')}.`, text);
     await seite.click('.abo-gruppe [data-abo="zeigen"]');
     await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'premium');
     // Das Blatt zeichnet neu, sobald das Produkt (mit dem Link zum Kundenportal) geladen ist; vorher steht "Preis folgt"
     await seite.waitForFunction(() => [...document.querySelectorAll('.trainer-knoepfe button')].some((b) => b.textContent.trim() === 'Abo verwalten'),
       null, { timeout: 5000 }).catch(() => {});
     const z = await blattZustand(seite);
-    pruefe('Blatt: "Abo verwalten" statt Kauf', z.knoepfe[0] === 'Abo verwalten' && !z.knoepfe.includes('Trainer abschließen'), z);
+    pruefe('Blatt: "Abo verwalten" statt Kauf', z.knoepfe[0] === 'Abo verwalten' && !z.knoepfe.includes('Premium abschließen'), z);
     pruefe('Premium: kein Satz zum Alter (nichts mehr abzuschließen)', z.alter === '', z.alter);
+    pruefe('Premium (Stripe, schon gekündigt): "Vertrag widerrufen" da, "Verträge hier kündigen" nicht doppelt',
+      z.knoepfe.includes('Vertrag widerrufen') && !z.knoepfe.includes('Verträge hier kündigen'), z.knoepfe);
     pruefe('Handy: Blatt passt in die Breite, keine waagrechte Rolle', z.links >= 0 && z.rechts <= z.breite + 0.5 && z.ueber <= 0, z);
     await warte(600);
     await bild(seite, 'abo-premium-dunkel-handy');
@@ -742,10 +843,93 @@ async function browserTeil(browser) {
       === PRODUKT.portal_link + '?prefilled_email=' + encodeURIComponent(MAIL));
     const t = await fairPruefung(seite);
     pruefe('Fairness (Premium): kein Druck, kein Countdown', fair(t), t.text.slice(0, 200));
+    // Widerruf: Bestaetigungsseite mit Angaben und zweitem Knopf, abgeschickt wird hier nichts
+    await seite.click('.trainer-knoepfe [data-trainer="abo-widerrufen"]');
+    await seite.waitForSelector('.beenden-karte[data-modus="widerrufen"]');
+    // das Trainer-Blatt gleitet noch hinaus (260 ms), erst danach ist es weg
+    await seite.waitForFunction(() => !document.querySelector('.trainer-ort:not(.beenden-ort)'), null, { timeout: 3000 }).catch(() => {});
+    const b = await seite.evaluate(() => ({
+      titel: document.querySelector('#beenden-titel').textContent.trim(),
+      knoepfe: [...document.querySelectorAll('.beenden-knoepfe button')].map((x) => x.textContent.trim()),
+      angaben: document.querySelectorAll('.beenden-angaben dt').length,
+      trainerOffen: !!document.querySelector('.trainer-ort:not(.beenden-ort)'),
+    }));
+    pruefe('Widerruf: Titel "Vertrag widerrufen", Knopf "Widerruf bestätigen", fuenf Angaben, Trainer-Blatt zu',
+      b.titel === 'Vertrag widerrufen' && b.knoepfe[0] === 'Widerruf bestätigen' && b.angaben === 5 && !b.trainerOffen, b);
+    await seite.keyboard.press('Escape');
+    await seite.waitForSelector('.beenden-ort', { state: 'detached', timeout: 3000 });
+    pruefe('Widerruf-Blatt schliesst mit Escape', true);
+    await seite.click('.abo-gruppe [data-abo="kuendigen"]');
+    await seite.waitForSelector('.beenden-karte[data-modus="kuendigen"]');
+    const k = await seite.evaluate(() => [...document.querySelectorAll('.beenden-knoepfe button')].map((x) => x.textContent.trim()));
+    pruefe('Gruppe: "Verträge hier kündigen" fuehrt zur Bestaetigung mit "jetzt kündigen"', k[0] === 'jetzt kündigen', k);
+    // § 312k Abs. 2 (T-068): Art, Grund, Name, Zeitpunkt (Vorgabe fruehestmoeglich), Bestaetigungsadresse
+    const felder = await seite.evaluate(() => {
+      const q = (s) => document.querySelector('.beenden-karte ' + s);
+      return { ordentlich: q('input[name="beenden-art"][value="ordentlich"]')?.checked, ausser: !!q('input[name="beenden-art"][value="ausserordentlich"]'),
+        grundVersteckt: !!q('.beenden-grund')?.closest('[hidden]'), name: !!q('input.beenden-name'), naechster: q('input[name="beenden-zeit"][value="naechster"]')?.checked,
+        tag: q('input.beenden-tag')?.type, mail: q('input.beenden-email-extra')?.type, nameErforderlich: !!q('input.beenden-name')?.required };
+    });
+    pruefe('312k Blatt: Art (ordentlich vorgewaehlt), Grund versteckt, Name freiwillig, fruehestmoeglich vorgewaehlt, Tag, Adresse', felder.ordentlich === true
+      && felder.ausser && felder.grundVersteckt && felder.name && !felder.nameErforderlich && felder.naechster === true && felder.tag === 'date' && felder.mail === 'email', felder);
+    const vorher = anfragen.filter((a) => a.url.includes('/functions/v1/abo-beenden')).length;
+    await seite.check('input[name="beenden-art"][value="ausserordentlich"]');
+    pruefe('312k Blatt: bei ausserordentlich erscheint das Grund-Feld', await seite.isVisible('.beenden-grund'));
+    await bild(seite, 'abo-kuendigen-formular');
+    await seite.click('.beenden-knoepfe [data-beenden="los"]');
+    await warte(300);
+    pruefe('312k Blatt: ausserordentlich ohne Grund -> klarer Hinweis, nichts gesendet', /Grund/.test(await seite.locator('.beenden-stand').innerText())
+      && anfragen.filter((a) => a.url.includes('/functions/v1/abo-beenden')).length === vorher);
+    const erkl = ['Kündigungserklärung', 'Art: außerordentliche Kündigung', 'Grund: Umzug',
+      'Eingegangen am: 26.11.2026, 12:00 Uhr, abgegeben über die Schaltfläche ‚jetzt kündigen‘', ''].join('\n');
+    srv.beenden = { art: 'kuendigung', eingang: new Date().toISOString(), wirksam_zum: new Date(bis).toISOString(), mail: true, pruefung: true, erklaerung: erkl };
+    await seite.fill('.beenden-grund', 'Umzug');
+    await seite.fill('input.beenden-name', 'Erika Probe');
+    await seite.fill('input.beenden-email-extra', 'zweit@example.invalid');
+    await seite.click('.beenden-knoepfe [data-beenden="los"]');
+    await seite.waitForSelector('.beenden-erklaerung', { timeout: 5000 }).catch(() => {});
+    const gesendet = anfragen.filter((a) => a.url.includes('/functions/v1/abo-beenden')).map((a) => { try { return JSON.parse(a.daten); } catch (e) { return null; } }).pop() || {};
+    pruefe('312k Blatt: Anfrage traegt art, grund, name, zeitpunkt und email', gesendet.aktion === 'kuendigen' && gesendet.art === 'ausserordentlich'
+      && gesendet.grund === 'Umzug' && gesendet.name === 'Erika Probe' && gesendet.zeitpunkt === 'naechster' && gesendet.email === 'zweit@example.invalid', gesendet);
+    const erklText = await seite.locator('.beenden-erklaerung').innerText().catch(() => '');
+    const knoepfeDanach = await seite.evaluate(() => [...document.querySelectorAll('.beenden-knoepfe button')].map((x) => x.dataset.beenden));
+    pruefe('312k Blatt: gespeicherte Erklaerung sichtbar, Herunterladen und Drucken da, kein zweites Kuendigen', erklText.includes('abgegeben über die Schaltfläche ‚jetzt kündigen‘')
+      && knoepfeDanach.includes('herunterladen') && knoepfeDanach.includes('drucken') && !knoepfeDanach.includes('los'), { erklText, knoepfeDanach });
+    const [laden] = await Promise.all([seite.waitForEvent('download', { timeout: 5000 }).catch(() => null), seite.click('.beenden-knoepfe [data-beenden="herunterladen"]')]);
+    let ladeText = '';
+    if (laden) { const p = await laden.path().catch(() => null); if (p) ladeText = readFileSync(p, 'utf8'); }
+    pruefe('312k Blatt: Herunterladen liefert die Erklaerung als Textdatei', !!laden && /\.txt$/.test(laden.suggestedFilename()) && ladeText === erkl, laden && laden.suggestedFilename());
+    await bild(seite, 'abo-kuendigen-erklaerung');
+    await seite.keyboard.press('Escape');
+    await seite.waitForSelector('.beenden-ort', { state: 'detached', timeout: 3000 });
+    await seite.click('.abo-gruppe [data-abo="zeigen"]');
+    await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'premium');
     // Screen-Wechsel schliesst das Blatt
     await seite.evaluate(() => { location.hash = '#arena'; });
     await seite.waitForSelector('.trainer-ort', { state: 'detached', timeout: 3000 });
     pruefe('Screen-Wechsel schliesst das Blatt', true);
+    pruefe('keine Fehler', fehler.length === 0, fehler);
+    await kontext.close();
+  }
+
+  // ---------- § 312k: Kuendigen ohne Anmeldung per Link, gleiche Angaben (T-068) ----------
+  gruppe = 'Kuendigen per Link';
+  {
+    const tok = 'a'.repeat(64);
+    const { kontext, seite, fehler, anfragen, srv } = await neueSeite(browser, { konto: false, server: { produkt: [PRODUKT] } });
+    srv.beenden = { art: 'kuendigung', eingang: new Date().toISOString(), wirksam_zum: null, mail: true, pruefung: false,
+      erklaerung: 'Kündigungserklärung\nArt: ordentliche Kündigung\nabgegeben über die Schaltfläche ‚jetzt kündigen‘\n' };
+    await seite.goto(BASIS + '#kuendigen=' + tok);
+    await seite.waitForSelector('.beenden-karte[data-modus="link"]', { timeout: 15000 });
+    const da = await seite.evaluate(() => ['input[name="beenden-art"]', 'input.beenden-name', 'input[name="beenden-zeit"]', 'input.beenden-email-extra']
+      .every((s) => document.querySelector('.beenden-karte ' + s)));
+    pruefe('Link-Weg: Blatt mit Art, Name, Zeitpunkt und Adresse', da);
+    await seite.click('.beenden-knoepfe [data-beenden="los"]');
+    await seite.waitForSelector('.beenden-erklaerung', { timeout: 5000 }).catch(() => {});
+    const g = anfragen.filter((a) => a.url.includes('/functions/v1/abo-beenden')).map((a) => { try { return JSON.parse(a.daten); } catch (e) { return null; } }).pop() || {};
+    pruefe('Link-Weg: Anfrage mit Token, ordentlich, fruehestmoeglich, ohne Anmeldung', g.aktion === 'link_kuendigen' && g.token === tok && g.art === 'ordentlich'
+      && g.zeitpunkt === 'naechster', g);
+    pruefe('Link-Weg: Erklaerung sichtbar', /jetzt kündigen/.test(await seite.locator('.beenden-erklaerung').innerText().catch(() => '')));
     pruefe('keine Fehler', fehler.length === 0, fehler);
     await kontext.close();
   }
@@ -760,7 +944,7 @@ async function browserTeil(browser) {
     await a.seite.waitForSelector('.abo-gruppe');
     await warte(800);
     const t1 = await a.seite.locator('.abo-gruppe .abo-stand').innerText();
-    pruefe('offline mit gueltigem Stand: aktiv (ohne "verlängert sich", Quelle manuell)', /^Dein Trainer ist aktiv bis/.test(t1) && !/verlängert/.test(t1), t1);
+    pruefe('offline mit gueltigem Stand: aktiv (ohne "verlängert sich", Quelle manuell)', /^Dein Premium ist aktiv bis/.test(t1) && !/verlängert/.test(t1), t1);
     await a.seite.click('.abo-gruppe [data-abo="zeigen"]');
     await a.seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'premium');
     pruefe('offline: Blatt zeigt den Stand, kein Produkt -> nur Schließen', JSON.stringify((await blattZustand(a.seite)).knoepfe) === '["Schließen"]');
@@ -792,7 +976,7 @@ async function browserTeil(browser) {
     await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'store');
     const z = await blattZustand(seite);
     pruefe('in der Huelle: kein Kauf-Knopf, "Bald verfügbar" aus, ruhiger Text', JSON.stringify(z.knoepfe) === JSON.stringify(['Bald verfügbar (aus)', 'Schließen'])
-      && /In dieser App ist der Trainer noch nicht verfügbar/.test(z.stand), z);
+      && /In dieser App ist Premium noch nicht verfügbar/.test(z.stand), z);
     pruefe('in der Huelle: kein Satz zum Alter (dort spaeter die Familienfreigabe des Stores)', z.alter === '', z.alter);
     pruefe('keine Fehler', fehler.length === 0, fehler);
     await kontext.close();
@@ -822,7 +1006,7 @@ async function browserTeil(browser) {
     await meldeVorteil(seite);
     await seite.click('#ph-box .ph-mehr');
     await seite.waitForSelector('.trainer-karte');
-    pruefe('Knopf "Mehr zum Trainer" oeffnet das Blatt', (await seite.locator('.trainer-karte h3').innerText()) === 'Crownmate Trainer');
+    pruefe('Knopf "Mehr zum Trainer" oeffnet das Blatt', (await seite.locator('.trainer-karte h3').innerText()) === 'Crownmate Premium');
     await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand !== 'laedt');
     const ohneKonto = await blattZustand(seite);
     pruefe('Abo nicht freigeschaltet: kein "Zum Konto", sondern "in Vorbereitung"', ohneKonto.zustand === 'vorschau'
