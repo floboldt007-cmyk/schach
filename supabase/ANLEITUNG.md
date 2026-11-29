@@ -1015,7 +1015,8 @@ Nur so weit zurückgehen, wie nötig. Die Schritte sind in dieser Reihenfolge ge
    muss nach § 312k BGB erreichbar bleiben. Dann `npx supabase functions delete abo-beenden`.
 5. **SQL zurück** (SQL Editor):
    - Erst die Nachweise sichern: `select * from public.abo_vorgaenge;` als CSV exportieren.
-   - `supabase/abo-kuendigung-312k-zurueck.sql`, danach `supabase/abo-beenden-zurueck.sql` (in dieser Reihenfolge).
+   - `supabase/abo-vorgaenge-frist-zurueck.sql`, dann `supabase/abo-kuendigung-312k-zurueck.sql`, danach
+     `supabase/abo-beenden-zurueck.sql` (in dieser Reihenfolge).
    - `supabase/abo-schema.sql`: die vorige Fassung einspielen,
      https://github.com/floboldt007-cmyk/schach/blob/3c5562213ca63238a7fe0713f61a24e812dda4dd/supabase/abo-schema.sql
      (dort **Raw**, alles kopieren, im SQL Editor ausführen). Die neuen Spalten (`status_vor_streit`,
@@ -1061,6 +1062,12 @@ Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft. Reihenfolge:
    § 312k Abs. 2 und den Text der abgegebenen Erklärung (Abs. 4). Rückweg: `abo-kuendigung-312k-zurueck.sql` (vorher
    die Erklärungen sichern, siehe Kopf der Datei). Fehlt die Datei, kündigt die Function trotzdem und trägt den
    Vorgang ohne diese Angaben ein (Protokoll `nachweis_ohne_312k`). Geprüft in PGlite: `tests/server-abo-sql.test.mjs`.
+   Danach `abo-vorgaenge-frist-schema.sql` (seit 29.11.2026, **Pflicht**, die Datenschutzerklärung verspricht es):
+   löscht die Nachweise drei Jahre nach dem Ende des Jahres, in dem der Vorgang war (maßgeblich ist der spätere von
+   Eingang und Wirkung, eine noch laufende Kündigung bleibt). Ausgelöst bei jedem neuen Vorgang und, wenn `pg_cron` an
+   ist, täglich um 03:23 Uhr (UTC) als Job `abo-vorgaenge-alte-loeschen`. Prüfen:
+   `select proname from pg_proc where proname = 'abo_vorgaenge_alte_loeschen';` ergibt eine Zeile. Rückweg:
+   `abo-vorgaenge-frist-zurueck.sql` (löscht nichts, nimmt nur die Frist weg; danach die Datenschutzerklärung anpassen).
 6. **Bereitstellen:** `npx supabase functions deploy abo-beenden --no-verify-jwt` (die Function prüft die Anmeldung
    selbst, weil der Link-Weg ohne Anmeldung funktionieren muss).
 7. **Im Testmodus ausprobieren:** Testabo abschließen, „Vertrag widerrufen“ (Erstattung im Stripe-Dashboard sichtbar,
