@@ -1,6 +1,8 @@
 -- Rueckweg zu supabase/postfach-schema.sql (T-029): Trigger, Funktionen und Tabelle postfach_briefe wieder weg.
 -- Verloren gehen die Briefe und damit der Besitz der abgeholten Geschenke (z. B. das Begruessungs-Brett); Kaeufe
 -- (public.besitz), Liga-Belohnungen und Banner bleiben unberuehrt. Die App zeigt dann kein Postfach und liest nur besitz.
+-- meine_daten() (Datenauskunft) bleibt bewusst stehen: Ihr Postfach-Block fragt to_regclass('public.postfach_briefe')
+-- und schweigt ohne die Tabelle; die Fassung ist zeichengleich mit daten-schema.sql und den anderen Kopien.
 -- Einspielen nur Flo. Test: tests/server-postfach.test.mjs. Wiederholbar.
 
 do $$

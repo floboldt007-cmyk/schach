@@ -162,8 +162,28 @@ pruefe('Premium mit Abo: ok', !r.e && r.w[0].r.ok === true && r.w[0].r.stueck_id
 await db.exec(`delete from auth.users where id = '${C}';`);
 pruefe('geloeschtes Konto nimmt seine Briefe mit', (await briefe(db, C)).length === 0);
 
+// ---------- Datenauskunft (Art. 15 DSGVO): meine_daten() liefert die eigenen Briefe, nie fremde ----------
+const auskunft = async (uid) => { const x = await wert(db, ALS(uid), 'select public.meine_daten() as d'); return x.e ? { fehler: x.e.message } : x.w[0].d; };
+let ausA = await auskunft(A);
+const aBriefe = await briefe(db, A);
+pruefe('meine_daten() liefert die eigenen Briefe (Art, Schluessel, Geschenk, abgeholt)', Array.isArray(ausA.postfach)
+  && ausA.postfach.length === aBriefe.length && aBriefe.length === 2
+  && aBriefe.every((b) => ausA.postfach.some((x) => x.id === b.id && x.schluessel === b.schluessel && x.stueck_id === b.stueck_id
+    && (x.abgeholt_am === null) === (b.abgeholt_am === null))), JSON.stringify(ausA.postfach || ausA.fehler));
+pruefe('meine_daten(): kein fremder Brief und keine user_id im Postfach', Array.isArray(ausA.postfach) && !ausA.postfach.some((x) => 'user_id' in x)
+  && !(await briefe(db, B)).some((b) => ausA.postfach.some((x) => x.id === b.id)), JSON.stringify(ausA.postfach));
+const meineDaten = (d) => { const s = lies(`supabase/${d}.sql`); const i = s.indexOf('create or replace function public.meine_daten()'); return i < 0 ? null : s.slice(i, s.indexOf('\n$$;', i)); };
+const kopien = ['daten-schema', 'saison-schema', 'weltrang-schema', 'postfach-schema'].map(meineDaten);
+pruefe('meine_daten() in postfach-, daten-, saison- und weltrang-schema.sql zeichengleich (egal, welche zuletzt laeuft)',
+  kopien.every((k) => k && k === kopien[0]) && kopien[0].includes("'postfach', postfach"), kopien.map((k) => k?.length).join(', '));
+pruefe('Rueckwege der Datenauskunft (daten-verwaltung-, saison-zurueck.sql) behalten den Postfach-Block',
+  ['daten-verwaltung-zurueck', 'saison-zurueck'].every((d) => (meineDaten(d) || '').includes("to_regclass('public.postfach_briefe')")));
+
 // ---------- Rueckweg ----------
 await db.exec(lies('supabase/postfach-zurueck.sql'));
+ausA = await auskunft(A);
+pruefe('nach dem Rueckweg laeuft meine_daten() weiter, das Postfach ist leer', !ausA.fehler && Array.isArray(ausA.postfach) && ausA.postfach.length === 0,
+  JSON.stringify(ausA.fehler || ausA.postfach));
 const weg = (await db.query(`select to_regclass('public.postfach_briefe') as t,
   to_regprocedure('public.postfach_abholen(uuid)') as f,
   (select count(*)::int from pg_trigger where tgname in ('postfach_profil_neu', 'postfach_aufstieg')) as trig`)).rows[0];
