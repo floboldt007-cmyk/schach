@@ -56,6 +56,7 @@ const SUITEN = [
   { name: 'server-abo-kasse', datei: 'server-abo-kasse.test.mjs', args: [], was: 'Abo: Kasse auf dem Server, Nutzer-ID nur aus der Anmeldung (Server)' },
   { name: 'server-abo-beenden', datei: 'server-abo-beenden.test.mjs', args: [], was: 'Abo: Kündigen und Widerrufen, auch ohne Anmeldung (Server)' },
   { name: 'abo', datei: 'abo.test.mjs', args: [], was: 'Abo „Crownmate Premium“: Stand, Kauf, Blatt' },
+  { name: 't023-premium-zeichen', datei: 't023-premium-zeichen.test.mjs', args: [], was: 'Premium-Zeichen an der eigenen Karte (Design-Probe p1 bis p3)' },
   // server-verwaltung steht wie alle PGlite-Suiten (server-karte*, server-daten*) nicht hier: PGlite gibt es nur im CI-Job
   // sql (.github/workflows/tests.yml), im Browser-Job brach die Suite ab (R17-sammelfix2, Run 43587846003)
   { name: 'verwaltung', datei: 'verwaltung.test.mjs', args: [], was: 'Verwaltung fuer Flo: Recht still pruefen, Aufrufe, Fehlertexte, Ansichten (ohne Browser)' },
