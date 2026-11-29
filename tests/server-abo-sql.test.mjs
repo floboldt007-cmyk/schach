@@ -268,15 +268,18 @@ rollback;`);
     + " select public.abo_vorgaenge_alte_loeschen() as geloescht; rollback;");
   pruefe('abo_vorgaenge_alte_loeschen() (fuer pg_cron) loescht genau den einen alten Nachweis', !direkt.fehler && direkt.letzte === '{"geloescht":1}',
     direkt.fehler || direkt.letzte);
-  // Grenze: Vorgang am 31.12. vor drei Jahren bleibt, am 31.12. vor vier Jahren ist weg
-  const grenze = await lauf(db, "begin; delete from public.abo_vorgaenge; alter table public.abo_vorgaenge disable trigger abo_vorgaenge_frist;"
+  // Grenze am Berliner Jahresbeginn vor drei Jahren, in einer Sitzung mit timezone UTC (so laufen Supabase und pg_cron;
+  // Kaltreview #343): 30 Minuten davor ist weg, 30 Minuten danach (in UTC noch das Vorjahr) bleibt.
+  const jahrBerlin = "((date_trunc('year', now() at time zone 'Europe/Berlin') - interval '3 years') at time zone 'Europe/Berlin')";
+  const grenze = await lauf(db, "begin; set local timezone = 'UTC'; delete from public.abo_vorgaenge;"
+    + " alter table public.abo_vorgaenge disable trigger abo_vorgaenge_frist;"
     + " insert into public.abo_vorgaenge (art, weg, erstellt_am) values"
-    + " ('widerruf', 'link', date_trunc('year', now() - interval '3 years') - interval '1 second'),"
-    + " ('widerruf', 'link', date_trunc('year', now() - interval '3 years') + interval '1 second');"
+    + " ('widerruf', 'link', " + jahrBerlin + " - interval '30 minutes'),"
+    + " ('widerruf', 'link', " + jahrBerlin + " + interval '30 minutes');"
     + " alter table public.abo_vorgaenge enable trigger abo_vorgaenge_frist;"
     // Zaehlen in einer EIGENEN Abfrage: dieselbe Abfrage saehe noch den Stand vor dem Loeschen
     + " select public.abo_vorgaenge_alte_loeschen() as geloescht;"
-    + " select count(*) filter (where erstellt_am >= date_trunc('year', now() - interval '3 years')) as jung, count(*) as rest"
+    + " select count(*) filter (where erstellt_am >= " + jahrBerlin + ") as jung, count(*) as rest"
     + " from public.abo_vorgaenge; rollback;");
   pruefe('Grenze: Jahr J ist ab 01.01. J+4 weg, Jahr J+1 bleibt', !grenze.fehler && grenze.letzte === '{"jung":1,"rest":1}',
     grenze.fehler || grenze.letzte);

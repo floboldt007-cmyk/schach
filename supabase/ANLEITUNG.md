@@ -1037,7 +1037,9 @@ Bestätigungsseite („jetzt kündigen“ bzw. „Widerruf bestätigen“) und B
 zeigt die Knöpfe im Blatt „Crownmate Trainer“ und in den Einstellungen; das Impressum verlinkt `./#kuendigen`, dort geht
 Kündigen auch **ohne Anmeldung**: E-Mail eingeben, ein Einmal-Link (60 Minuten gültig, höchstens 3 pro Stunde) kommt per
 Mail. Die Antwort ist immer gleich, ob es ein Abo gibt oder nicht. Server: `functions/abo-beenden/` mit der Logik in
-`functions/_gemeinsam/abo-beenden.js`, Mails über **Resend** (Server in der EU) mit `_gemeinsam/mail.js`.
+`functions/_gemeinsam/abo-beenden.js`, Mails über **Resend** mit `_gemeinsam/mail.js`. Versand über die Region EU, laut Resends Vertrag zur
+Auftragsverarbeitung (Abschnitt 6) verarbeitet Resend die Daten aber **auch in den USA** (Standardvertragsklauseln,
+dazu DPF nach eigener Angabe); so steht es auch in der Datenschutzerklärung (`#kuendigen-daten`).
 
 Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft. Reihenfolge:
 

@@ -19,10 +19,12 @@ as $$
 declare
   n integer;
 begin
-  -- Vorgang im Jahr J: weg ab dem 01.01. des Jahres J + 4 (= drei Jahre nach dem 31.12. des Jahres J)
+  -- Vorgang im Jahr J: weg ab dem 01.01. des Jahres J + 4 (= drei Jahre nach dem 31.12. des Jahres J).
+  -- Beide Seiten in Berliner Ortszeit: Supabase und pg_cron laufen in UTC, sonst zaehlte ein Vorgang in der
+  -- Neujahrsnacht zum Vorjahr und waere ein Jahr zu frueh weg (Kaltreview #343).
   delete from public.abo_vorgaenge v
-  where greatest(v.erstellt_am, coalesce(v.wirksam_zum, v.erstellt_am))
-        < pg_catalog.date_trunc('year', pg_catalog.now() - interval '3 years');
+  where (greatest(v.erstellt_am, coalesce(v.wirksam_zum, v.erstellt_am)) at time zone 'Europe/Berlin')
+        < pg_catalog.date_trunc('year', pg_catalog.now() at time zone 'Europe/Berlin') - interval '3 years';
   get diagnostics n = row_count;
   return n;
 end;
