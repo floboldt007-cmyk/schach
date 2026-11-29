@@ -29,7 +29,7 @@
 //       setzt data-wisch="links rechts" nur auf den Seiten, auf denen es weitergeht; css/app.css blendet dort weich
 //       aus (Flo 31.10., iPhone: abgeschnittene Reiter sahen kaputt aus). Hoert auf, sobald el nicht mehr im Dokument ist.
 import { klang } from '../sounds.js';
-import { anim, tempo } from '../bewegung.js';
+import { anim, tempo, BEW } from '../bewegung.js';
 import { t } from '../sprache.js';
 import '../sprachen/allgemein.js';
 import '../sprachen/rahmen.js';
@@ -273,8 +273,9 @@ export function sheet({ titel = '', text = '', knoepfe = [{ text: 'OK', wert: tr
       ort.classList.add('weg');
       if (tempo() === 0) ort.remove();
       else {
-        const a = anim(karte, [{ transform: 'none' }, { transform: 'translateY(110%)' }], { d: 260, k: 'raus', fill: 'forwards' });
-        anim(schleier, [{ opacity: 1 }, { opacity: 0 }], { d: 220, k: 'sanft', fill: 'forwards' });
+        // Bewegungsregel R32 (js/bewegung.js BEW): geht kuerzer als es kam
+        const a = anim(karte, [{ transform: 'none' }, { transform: 'translateY(110%)' }], { d: BEW.geht, k: 'raus', fill: 'forwards' });
+        anim(schleier, [{ opacity: 1 }, { opacity: 0 }], { d: BEW.geht, k: 'sanft', fill: 'forwards' });
         Promise.resolve(a.finished).catch(() => {}).then(() => ort.remove());
       }
       // Zurueck an den Ausloeser, sofort: die Aufrufer im then bauen darauf (profil.js und ich.js zeichnen neu und suchen den
@@ -318,8 +319,8 @@ export function sheet({ titel = '', text = '', knoepfe = [{ text: 'OK', wert: tr
       }
     });
     offenesSheet = { ort, vorherFokus, ende: (o) => ende(abbrechen, o) };
-    anim(karte, [{ transform: 'translateY(100%)' }, { transform: 'none' }], { d: 480, k: 'gleiten' });
-    anim(schleier, [{ opacity: 0 }, { opacity: 1 }], { d: 260, k: 'sanft' });
+    anim(karte, [{ transform: 'translateY(100%)' }, { transform: 'none' }], { d: BEW.kommt, k: 'gleiten' });
+    anim(schleier, [{ opacity: 0 }, { opacity: 1 }], { d: BEW.karte, k: 'sanft' });
     // Rueckfrage zum Aufgeben: der sichere Knopf (ohne Art "gefahr") bekommt den Fokus
     const erster = leiste.querySelector('.primaer') || [...leiste.querySelectorAll('button')].find((b) => !b.classList.contains('gefahr'))
       || leiste.querySelector('button');
@@ -420,7 +421,7 @@ export function toast(text, { art = 'info', dauer = 3200 } = {}) {
   clearTimeout(toastUhr);
   toastUhr = setTimeout(() => {
     t.classList.add('weg');
-    toastUhr = setTimeout(() => t.remove(), 320);
+    toastUhr = setTimeout(() => t.remove(), Math.round(BEW.geht * tempo()));
   }, dauer);
 }
 export function toastLeeren() {
