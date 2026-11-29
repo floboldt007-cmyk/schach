@@ -1288,8 +1288,36 @@ function ersterStart() {
   // W0+a: Analysen ueber MAX_REVIEWS still entfernen (nach dem ersten Screen, bremst den Start nicht)
   setTimeout(() => { try { duenneAnalysenAus(); } catch (e) { /* egal */ } }, 0);
   // erst nach dem Laden, damit das Vorladen des Caches den Start nicht bremst
-  if (document.readyState === 'complete') registriereSW();
-  else window.addEventListener('load', registriereSW, { once: true });
+  if (document.readyState === 'complete') registriereSWBeiRuhe();
+  else window.addEventListener('load', registriereSWBeiRuhe, { once: true });
+}
+
+// Erstbesuch (noch kein Worker steuert die Seite): erst anmelden, wenn die Seite selbst nichts mehr laedt. "load" feuert
+// mitten im Nachladen von Klaengen, Paket-CSS und Avataren; die Installation teilte sich danach die Leitung mit der Seite
+// und dauerte unter WebKit (Ende nach etwa 30 s) auf Fast 3G bis 28,5 s statt 25 s (tests/sw-erstbesuch.test.mjs, PR #314).
+// Ruhe heisst: SW_RUHE_MS lang keine fertig geladene Datei (PerformanceObserver 'resource'); spaetestens SW_DECKEL_MS nach
+// load. Mit Worker (Wiederbesuch, Update) sofort wie bisher: der Update-Weg bleibt unveraendert.
+const SW_RUHE_MS = 1500;
+const SW_DECKEL_MS = 10000;
+function registriereSWBeiRuhe() {
+  const sw = typeof navigator !== 'undefined' ? navigator.serviceWorker : null;
+  if (!sw || sw.controller || typeof PerformanceObserver !== 'function') { registriereSW(); return; }
+  let erledigt = false, ruhe = null, beobachter = null;
+  const los = () => {
+    if (erledigt) return;
+    erledigt = true;
+    clearTimeout(ruhe);
+    clearTimeout(deckel);
+    try { if (beobachter) beobachter.disconnect(); } catch (e) { /* egal */ }
+    registriereSW();
+  };
+  const warteRuhe = () => { clearTimeout(ruhe); ruhe = setTimeout(los, SW_RUHE_MS); };
+  const deckel = setTimeout(los, SW_DECKEL_MS);
+  try {
+    beobachter = new PerformanceObserver(warteRuhe);
+    beobachter.observe({ type: 'resource' });
+  } catch (e) { los(); return; }
+  warteRuhe();
 }
 
 if (typeof document !== 'undefined' && document.getElementById('app')) starte();
