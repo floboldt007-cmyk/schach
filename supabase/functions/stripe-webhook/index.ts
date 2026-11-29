@@ -22,6 +22,7 @@ Deno.serve(async (anfrage: Request): Promise<Response> => {
       SUPABASE_SERVICE_ROLE_KEY: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
       ABO_STRIPE_PLAN: Deno.env.get('ABO_STRIPE_PLAN') ?? '',
       ABO_STRIPE_PREIS: Deno.env.get('ABO_STRIPE_PREIS') ?? '',
+      ABO_STRIPE_RK: Deno.env.get('ABO_STRIPE_RK') ?? '',
     },
   );
   // Nur Status und Kurzergebnis ins Protokoll (keine Kundendaten)
