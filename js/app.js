@@ -1334,12 +1334,20 @@ function ersterStart() {
 // mitten im Nachladen von Klaengen, Paket-CSS und Avataren; die Installation teilte sich danach die Leitung mit der Seite
 // und dauerte unter WebKit (Ende nach etwa 30 s) auf Fast 3G bis 28,5 s statt 25 s (tests/sw-erstbesuch.test.mjs, PR #314).
 // Ruhe heisst: SW_RUHE_MS lang keine fertig geladene Datei (PerformanceObserver 'resource'); spaetestens SW_DECKEL_MS nach
-// load. Mit Worker (Wiederbesuch, Update) sofort wie bisher: der Update-Weg bleibt unveraendert.
+// load. Mit Worker (Wiederbesuch, Update) sofort wie bisher: der Update-Weg bleibt unveraendert. Das gilt auch, wenn schon
+// eine Registrierung besteht, die Seite aber keinen Controller hat (hartes Neuladen, Shift+F5): dort sieht reg.update sofort
+// nach einer neuen Version, statt bis zu SW_DECKEL_MS zu warten.
 const SW_RUHE_MS = 1500;
 const SW_DECKEL_MS = 10000;
 function registriereSWBeiRuhe() {
   const sw = typeof navigator !== 'undefined' ? navigator.serviceWorker : null;
-  if (!sw || sw.controller || typeof PerformanceObserver !== 'function') { registriereSW(); return; }
+  if (!sw || sw.controller || typeof PerformanceObserver !== 'function' || typeof sw.getRegistration !== 'function') {
+    registriereSW();
+    return;
+  }
+  sw.getRegistration().then((reg) => { if (reg) registriereSW(); else registriereSWNachRuhe(); }, registriereSWNachRuhe);
+}
+function registriereSWNachRuhe() {
   let erledigt = false, ruhe = null, beobachter = null;
   const los = () => {
     if (erledigt) return;
