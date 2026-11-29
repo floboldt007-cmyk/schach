@@ -459,6 +459,35 @@
   deines Kontos bleiben sie bis dahin ohne deine Konto-Kennung stehen. Rechnungen und Zahlungsbelege liegen in unserem
   Stripe-Konto. Wir bewahren sie so lange auf, wie gesetzliche Aufbewahrungspflichten es verlangen (insbesondere § 147
   Abgabenordnung, bis zu 10 Jahre; Rechtsgrundlage Art. 6 Abs. 1 lit. c DSGVO), und löschen sie danach.</p>
+  <!-- ENTWURF 29.11.2026 (Rechts-Beleg in .code-guardian-rechtsbelege.md): Kuendigen, Widerrufen und Mailversand mit
+       Resend. Offen vor der Veroeffentlichung: (1) die Loeschung nach drei Jahren braucht
+       supabase/abo-vorgaenge-frist-schema.sql in der Datenbank; (2) wie lange Resend Versandprotokolle aufbewahrt; (3) Pruefung durch eine fachkundige Person. -->
+  <h3 id="kuendigen-daten">Kündigen, Widerrufen und Bestätigungs-E-Mails</h3>
+  <p>Wenn du dein Abo mit „Verträge hier kündigen“ kündigst oder mit „Vertrag widerrufen“ widerrufst, speichern wir in
+  Supabase einen Nachweis: ob es eine Kündigung oder ein Widerruf war, ob du angemeldet warst oder einen Link aus einer
+  E-Mail benutzt hast, die Abo-Kennung, den Zeitpunkt, ab wann der Vorgang wirkt, einen erstatteten Betrag und ob die
+  Bestätigung per E-Mail verschickt wurde. Bei einer Kündigung speichern wir zusätzlich deine Angaben auf der
+  Kündigungsseite: ordentlich oder außerordentlich, einen Grund und deinen Namen (beides nur, wenn du es einträgst),
+  den gewünschten Zeitpunkt, eine abweichende Adresse für die Bestätigung und den Text deiner Erklärung. Dazu ein
+  Vermerk, ob wir die Kündigung von Hand prüfen (bei einer außerordentlichen Kündigung oder einem Wunschtermin vor dem
+  Ende des bezahlten Zeitraums); die Entscheidung trifft dann ein Mensch, nicht das System.
+  Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO (Abwicklung des Vertrags) und für den Nachweis Art. 6 Abs. 1 lit. f
+  DSGVO: Wir haben ein berechtigtes Interesse daran, bei einer späteren Frage zu deinem Vertrag zu zeigen, wann du
+  gekündigt oder widerrufen hast. Wir löschen die Nachweise drei Jahre nach dem Ende des Jahres, in dem der Vorgang war
+  (regelmäßige Verjährungsfrist, §§ 195, 199 Abs. 1 BGB). Löschst du dein Konto vorher, bleibt der Nachweis ohne deine
+  Konto-Kennung stehen; dein Name, ein Grund und eine abweichende Adresse werden dabei sofort entfernt.</p>
+  <p>Kündigen geht auch ohne Anmeldung: Du gibst deine E-Mail-Adresse ein und bekommst einen Link, der 60 Minuten gilt.
+  Dafür speichern wir die Adresse, einen nicht umkehrbaren Prüfwert des Links und die Zeitpunkte. Diese Einträge werden
+  nach einem Tag beim nächsten Anfordern eines Links gelöscht und mit deinem Konto sofort.</p>
+  <p>Die Bestätigung der Kündigung (Inhalt, Datum und Uhrzeit, Ende des Vertrags; dazu sind wir nach § 312k Abs. 4 BGB
+  verpflichtet, Rechtsgrundlage Art. 6 Abs. 1 lit. c DSGVO), die Bestätigung des Widerrufs und den Link zum Kündigen
+  schicken wir per E-Mail über den Versanddienst Resend (Plus Five Five, Inc., 2261 Market Street #5039, San Francisco,
+  CA 94114, USA). Resend erhält dafür deine E-Mail-Adresse, den Betreff und den Text der E-Mail, also bei einer Kündigung
+  auch die Angaben aus deiner Erklärung. Resend verarbeitet die Daten als Auftragsverarbeiter nach Art. 28 DSGVO; der
+  Vertrag zur Auftragsverarbeitung ist Teil der Bedingungen von Resend. Resend verarbeitet die Daten auch in den USA.
+  Grundlage dafür sind die Standardvertragsklauseln der EU (Modul 2), die Teil dieses Vertrags sind; nach eigener Angabe
+  ist Resend außerdem unter dem EU-US-Datenschutzrahmen (Data Privacy Framework) zertifiziert. Mehr:
+  <a href="https://resend.com/legal/privacy-policy" target="_blank" rel="noopener">Datenschutzerklärung von Resend</a>.</p>
 
   <h2>8. Coach mit Anthropic</h2>
   <p>Wenn du den KI-Coach einen Zug erklären lässt, übermittelt der Server an Anthropic (unser Vertragspartner im

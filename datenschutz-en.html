@@ -439,6 +439,34 @@
   your account ID. Invoices and payment records are held in our Stripe account. We keep them for as long as statutory
   retention obligations require (in particular section 147 of the German Fiscal Code (Abgabenordnung), up to 10 years;
   legal basis Art. 6(1)(c) GDPR) and delete them afterwards.</p>
+  <!-- DRAFT 29.11.2026 (Rechts-Beleg in .code-guardian-rechtsbelege.md): cancelling, withdrawing and mail via Resend.
+       Open before publication: (1) deleting after three years needs supabase/abo-vorgaenge-frist-schema.sql in the database; (2) how long Resend keeps
+       sending logs; (3) review by a qualified person. -->
+  <h3 id="kuendigen-daten">Cancelling, withdrawing and confirmation emails</h3>
+  <p>When you cancel your subscription with "Cancel contracts here" or withdraw from it with "Withdraw from contract", we
+  store a record in Supabase: whether it was a cancellation or a withdrawal, whether you were signed in or used a link
+  from an email, the subscription ID, the time, when it takes effect, any refunded amount and whether the confirmation
+  email was sent. For a cancellation we also store what you entered on the cancellation page: ordinary or extraordinary,
+  a reason and your name (both only if you enter them), the requested date, a different address for the confirmation and
+  the text of your declaration, plus a flag showing whether we review the cancellation by hand (for an extraordinary
+  cancellation or a requested date before the end of the paid period); a person then decides, not the system. The legal basis is Art. 6(1)(b) GDPR (performing the contract) and, for the record,
+  Art. 6(1)(f) GDPR: we have a legitimate interest in being able to show, if a question about your contract comes up
+  later, when you cancelled or withdrew. We delete the records three years after the end of the year in which the event
+  took place (standard limitation period, sections 195 and 199(1) of the German Civil Code). If you delete your account
+  earlier, the record remains without your account ID; your name, any reason and a different address are removed at
+  once.</p>
+  <p>You can also cancel without signing in: you enter your email address and receive a link that is valid for 60
+  minutes. For this we store the address, a one-way check value of the link and the times. These entries are deleted
+  after one day the next time a link is requested, and immediately with your account.</p>
+  <p>We send the confirmation of a cancellation (content, date and time, end of the contract; we are required to do so by
+  section 312k(4) of the German Civil Code, legal basis Art. 6(1)(c) GDPR), the confirmation of a withdrawal and the
+  cancellation link by email through the sending service Resend (Plus Five Five, Inc., 2261 Market Street #5039,
+  San Francisco, CA 94114, USA). Resend receives your email address, the subject and the text of the email, so for a
+  cancellation also the details of your declaration. Resend processes the data as a processor under Art. 28 GDPR; the
+  data processing agreement is part of Resend's terms. Resend also processes the data in the USA. This is based on the EU
+  standard contractual clauses (Module 2), which are part of that agreement; according to Resend, it is also certified
+  under the EU-U.S. Data Privacy Framework. More:
+  <a href="https://resend.com/legal/privacy-policy" target="_blank" rel="noopener">Resend's privacy policy</a>.</p>
 
   <h2>8. Coach using Anthropic</h2>
   <p>When you have the AI coach explain a move, the server sends Anthropic (our contracting partner in the European Economic Area is Anthropic

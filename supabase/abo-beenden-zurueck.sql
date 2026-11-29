@@ -1,5 +1,5 @@
 -- Rueckweg zu abo-beenden-schema.sql (Kuendigen und Widerrufen, Kaltreview #334 Punkt 7).
--- Reihenfolge: ZUERST abo-kuendigung-312k-zurueck.sql, DANN diese Datei (312k haengt an abo_vorgaenge).
+-- Reihenfolge: ZUERST abo-vorgaenge-frist-zurueck.sql und abo-kuendigung-312k-zurueck.sql, DANN diese Datei (312k haengt an abo_vorgaenge).
 -- Vorher die Function abo-beenden abschalten (supabase/ANLEITUNG.md, "Rueckweg Abo").
 -- ACHTUNG: abo_vorgaenge traegt die Nachweise jeder Kuendigung und jedes Widerrufs (Datum, Uhrzeit, Art). Vor dem Lauf
 -- sichern, z. B. "select * from public.abo_vorgaenge;" im SQL Editor als CSV exportieren. Solange es echte Abos gibt,

@@ -241,5 +241,57 @@ rollback;`);
     z1.fehler || z2.fehler || weg.letzte || neu1.fehler || neu2.fehler || test.fehler);
 }
 
+{
+  // Loeschfrist der Nachweise (29.11.2026): drei Jahre nach dem Ende des Jahres; massgeblich ist der spaetere von
+  // Eingang und Wirkung. Drei Zeilen: alt (Eingang vor 5 Jahren), jung (vor 1 Jahr), laufend (Eingang vor 5 Jahren,
+  // wirkt erst in einem Jahr). Rot-Probe: ohne die Datei loest ein neuer Vorgang nichts aus, die alte Zeile bleibt.
+  const anlegen = "delete from public.abo_vorgaenge;"
+    + " insert into public.abo_vorgaenge (art, weg, erstellt_am, wirksam_zum) values"
+    + " ('kuendigung', 'angemeldet', now() - interval '5 years', now() - interval '5 years'),"
+    + " ('widerruf', 'link', now() - interval '1 year', null),"
+    + " ('kuendigung', 'link', now() - interval '5 years', now() + interval '1 year');";
+  const neuerVorgang = "select public.abo_vorgang_eintragen(null, 'kuendigung', 'angemeldet', null, now(), null, false);";
+  const zaehle = "select count(*) filter (where erstellt_am < now() - interval '4 years' and wirksam_zum < now()) as alt,"
+    + " count(*) filter (where erstellt_am > now() - interval '2 years' and erstellt_am < now() - interval '1 day') as jung,"
+    + " count(*) filter (where wirksam_zum > now()) as laufend, count(*) as alle from public.abo_vorgaenge;";
+  const ohne = await lauf(db, 'begin; ' + anlegen + neuerVorgang + zaehle + ' rollback;');
+  pruefe('Rot-Probe ohne Loeschfrist: der alte Nachweis bleibt nach einem neuen Vorgang stehen',
+    !ohne.fehler && ohne.letzte === '{"alt":1,"jung":1,"laufend":1,"alle":4}', ohne.fehler || ohne.letzte);
+  const ein = await lauf(db, lies('supabase/abo-vorgaenge-frist-schema.sql'));
+  const zwei = await lauf(db, lies('supabase/abo-vorgaenge-frist-schema.sql'));
+  pruefe('abo-vorgaenge-frist-schema.sql laeuft (auch zweimal)', !ein.fehler && !zwei.fehler, ein.fehler || zwei.fehler);
+  const mit = await lauf(db, 'begin; ' + anlegen + neuerVorgang + zaehle + ' rollback;');
+  pruefe('Loeschfrist: neuer Vorgang loescht den alten Nachweis, der junge und der noch laufende bleiben',
+    !mit.fehler && mit.letzte === '{"alt":0,"jung":1,"laufend":1,"alle":3}', mit.fehler || mit.letzte);
+  const direkt = await lauf(db, "begin; delete from public.abo_vorgaenge; alter table public.abo_vorgaenge disable trigger abo_vorgaenge_frist; "
+    + anlegen + " alter table public.abo_vorgaenge enable trigger abo_vorgaenge_frist;"
+    + " select public.abo_vorgaenge_alte_loeschen() as geloescht; rollback;");
+  pruefe('abo_vorgaenge_alte_loeschen() (fuer pg_cron) loescht genau den einen alten Nachweis', !direkt.fehler && direkt.letzte === '{"geloescht":1}',
+    direkt.fehler || direkt.letzte);
+  // Grenze am Berliner Jahresbeginn vor drei Jahren, in einer Sitzung mit timezone UTC (so laufen Supabase und pg_cron;
+  // Kaltreview #343): 30 Minuten davor ist weg, 30 Minuten danach (in UTC noch das Vorjahr) bleibt.
+  const jahrBerlin = "((date_trunc('year', now() at time zone 'Europe/Berlin') - interval '3 years') at time zone 'Europe/Berlin')";
+  const grenze = await lauf(db, "begin; set local timezone = 'UTC'; delete from public.abo_vorgaenge;"
+    + " alter table public.abo_vorgaenge disable trigger abo_vorgaenge_frist;"
+    + " insert into public.abo_vorgaenge (art, weg, erstellt_am) values"
+    + " ('widerruf', 'link', " + jahrBerlin + " - interval '30 minutes'),"
+    + " ('widerruf', 'link', " + jahrBerlin + " + interval '30 minutes');"
+    + " alter table public.abo_vorgaenge enable trigger abo_vorgaenge_frist;"
+    // Zaehlen in einer EIGENEN Abfrage: dieselbe Abfrage saehe noch den Stand vor dem Loeschen
+    + " select public.abo_vorgaenge_alte_loeschen() as geloescht;"
+    + " select count(*) filter (where erstellt_am >= " + jahrBerlin + ") as jung, count(*) as rest"
+    + " from public.abo_vorgaenge; rollback;");
+  pruefe('Grenze: Jahr J ist ab 01.01. J+4 weg, Jahr J+1 bleibt', !grenze.fehler && grenze.letzte === '{"jung":1,"rest":1}',
+    grenze.fehler || grenze.letzte);
+  const rechte = await lauf(db, "select has_function_privilege('anon', 'public.abo_vorgaenge_alte_loeschen()', 'execute') as anon,"
+    + " has_function_privilege('authenticated', 'public.abo_vorgaenge_alte_loeschen()', 'execute') as auth;");
+  pruefe('Aufraeumen nicht fuer anon und angemeldete Nutzer', !rechte.fehler && rechte.letzte === '{"anon":false,"auth":false}', rechte.fehler || rechte.letzte);
+  const zurueck = await lauf(db, lies('supabase/abo-vorgaenge-frist-zurueck.sql'));
+  const nachher = await lauf(db, 'begin; ' + anlegen + neuerVorgang + zaehle + ' rollback;');
+  pruefe('Rueckweg Frist: laeuft, danach loest ein neuer Vorgang wieder nichts aus (Nachweise bleiben)',
+    !zurueck.fehler && nachher.letzte === '{"alt":1,"jung":1,"laufend":1,"alle":4}', zurueck.fehler || nachher.fehler || nachher.letzte);
+  await lauf(db, lies('supabase/abo-vorgaenge-frist-schema.sql'));
+}
+
 console.log(`\n${ok}/${gesamt} bestanden`);
 process.exit(ok === gesamt ? 0 : 1);
