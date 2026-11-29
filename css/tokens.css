@@ -410,6 +410,56 @@ html[data-brett="tiefenleuchten"] {
   --auswahl-kante: rgba(255, 255, 255, .85);
   --feld-glanz: rgba(170,230,255,.12);
 }
+html[data-brett="sandstein"] {
+  --feld-hell: #F1E1C2; --feld-dunkel: #C4935E;
+  --zuletzt: rgba(255, 206, 80, .55); --auswahl: rgba(110, 74, 42, .28); --punkt: rgba(110, 74, 42, .24);
+  --auswahl-kante: rgba(255, 255, 255, .85);
+}
+html[data-brett="mitternacht"] {
+  --feld-hell: #C9CFE6; --feld-dunkel: #4958A2;
+  --zuletzt: rgba(255, 206, 80, .55); --auswahl: rgba(18, 21, 43, .28); --punkt: rgba(18, 21, 43, .24);
+  --auswahl-kante: rgba(255, 255, 255, .85);
+}
+html[data-brett="bluetenhain"] {
+  --feld-hell: #FBE8EC; --feld-dunkel: #D98AA0;
+  --zuletzt: rgba(255, 206, 80, .55); --auswahl: rgba(107, 46, 62, .28); --punkt: rgba(107, 46, 62, .24);
+  --auswahl-kante: rgba(255, 255, 255, .85);
+}
+html[data-brett="lagune"] {
+  --feld-hell: #E6F4EF; --feld-dunkel: #3E9C9A;
+  --zuletzt: rgba(255, 206, 80, .55); --auswahl: rgba(21, 71, 71, .28); --punkt: rgba(21, 71, 71, .24);
+  --auswahl-kante: rgba(255, 255, 255, .85);
+}
+html[data-brett="nebelstein"] {
+  --feld-hell: #D7DADF; --feld-dunkel: #59606B;
+  --zuletzt: rgba(255, 206, 80, .55); --auswahl: rgba(35, 38, 43, .28); --punkt: rgba(35, 38, 43, .24);
+  --auswahl-kante: rgba(255, 255, 255, .85);
+}
+html[data-brett="honigholz"] {
+  --feld-hell: #F3DDB4; --feld-dunkel: #C98A4B;
+  --zuletzt: rgba(255, 206, 80, .55); --auswahl: rgba(90, 52, 24, .28); --punkt: rgba(90, 52, 24, .24);
+  --auswahl-kante: rgba(255, 255, 255, .85);
+}
+html[data-brett="kupfer"] {
+  --feld-hell: #F2D3B8; --feld-dunkel: #B4643A;
+  --zuletzt: rgba(255, 206, 80, .55); --auswahl: rgba(74, 36, 18, .28); --punkt: rgba(74, 36, 18, .24);
+  --auswahl-kante: rgba(255, 255, 255, .85);
+}
+html[data-brett="aurora"] {
+  --feld-hell: #E8F1F7; --feld-dunkel: #3A5D9B;
+  --zuletzt: rgba(255, 206, 80, .55); --auswahl: rgba(13, 22, 38, .28); --punkt: rgba(13, 22, 38, .24);
+  --auswahl-kante: rgba(255, 255, 255, .85);
+}
+html[data-brett="kronsaal"] {
+  --feld-hell: #F3E3B6; --feld-dunkel: #AD2C41;
+  --zuletzt: rgba(255, 206, 80, .55); --auswahl: rgba(184, 134, 43, .28); --punkt: rgba(184, 134, 43, .24);
+  --auswahl-kante: rgba(255, 255, 255, .85);
+}
+html[data-brett="brett-mitternacht"] {
+  --feld-hell: #e8d9a8; --feld-dunkel: #3b4a7a;
+  --zuletzt: rgba(255, 206, 80, .55); --auswahl: rgba(30, 37, 64, .28); --punkt: rgba(30, 37, 64, .24);
+  --auswahl-kante: rgba(255, 255, 255, .85);
+}
 /* Legendaer: ein leiser Lichtstreif zieht ueber jedes Feld (9 s, ein Drittel davon sichtbar); die Oberflaeche behaelt
    ihren Ausschnitt (--feld-lage, css/board.css) */
 @keyframes brett-glanz { from { background-position: var(--feld-lage), 0 0; } to { background-position: var(--feld-lage), 100% 0; } }

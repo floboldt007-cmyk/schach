@@ -136,6 +136,7 @@ const SUITEN = [
   { name: 'siegblatt-tastatur', datei: 'siegblatt-tastatur.test.mjs', args: [], was: 'Sieg-Blatt per Tastatur: Fokus-Halt, Escape' },
   { name: 'scroll-zurueck', datei: 'scroll-zurueck.test.mjs', args: [], was: 'Scrollposition nach Zurueck, neuer Aufruf und Neuladen oben (Browser)' },
   { name: 'sw-cache', datei: 'sw-cache.test.mjs', args: [], was: 'Versionswechsel: alter Cache kommt nicht wieder' },
+  { name: 'sw-anmeldung', datei: 'sw-anmeldung.test.mjs', args: [], was: 'SW-Anmeldung: Erstbesuch erst bei Netz-Ruhe, mit Worker sofort (Update-Weg nie verzoegert)' },
   // R23-erstbesuch (fc-06:00, 20.11.2026): install legt nur den KERN ab, der Rest kommt in Haeppchen; WebKit beendet install nach etwa 30 s
   { name: 'sw-erstbesuch', datei: 'sw-erstbesuch.test.mjs', args: [], exklusiv: 'Zeitgrenze der Installation', was: 'Erstbesuch Slow 4G (Chromium): Worker aktiv, Kern im Cache, Nachladen setzt fort' },
   { name: 'sw-erstbesuch-webkit', datei: 'sw-erstbesuch.test.mjs', args: [], env: { BROWSER: 'webkit', NETZ: 'fast3g' }, exklusiv: 'Zeitgrenze der Installation', was: 'Erstbesuch Fast 3G (WebKit): Installation unter 28 s, danach offline' },
@@ -239,6 +240,9 @@ const SUITEN = [
   { name: 'r27-gegner-gold', datei: 'r27-gegner-gold.test.mjs', args: [], was: 'Feinschliff R27: Gegner-Karte der Startseite in Metallgold, ein goldener Knopf, Metallgold-Tokens, Probe-Schalter ?test&design= und brett-warm (Browser)' },
   { name: 'r27-konto-trennung', datei: 'r27-konto-trennung.test.mjs', args: [], was: 'Konto-Trennung R27: neues Konto bekommt nie fremden Stand, Park je Konto, Abmelden lädt vorher hoch, Erfinder-Rahmen nur mit Besitz, Schutzschichten einzeln' },
   { name: 'r27-konto-tausch-matrix', datei: 'r27-konto-tausch-matrix.test.mjs', args: [], was: 'Konto-Tausch R27: Abbruch an jedem Schreibschritt (5 Starts, mit und ohne alten Park), nichts verloren, nichts fremd hochgeladen, keine Schleife' },
+  { name: 'r32-ausruestung', datei: 'r32-ausruestung.test.mjs', args: [], was: 'R32 T-020: eine Liste ausruestbarer Stuecke (Vorrat, Editionen), produkt_id-Pin, Kauf-Besitz je Konto, keine drei Brettlisten mehr' },
+  { name: 'r32-sammlung-reiter', datei: 'r32-sammlung-reiter.test.mjs', args: [], was: 'R32 T-019/T-020: Sammlung mit fuenf Reitern, Shop-Stuecke grau mit Schloss und "Im Shop", Ansehen, gekaufter Besitz frei (PC + iPhone 13)' },
+  { name: 'r32-sieg-effekt', datei: 'r32-sieg-effekt.test.mjs', args: [], was: 'R32 T-019 Etappe B: Sieg-Effekt nach dem Finisher, nie zugleich, nicht bei weniger Bewegung, ohne Besitz oder nach einem Tipp (Browser)' },
   { name: 'functions-probe', datei: 'functions-probe.test.mjs', args: [], was: 'Werkzeug functions-probe: fehlende Edge Functions auf dem Server erkennen (nachgebauter Server, Pflicht-Liste passt zum Repo)' },
   { name: 'rpc-probe', datei: 'rpc-probe.test.mjs', args: [], was: 'Werkzeug rpc-probe: Datenbank-Funktionen, die live fehlen oder veraltete Parameter haben (nachgebauter PostgREST, Pflicht-Liste passt zum Repo)' },
   { name: 'r19-analyse-neu', datei: 'r19-analyse-neu.test.mjs', args: [], was: 'Feinschliff R19: Analyse neu (Schluesselmomente als Karten oben, Symbole gross, Verlauf ohne Kleintext, Ergebnis-Karte, Tempo, Auto-Abspielen) (Browser)' },

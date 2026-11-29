@@ -78,7 +78,8 @@ import { setzeSprache, geraeteSprache, SPRACHEN, t } from './sprache.js';
 import './sprachen/allgemein.js';
 import './sprachen/rahmen.js';
 import { linkAnmeldungFrisch } from './konto.js';
-import { brettWahl, klangWahl, brettFlaeche } from './labor.js';
+import { klangWahl, brettFlaeche } from './labor.js';
+import { wahl as ausWahl, ladeBesitz } from './ausruestung.js';
 import { ladeSonderstuecke, sonderstueckeBekannt, istErfinder } from './sonderstuecke.js';
 import { profilWahl } from './profil.js';
 import { sitzung, eigenerName, ladeProfil, userId, kontoHinweis } from './konto.js';
@@ -138,8 +139,9 @@ function wendeEinstellungenAn(e) {
   setzeBewegung(e.bewegung);
   wendeThemaAn({ thema: e.thema, modus: e.modus }).catch((f) => console.error(f));
   const html = document.documentElement;
-  // Labor-Bretter nur fuer den Erfinder (js/labor.js); andere sehen still das Standardbrett
-  html.dataset.brett = brettWahl(e.brett);
+  // Labor-Bretter nur fuer den Erfinder, Shop-Bretter mit Kauf-Besitz (js/ausruestung.js); sonst still das Standardbrett,
+  // die gespeicherte Wahl bleibt (die Sammlung zeigt sie mit Schloss)
+  html.dataset.brett = ausWahl('brett', e.brett);
   if (DESIGN_PROBE) html.dataset.design = DESIGN_PROBE;
   // Oberflaeche der seltenen Labor-Bretter (js/brett-flaechen.js, nur dann geladen)
   brettFlaeche(html, html.dataset.brett);
@@ -1221,7 +1223,36 @@ function starte() {
 // nicht mitten im Spiel. Hoechstens eine Anfrage zur Zeit, nach einem Fehler fruehestens nach einer Minute wieder.
 let sonderLaeuft = false;
 let sonderFehlerBis = 0;
+// Kauf-Besitz (R32, js/ausruestung.js): wie die Sonderstuecke einmal je Konto vom Server holen (rest/v1/besitz, nur lesend
+// ueber die vorhandene Regel). Bringt die Antwort Stuecke, gelten Brett, Figuren und Effekte sofort, ausser mitten im Spiel.
+// Einmal je App-Start und Konto frisch vom Server (ein Kauf oder Geschenk auf einem anderen Geraet kommt sonst nie an),
+// dazu beim Zurueckkehren in die App, hoechstens jede Minute (die Kasse oeffnet ein eigenes Fenster; abo-sql 28.11.2026).
+// Was sich aendert, meldet ladeBesitz als 'schach:besitz'; beiBesitz wendet es an (auch nach dem Abholen im Postfach).
+let besitzLaeuft = false;
+let besitzFehlerBis = 0;
+let besitzFuer = null;   // Konto, dessen Besitz in diesem Start schon frisch kam
+let besitzZuletzt = 0;
+function pruefeKaufBesitz(frisch = false) {
+  let id;
+  try {
+    id = userId(sitzung());
+    if (besitzLaeuft || Date.now() < besitzFehlerBis || !id || (besitzFuer === id && !frisch)) return;
+    if (frisch && Date.now() - besitzZuletzt < 60000) return;
+  } catch (e) { return; }
+  besitzLaeuft = true;
+  besitzZuletzt = Date.now();
+  ladeBesitz().then((ids) => {
+    if (!ids) { besitzFehlerBis = Date.now() + 60000; return; }
+    besitzFuer = id;
+  }).catch(() => { besitzFehlerBis = Date.now() + 60000; }).finally(() => { besitzLaeuft = false; });
+}
+function beiBesitz() {
+  wendeEinstellungenAn(ladeEinstellungen());
+  if (!aktuell || SPIEL_SCREENS.has(aktuell.name) || ladeNr !== ladeFertig) return;
+  zeigeScreen(aktuell.name, aktuell.params || {}, aktuell.hash);
+}
 function pruefeSonderstuecke() {
+  pruefeKaufBesitz();
   try {
     if (sonderLaeuft || Date.now() < sonderFehlerBis || !sitzung() || sonderstueckeBekannt()) return;
   } catch (e) { return; }
@@ -1275,6 +1306,8 @@ function pruefeName() {
 function ersterStart() {
   window.addEventListener('schach:paket-fehler', beiPaketFehler);
   window.addEventListener('popstate', beiVerlauf);
+  window.addEventListener('schach:besitz', beiBesitz);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pruefeKaufBesitz(true); });
   window.addEventListener('hashchange', () => {
     if (aktuell && location.hash === aktuell.hash) return;  // schon ueber popstate erledigt
     beiVerlauf();
@@ -1293,8 +1326,46 @@ function ersterStart() {
   // W0+a: Analysen ueber MAX_REVIEWS still entfernen (nach dem ersten Screen, bremst den Start nicht)
   setTimeout(() => { try { duenneAnalysenAus(); } catch (e) { /* egal */ } }, 0);
   // erst nach dem Laden, damit das Vorladen des Caches den Start nicht bremst
-  if (document.readyState === 'complete') registriereSW();
-  else window.addEventListener('load', registriereSW, { once: true });
+  if (document.readyState === 'complete') registriereSWBeiRuhe();
+  else window.addEventListener('load', registriereSWBeiRuhe, { once: true });
+}
+
+// Erstbesuch (noch kein Worker steuert die Seite): erst anmelden, wenn die Seite selbst nichts mehr laedt. "load" feuert
+// mitten im Nachladen von Klaengen, Paket-CSS und Avataren; die Installation teilte sich danach die Leitung mit der Seite
+// und dauerte unter WebKit (Ende nach etwa 30 s) auf Fast 3G bis 28,5 s statt 25 s (tests/sw-erstbesuch.test.mjs, PR #314).
+// Ruhe heisst: SW_RUHE_MS lang keine fertig geladene Datei (PerformanceObserver 'resource'); spaetestens SW_DECKEL_MS nach
+// load. Mit Worker (Wiederbesuch, Update) sofort wie bisher: der Update-Weg bleibt unveraendert. Das gilt auch, wenn schon
+// eine Registrierung besteht, die Seite aber keinen Controller hat (hartes Neuladen, Shift+F5): dort meldet die App sofort
+// an statt erst nach Netz-Ruhe. Die Update-Pruefung macht dabei nicht registriereSW (reg.update laeuft nur bei
+// visibilitychange, hoechstens alle 5 min), sondern der Browser selbst nach der Navigation (Chromium etwa 0,9 s nach
+// load, gemessen im Kaltreview 29.11., alter und neuer Weg gleich). Ob das unter WebKit etwas bringt, ist ungeprueft.
+const SW_RUHE_MS = 1500;
+const SW_DECKEL_MS = 10000;
+function registriereSWBeiRuhe() {
+  const sw = typeof navigator !== 'undefined' ? navigator.serviceWorker : null;
+  if (!sw || sw.controller || typeof PerformanceObserver !== 'function' || typeof sw.getRegistration !== 'function') {
+    registriereSW();
+    return;
+  }
+  sw.getRegistration().then((reg) => { if (reg) registriereSW(); else registriereSWNachRuhe(); }, registriereSWNachRuhe);
+}
+function registriereSWNachRuhe() {
+  let erledigt = false, ruhe = null, beobachter = null;
+  const los = () => {
+    if (erledigt) return;
+    erledigt = true;
+    clearTimeout(ruhe);
+    clearTimeout(deckel);
+    try { if (beobachter) beobachter.disconnect(); } catch (e) { /* egal */ }
+    registriereSW();
+  };
+  const warteRuhe = () => { clearTimeout(ruhe); ruhe = setTimeout(los, SW_RUHE_MS); };
+  const deckel = setTimeout(los, SW_DECKEL_MS);
+  try {
+    beobachter = new PerformanceObserver(warteRuhe);
+    beobachter.observe({ type: 'resource' });
+  } catch (e) { los(); return; }
+  warteRuhe();
 }
 
 if (typeof document !== 'undefined' && document.getElementById('app')) starte();
