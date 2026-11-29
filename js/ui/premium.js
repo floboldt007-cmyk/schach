@@ -163,8 +163,16 @@ export function zeige(root, params, app) {
     waehle(plaene[(i + schritt + plaene.length) % plaene.length], true);
   });
 
-  // AGB und Widerruf erst, wenn der Kauf-Knopf aktiv ist (js/rechtslinks.js; heute nie, verkauft wird noch nichts)
-  s.querySelector('.pm-recht').hidden = s.querySelector('.pm-kaufen').disabled;
+  // Kauf-Knopf und AGB/Widerruf schalten IMMER zusammen, nur ueber setzeKauf (js/rechtslinks.js). tests/r31 wertet jede
+  // andere Aenderung an pm-kaufen und jeden Aufruf ausser setzeKauf(false) als "Kaufweg aktiv" und verlangt dann
+  // Rechtstexte ohne Platzhalter. Heute nie aktiv: verkauft wird noch nichts.
+  const setzeKauf = (an) => {
+    const knopf = s.querySelector('.pm-kaufen');
+    knopf.disabled = !an;
+    knopf.setAttribute('aria-disabled', String(!an));
+    s.querySelector('.pm-recht').hidden = !an;
+  };
+  setzeKauf(false);
 
   // Preise nachtragen, sobald sie da sind (ohne Anmeldung oder ohne Tabelle bleibt "Preis folgt")
   let weg = false;

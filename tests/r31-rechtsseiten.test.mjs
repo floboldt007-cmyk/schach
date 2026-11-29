@@ -103,16 +103,25 @@ pruefe(`Positivkontrolle: die Suche sieht die App-Dateien (${app.length}, darunt
   pruefe('Abo-Blatt: Links nur in kaufbar, Altersfrage und wartet',
     tr.includes(".querySelector('.trainer-recht').hidden = !['kaufbar', 'alter', 'wartet'].includes(zustand);"));
   const pm = lies('js/ui/premium.js');
-  pruefe('Premium-Seite: Links nur bei aktivem Kauf-Knopf', pm.includes("s.querySelector('.pm-recht').hidden = s.querySelector('.pm-kaufen').disabled;"));
+  pruefe('Premium-Seite: Kauf-Knopf und Links schalten in einer Funktion (setzeKauf) zusammen',
+    pm.includes("knopf.disabled = !an;") && pm.includes("s.querySelector('.pm-recht').hidden = !an;"));
   // Sperre: sobald die Premium-Seite einen aktiven Kauf-Knopf hat, muessen AGB und Widerruf fertig sein (keine
   // Platzhalter, kein Entwurf-Kasten). Grenze, offen benannt: das Abo-Blatt schaltet die Tabelle produkte in Supabase
   // frei (kauf_link), das sieht dieser Test nicht; dafuer gilt der Punkt in der Live-Liste vor dem ersten Verkauf.
+  // Kaltreview 1e (#341): auch eine Freischaltung im JS zaehlt. Aktiv ist der Kaufweg, wenn das Markup den Knopf nicht
+  // fest abschaltet, wenn setzeKauf mit etwas anderem als false gerufen wird, oder wenn pm-kaufen ausserhalb von
+  // setzeKauf angefasst wird (disabled, removeAttribute, toggleAttribute) - lieber einmal zu streng als halb.
   const KNOPF_AUS = /class="knopf primaer gross pm-kaufen" disabled/;
-  const knopfAktiv = !KNOPF_AUS.test(pm);
+  const ohneSetze = (q) => q.replace(/const setzeKauf = \(an\) => \{[\s\S]*?\n  \};/, '');
+  const jsAktiv = (q) => [...q.matchAll(/setzeKauf\(([^)]*)\)/g)].some((m) => m[1].trim() !== 'false')
+    || /disabled|removeAttribute|toggleAttribute/.test(ohneSetze(q).replace(/class="knopf primaer gross pm-kaufen" disabled aria-disabled="true"/, ''));
+  const knopfAktiv = !KNOPF_AUS.test(pm) || jsAktiv(pm);
   const fertig = SEITEN.every((d) => !platz(html[d]).length && !/class="entwurf"/.test(html[d]));
   pruefe('Positivkontrolle: die Sperre erkennt einen festen und einen aktiven Kauf-Knopf und sieht die Platzhalter',
     KNOPF_AUS.test('<button type="button" class="knopf primaer gross pm-kaufen" disabled aria-disabled="true">')
-    && !KNOPF_AUS.test('<button type="button" class="knopf primaer gross pm-kaufen">') && platz(html['widerruf.html']).length > 0);
+    && !KNOPF_AUS.test('<button type="button" class="knopf primaer gross pm-kaufen">') && platz(html['widerruf.html']).length > 0
+    && jsAktiv("x; s.querySelector('.pm-kaufen').disabled = false;") && jsAktiv('setzeKauf(true);') && jsAktiv('setzeKauf(preise.monat);')
+    && !jsAktiv('setzeKauf(false);') && ohneSetze(pm) !== pm);
   pruefe('Sperre: aktiver Kauf-Knopf auf der Premium-Seite nur mit fertigen Rechtstexten (keine Platzhalter, kein Entwurf)', !knopfAktiv || fertig,
     { knopfAktiv, fertig });
 }
