@@ -83,6 +83,9 @@ const vorher = await quelltexte();
     return s.slice(a, s.indexOf('\n$$;', s.indexOf('as $$', a)) + 4); };
   const daten = fnMeine(lies('supabase/daten-schema.sql'));
   pruefe('meine_daten in daten-schema.sql nennt duell_gesehen', !!daten && daten.includes("to_regclass('public.duell_gesehen')"));
+  // T-029 (#315): dieselbe Fassung traegt den Postfach-Block, sonst nimmt diese Datei ihn beim Einspielen wieder heraus
+  pruefe('meine_daten in daten-schema.sql nennt auch postfach_briefe (gleiche Fassung wie postfach-schema.sql)',
+    !!daten && daten.includes("to_regclass('public.postfach_briefe')") && daten.includes("'postfach', postfach"));
   for (const d of [VORWAERTS, 'supabase/saison-schema.sql', 'supabase/weltrang-schema.sql']) {
     pruefe(`meine_daten in ${d} == daten-schema.sql, zeichengleich`, fnMeine(lies(d)) === daten);
   }
