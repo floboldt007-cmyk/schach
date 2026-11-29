@@ -130,7 +130,7 @@ import { BOTS, botNachId, botZug, botSatz, staerkeFuerElo, ANLASS_NACH_ERGEBNIS 
 import { zugZufall } from '../tag.js';
 import {
   bewerteZug, analysierePartie, klassifiziere, gewinnChance, sanDeutsch, sanAnzeige, materialBilanz, seitenGenauigkeit, warKnapp, coachKern,
-  analyseSchluessel,
+  analyseSchluessel, ANALYSE_KNOTEN, nimmVorab,
 } from '../review.js';
 import { eroeffnung, eroeffnungsAnzeige, eroeffnungVorbereiten } from '../openings.js';
 import { klang, klassenKlang } from '../sounds.js';
@@ -1251,7 +1251,9 @@ export function zeige(root, params, app) {
   // Stellung (im Stau waere das doppelte Engine-Arbeit).
   function analysiere(fen, { vorne = false } = {}) {
     const key = analyseSchluessel(fen);
-    const fertig = app.vorab.get(key);
+    // nur vollwertige Eintraege (Tiefe erreicht oder am Knoten-Deckel beendet); eine flache Stau-Suche, auch aus einer
+    // frueheren Partie, wird neu gerechnet und danach ueberschrieben (Kaltreview #312)
+    const fertig = nimmVorab(app.vorab, fen, { multipv: 2, minTiefe: tiefe(), knoten: ANALYSE_KNOTEN });
     if (fertig) return Promise.resolve(fertig);
     const da = laufendeAnalysen.get(key);
     if (da) {
@@ -1263,8 +1265,10 @@ export function zeige(root, params, app) {
     const p = bewertungsEngine()
       .then((e) => {
         eintrag.engine = e;
+        // derselbe Knoten-Deckel wie die Spielanalyse (T-021): so endet die Suche meist am Deckel statt an der Zeit,
+        // und die Analyse am Ende nimmt das Ergebnis ohne neue Suche (review.js ausVorab); movetime bleibt Notbremse
         return e.analyse(fen, {
-          depth: tiefe(), multipv: 2, movetime: stau ? LIVE_STAU_MS : LIVE_MAX_MS, prioritaet: eintrag.vorne ? 'vorne' : undefined,
+          depth: tiefe(), multipv: 2, nodes: ANALYSE_KNOTEN, movetime: stau ? LIVE_STAU_MS : LIVE_MAX_MS, prioritaet: eintrag.vorne ? 'vorne' : undefined,
           beiTiefe: () => { eintrag.laeuft = true; },
         });
       })
@@ -1300,7 +1304,8 @@ export function zeige(root, params, app) {
     });
   }
   function balkenAktualisieren() {
-    const a = app.vorab.get(analyseSchluessel(z.chess.fen()));
+    // dieselbe Pruefung wie analysiere(): ein flacher Eintrag frueherer Partien speist den Balken nicht (Kaltreview #312)
+    const a = nimmVorab(app.vorab, z.chess.fen(), { multipv: 2, minTiefe: tiefe(), knoten: ANALYSE_KNOTEN });
     if (a) beiAnalyse(z.chess.fen(), a);
     else analysiere(z.chess.fen()).catch(() => {});
   }
@@ -2070,7 +2075,7 @@ export function zeige(root, params, app) {
       review = await analysierePartie(e, z.zuege, {
         tiefe: tiefe(), multipv: 2, startFen: startFen || undefined, spielerFarbe: farbe,
         elo: { [botFarbe]: botElo }, vorab: app.vorab, vorabMinTiefe: tiefe(), vorabMerken: true, signal: endeCtrl.signal,
-        beiFortschritt: (f, n) => overlay && overlay.fortschritt(n ? f / n : 1),
+        beiFortschritt: (f, n, info) => overlay && overlay.fortschritt(info && typeof info.anteil === 'number' ? info.anteil : (n ? f / n : 1)),
       });
     } catch (err) {
       if (weg) return null;
@@ -2988,7 +2993,8 @@ export function zeige(root, params, app) {
 
   (async () => {
     if (!laufend) {
-      app.vorab.clear();
+      // app.vorab wird nicht mehr geleert (T-021): der Vorab-Speicher ist gedeckelt und dauerhaft, damit Verlauf,
+      // Neuladen und Nachholen die Live-Suchen dieser und frueherer Partien wiederfinden
       speichereLaufend();
     }
     // Begruessung nur zum Start, nicht beim Fortsetzen mitten in der Partie

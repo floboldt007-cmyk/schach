@@ -665,8 +665,13 @@ async function testeOptionen(seite, h, fehler) {
 async function testeNebenlaeufig(seite, h, fehler) {
   gruppe = 'Nebenläufig';
   await seite.evaluate(() => {
+    // kalt anfangen: der Vorab-Speicher bleibt seit T-021 ueber Partien erhalten, sonst ist Zug 1 schon gerechnet
+    window.__app.vorab.clear();
     window.__test = { maxWarten: 0, botPause: 30, botZug: () => window.__partie.chess().moves({ verbose: true }).map((m) => m.lan).sort()[0] };
   });
+  // T-021: Zug 1 ist mit Knoten-Deckel nach ~0,3 s bewertet, der Bot antwortet nach ~0,2 s (gemessen 29.11.). Ohne Bremse
+  // haengt "noch am Rechnen" am Rechnertempo und kippte in der CI. Die Bremse macht die Lage sicher, danach wieder aus.
+  await bremse(seite, 2000);
   await h.starte({ botId: 'benno', farbe: 'w' });
   await h.warteFlo();
   await h.zugTippen('e2e4');
@@ -674,6 +679,7 @@ async function testeNebenlaeufig(seite, h, fehler) {
   const offen = await seite.evaluate(() => window.__partie.z.live[0].status);
   await h.zugTippen('d2d4');
   pruefe('Flo zieht, während noch bewertet wird', (await h.zuege())[2] === 'd2d4' && offen === 'rechnet', `Status Zug 1: ${offen}`);
+  await bremse(seite, 0);
   await seite.waitForFunction(() => window.__partie.z.liveKlassen[0] && window.__partie.z.liveKlassen[2], null, { timeout: 30000 });
   const r = await seite.evaluate(() => ({ k0: window.__partie.z.liveKlassen[0], u0: window.__partie.z.live[0].erg.uci, u2: window.__partie.z.live[2].erg.uci }));
   pruefe('Ergebnis landet beim richtigen Zug', r.k0 === 'buch' && r.u0 === 'e2e4' && r.u2 === 'd2d4', JSON.stringify(r));
@@ -1106,33 +1112,60 @@ async function testeNachpruefung(browser) {
         const t = window.__tiefe;
         const k = fen.split(' ').slice(0, 4).join(' ');
         if (!o.movetime) { t.nachher.push(k); return orig(fen, o); }
-        return orig(fen, t.flach ? { ...o, depth: 4 } : o).then((a) => { if (a && !a.abgebrochen && !a.ende) t.live[k] = a.depth; return a; });
+        // T-021: mit Grund; eine Suche, die der Knoten-Deckel beendet hat, ist vollwertig, auch unter Tiefe 14
+        return orig(fen, t.flach ? { ...o, depth: 4 } : o).then((a) => { if (a && !a.abgebrochen && !a.ende) t.live[k] = { d: a.depth, grund: a.grund }; return a; });
       };
     });
     for (const flach of [true, false]) {
-      await seite.evaluate((f) => { window.__tiefe.flach = f; window.__tiefe.live = {}; }, flach);
+      // je Runde kalt: der Vorab-Speicher ueberlebt seit T-021 die neue Partie (dieselbe Schaefer-Partie waere sonst
+      // schon gerechnet und es gaebe keine Live-Suche zu pruefen)
+      await seite.evaluate((f) => { window.__tiefe.flach = f; window.__tiefe.live = {}; window.__app.vorab.clear(); }, flach);
       await schaeferBisMatt(seite, h);
       await seite.evaluate(() => { window.__tiefe.nachher = []; });
       await h.zugTippen('h5f7');
       await seite.waitForSelector('.ergebnis-overlay.gefuellt:not(.vorlaeufig)', { timeout: 60000 });
       const r = await seite.evaluate(() => {
         const t = window.__tiefe;
-        const vorab = [...window.__app.vorab.entries()].map(([k, a]) => [k, a.depth, a.ende || null]);
+        const vorab = [...window.__app.vorab.entries()].map(([k, a]) => [k, a.depth, a.ende || null, a.grund || null]);
         const id = JSON.parse(localStorage.getItem('schach-arena:v1:partien'))[0].id;
         return { live: t.live, nachher: [...new Set(t.nachher)], vorab, review: localStorage.getItem('schach-arena:v1:review:' + id) != null };
       });
-      const flachLive = Object.entries(r.live).filter(([, d]) => d < 14).map(([k]) => k).sort();
+      const flachLive = Object.entries(r.live).filter(([, x]) => x.d < 14 && x.grund !== 'knoten').map(([k]) => k).sort();
       if (flach) {
         pruefe('Flache Live-Suchen (Tiefe 4 statt 14) rechnet die Analyse neu', flachLive.length >= 6
           && JSON.stringify(r.nachher.slice().sort()) === JSON.stringify(flachLive), JSON.stringify({ flachLive: flachLive.length, nachher: r.nachher.length }));
-        pruefe('Danach liegen alle Stellungen mit voller Tiefe vor (vorabMerken)', r.vorab.length >= 7 && r.vorab.every(([, d, ende]) => ende || d >= 14),
-          JSON.stringify(r.vorab.filter(([, d, ende]) => !ende && d < 14)));
+        pruefe('Danach liegen alle Stellungen mit voller Tiefe vor (vorabMerken)', r.vorab.length >= 7 && r.vorab.every(([, d, ende, grund]) => ende || d >= 14 || grund === 'knoten'),
+          JSON.stringify(r.vorab.filter(([, d, ende, grund]) => !ende && d < 14 && grund !== 'knoten')));
       } else {
         pruefe('Normalfall: tiefe Live-Suchen werden wiederverwendet, nur flache neu gerechnet', Object.keys(r.live).length >= 6
           && JSON.stringify(r.nachher.slice().sort()) === JSON.stringify(flachLive), JSON.stringify({ live: Object.keys(r.live).length, flachLive, nachher: r.nachher }));
       }
       pruefe(`Review gespeichert (${flach ? 'flach' : 'normal'})`, r.review);
       await h.tippe('.ergebnis-overlay .erg-zu');
+      await seite.evaluate(() => window.__app.gehe('arena'));
+      await seite.waitForSelector('.screen.arena');
+    }
+    // Kaltreview #312: eine flache Stau-Suche (grund 'zeit', Tiefe 4) aus einer frueheren Partie liegt seit T-021 dauerhaft
+    // im Vorab-Speicher. Die Live-Bewertung darf sie nicht ungeprueft nehmen, sondern rechnet die Stellung neu.
+    {
+      const NACH_E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+      await seite.evaluate((fen) => {
+        const t = window.__tiefe;
+        t.flach = false; t.live = {};
+        window.__app.vorab.clear();
+        window.__app.vorab.set(fen.split(' ').slice(0, 5).join(' '), {
+          fen, depth: 4, grund: 'zeit', lines: [
+            { multipv: 1, depth: 4, eval: { cp: 900, mate: null }, pv: ['e7e5'] },
+            { multipv: 2, depth: 4, eval: { cp: 800, mate: null }, pv: ['c7c5'] }],
+        });
+      }, NACH_E4);
+      await schaeferBisMatt(seite, h);
+      const r = await seite.evaluate((fen) => {
+        const k = fen.split(' ').slice(0, 4).join(' ');
+        const neu = window.__app.vorab.get(fen.split(' ').slice(0, 5).join(' '));
+        return { live: k in window.__tiefe.live, grund: neu && neu.grund, tiefe: neu && neu.depth };
+      }, NACH_E4);
+      pruefe('Flache Stau-Suche aus dem Vorab-Speicher wird live neu gerechnet', r.live && r.grund !== 'zeit', JSON.stringify(r));
       await seite.evaluate(() => window.__app.gehe('arena'));
       await seite.waitForSelector('.screen.arena');
     }

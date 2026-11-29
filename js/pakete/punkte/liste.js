@@ -702,7 +702,7 @@ export function reiterFreunde({ app, jetzt = new Date() } = {}) {
         const tiefe = Math.max(8, Math.min(20, d.tiefe || ladeEinstellungen().tiefe || 14));
         review = await analysierePartie(engine, nach.uci, {
           tiefe, multipv: 2, startFen: bot.startFen || undefined, spielerFarbe: d.farbe, signal, stueckeln: true,
-          beiFortschritt: (f, n) => { zeile.textContent = t('p-punkte.lesen.rechnetProzent', { prozent: Math.round((f / Math.max(1, n)) * 100) }); },
+          beiFortschritt: (f, n, info) => { zeile.textContent = t('p-punkte.lesen.rechnetProzent', { prozent: Math.round((info && typeof info.anteil === 'number' ? info.anteil : f / Math.max(1, n)) * 100) }); },
         });
       } catch (e) {
         if (!signal.aborted) zeile.textContent = t('p-punkte.lesen.fehler');

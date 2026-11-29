@@ -371,6 +371,17 @@
 @keyframes an-glanz { from { background-position: -60px 0; } to { background-position: 520px 0; } }
 .an-laden-text, .an-meldung p { margin: 0; font-size: 14px; color: var(--text-2); }
 .an-laden.fehler .an-laden-titel { color: var(--warn); }
+/* T-021: Zuege erscheinen waehrend des Rechnens (eigene voll, Gegner blass) */
+.an-laden-zuege { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; width: 100%; min-height: 20px; }
+.an-laden-zuege:empty { display: none; }
+.an-lz { flex: none; width: 20px; height: 20px; animation: an-lz-auf .2s ease-out both; }
+.an-lz .an-sym, .an-lz svg { display: block; width: 100%; height: 100%; }
+.an-lz.gegner { opacity: .38; }
+@keyframes an-lz-auf { from { opacity: 0; transform: scale(.6); } }
+.an-lz.gegner { animation-name: an-lz-auf-blass; }
+@keyframes an-lz-auf-blass { from { opacity: 0; transform: scale(.6); } to { opacity: .38; } }
+.an-laden.fehler .an-laden-zuege { display: none; }
+@media (prefers-reduced-motion: reduce) { .an-lz { animation: none; } }
 .an-meldung-icon { width: 64px; height: 64px; display: grid; place-items: center; border-radius: 50%; background: var(--flaeche-2); color: var(--text); border: 1.5px solid var(--linie-2); }
 .an-meldung-icon svg { width: 32px; height: 32px; }
 

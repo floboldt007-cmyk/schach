@@ -89,6 +89,8 @@ const SUITEN = [
   { name: 'liga', datei: 'liga.test.mjs', args: [], was: 'Arena-Wertung, Spielklassen, Saison und Vereinsmeisterschaft' },
   { name: 'sicherung', datei: 'sicherung.test.mjs', args: [], was: 'Export, Import und Sicherungshinweis' },
   { name: 'review', datei: 'review.test.mjs', args: SCHNELL ? ['--nur-node'] : [], was: 'Zug-Klassen, Genauigkeit, Coach' },
+  { name: 't021-analyse-tempo', datei: 't021-analyse-tempo.test.mjs', args: [], was: 'Analyse-Tempo: Knoten-Deckel, gedeckelte Live-Suchen wiederverwenden, Zug fuer Zug, dauerhafter Vorab-Speicher (Node)' },
+  { name: 't021b-nachrechnen', datei: 't021b-nachrechnen.test.mjs', args: [], was: 'Analyse genauer: zweiter Durchgang rechnet Fehler, Patzer und verpasste Chancen tiefer nach (Node)' },
   { name: 'r20-analyse-matt', datei: 'r20-analyse-matt.test.mjs', args: [], was: 'Matt-Angaben der Analyse: 50-Zuege-Zaehler im Vorrat, Perspektive, ungenuegendes Material, Patt (Node, echter Stockfish)' },
   { name: 'analyse-start', datei: 'analyse-start.test.mjs', args: [], was: 'Analyse: Satz der Start-Karte und Zug beim Oeffnen (kurze Partie)' },
   { name: 'online-analyse', datei: 'online-analyse.test.mjs', args: [], was: 'Analyse der Online-Partie: Kennzeichen online, Du gegen Gegner, Ende ohne Ergebnis ehrlich' },
