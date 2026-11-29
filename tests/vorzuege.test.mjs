@@ -193,6 +193,28 @@ try {
     k3b.zuege === 'g1f3,a7a6,e2e4,e7e5' && k3b.vorzuege === '' && !Object.keys(k3b.nummern).length
       && (await figur('e4')) === 'wP' && (await figur('e5')) === 'bP', { k3b, e4: await figur('e4'), e5: await figur('e5') });
 
+  // ---------- 3c. T-075 Wiederschlagen: Vorzug auf ein Feld, auf dem noch die EIGENE Figur steht ----------
+  // Flo 29.11.2026: "Gegner schlaegt deine Figur, dein vorgemerkter Zug schlaegt zurueck" ging nicht. Beim Vormerken steht
+  // auf e4 noch der eigene Bauer; die Zielkarte liess das Feld weg, und der Tipp auf e4 waehlte den Bauern statt vorzumerken.
+  await neuePartie(['d7d5', 'd5e4', 'a7a6']);
+  await zug('b1c3');
+  await seite.waitForFunction(() => window.__partie.phase() === 'bot');
+  await lasBotLos();
+  await seite.waitForFunction(() => window.__partie.z.zuege.length === 2 && window.__partie.phase() === 'flo');
+  await seite.evaluate(() => { window.__test.botAnhalten = true; });
+  await zug('e2e4');
+  await seite.waitForFunction(() => window.__partie.phase() === 'bot');
+  await tippe('c3');
+  await tippe('e4');
+  const k3c = await stand();
+  pruefe('T-075 Wiederschlagen: Sc3-e4 ist vorgemerkt, obwohl auf e4 noch der eigene Bauer steht', k3c.vorzuege === 'c3e4'
+    && !(await seite.locator('.screen.partie .lage.auswahl').count()), { k3c });
+  await lasBotLos();
+  await seite.waitForFunction(() => window.__partie.z.zuege.length >= 5, null, { timeout: 15000 }).catch(() => {});
+  const k3c2 = await stand();
+  pruefe('T-075 Wiederschlagen: nach ...dxe4 schlaegt der Vorzug zurueck (Springer auf e4)', k3c2.zuege.startsWith('b1c3,d7d5,e2e4,d5e4,c3e4')
+    && (await figur('e4')) === 'wN', { k3c2, e4: await figur('e4') });
+
   // ---------- 4. Abbrechen: Tipp ins leere Brett, Tipp auf eine gegnerische Figur ----------
   await neuePartie();
   await bisBotDenkt();

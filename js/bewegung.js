@@ -2,6 +2,7 @@
 // Eine Sprache fuer alles: Federn fuer Dinge, die ankommen, Gleiten fuer Dinge, die reisen, nie linear.
 //
 //   TEMPI                      { langsam: 1.5, normal: 1, schnell: 0.6, aus: 0 }  (Einstellung `bewegung`)
+//   BEW                        Bewegungsregel der Bedienteile in ms (kommt 480, karte 320, geht 200, zustand 200) = --bew-*
 //   setzeBewegung(stufe)       setzt die Stufe und --tempo am <html>; "weniger Bewegung" des Geraets wirkt wie 'aus'
 //                              (html[data-bewegung="aus"]: css/tokens.css kuerzt dann auch feste CSS-Animationen)
 //   bewegungStufe()            -> gewaehlte Stufe ('normal' ...)
@@ -21,6 +22,10 @@
 // Nur DOM-frei rechnende Teile (federKurve, TEMPI) laufen in Node; alles andere prueft vorher, ob es document gibt.
 
 export const TEMPI = Object.freeze({ langsam: 1.5, normal: 1, schnell: 0.6, aus: 0 });
+
+// Die Bewegungsregel der Bedienteile in ms ohne Tempo (R32, T-030): dieselben Zahlen wie --bew-* in css/tokens.css.
+// kommt: Grosses (Blatt, Bildschirm) · karte: Kleines (Dialog, Meldung) · geht: alles, was geht · zustand: Farbe, Marke, Balken
+export const BEW = Object.freeze({ kommt: 480, karte: 320, geht: 200, zustand: 200 });
 
 const ERSATZ = Object.freeze({
   feder: 'cubic-bezier(.34,1.36,.64,1)',
