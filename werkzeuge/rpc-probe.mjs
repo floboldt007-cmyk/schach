@@ -121,10 +121,17 @@ export function probeWert(typ = '') {
   return 'x';
 }
 
-// Nur 401+42501 heisst da. offen = die Funktion lief fuer anon (200/204) oder wollte schreiben und traf die Nur-Lese-
-// Transaktion (25006). Alles andere (auch 400 bei unbekanntem Typ) ist unklar, nie da und nie ein Sicherheitsbefund.
-export function deute(status, code) {
-  if (status === 401 && code === '42501') return 'da';
+// Nur 401+42501 MIT dem Rechtefehler von Postgres ("permission denied for function <name>") heisst da. offen = die
+// Funktion lief fuer anon (200/204), wollte schreiben und traf die Nur-Lese-Transaktion (25006), oder sie lief und warf
+// selbst 42501 (Codex-Bericht T-016 Befund 3: anon hat versehentlich EXECUTE, freunde() wirft dann 'Nicht angemeldet'
+// mit errcode 42501, und das sah bisher aus wie gesperrt). 401+42501 ohne Meldetext ist unklar, nie da.
+// Alles andere (auch 400 bei unbekanntem Typ) ist unklar, nie da und nie ein Sicherheitsbefund.
+const RECHTEFEHLER = /^permission denied for function\b/i;
+export function deute(status, code, meldung = '') {
+  if (status === 401 && code === '42501') {
+    if (RECHTEFEHLER.test(String(meldung || ''))) return 'da';
+    return meldung ? 'offen' : 'unklar';
+  }
   if (status === 404 && code === 'PGRST202') return 'fehlt';
   if (status === 200 || status === 204 || code === '25006') return 'offen';
   return 'unklar';
@@ -138,8 +145,13 @@ async function frage(basis, schluessel, f, fetchFn) {
     const r = await fetchFn(`${basis.replace(/\/+$/, '')}/rest/v1/rpc/${encodeURIComponent(f.name)}${q ? '?' + q : ''}`,
       { method: 'GET', headers: { apikey: schluessel }, signal: ab.signal, redirect: 'manual' });
     let code = '';
-    try { code = String(JSON.parse(await r.text())?.code || '').slice(0, 20); } catch (e) { /* kein JSON */ }
-    return { status: r.status, code, stand: deute(r.status, code) };
+    let meldung = '';
+    try {
+      const j = JSON.parse(await r.text());
+      code = String(j?.code || '').slice(0, 20);
+      meldung = String(j?.message || '').slice(0, 200);
+    } catch (e) { /* kein JSON */ }
+    return { status: r.status, code, stand: deute(r.status, code, meldung) };
   } catch (e) {
     return { status: null, code: e?.name === 'AbortError' ? 'Zeitlimit' : 'kein Netz', stand: 'unklar' };
   } finally {
