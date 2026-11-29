@@ -473,6 +473,8 @@ const blattZustand = (seite) => seite.evaluate(() => {
     gratisKommtListe: [...k.querySelectorAll('.trainer-gratis-kommt li')].map((l) => l.textContent),
     test: (() => { const a = k.querySelector('.trainer-test'); return a && !a.hidden && a.getClientRects().length ? a.textContent : ''; })(),
     alter: (() => { const a = k.querySelector('.trainer-alter'); return a && !a.hidden && a.getClientRects().length ? a.textContent : ''; })(),
+    // R33: AGB und Widerruf nur im Kaufweg, gemessen an der berechneten Sichtbarkeit (nicht nur am Attribut)
+    recht: (() => { const a = k.querySelector('.trainer-recht'); return a && a.getClientRects().length ? [...a.querySelectorAll('a')].map((x) => x.textContent + '>' + new URL(x.href).pathname.split('/').pop()) : []; })(),
     fokusDrin: k.contains(document.activeElement), links: r.left, rechts: r.right, breite: innerWidth, ueber: document.scrollingElement.scrollWidth - innerWidth,
     dialog: k.getAttribute('role') === 'dialog' && k.getAttribute('aria-modal') === 'true',
   };
@@ -523,6 +525,7 @@ async function browserTeil(browser) {
     const z = await blattZustand(seite);
     pruefe('Blatt: Dialog, Preis folgt, "Bald verfügbar" aus, Schließen', z.dialog && z.zustand === 'vorschau' && z.preis === 'Preis folgt'
       && JSON.stringify(z.knoepfe) === JSON.stringify(['Bald verfügbar (aus)', 'Schließen']) && /in Vorbereitung/.test(z.stand), z);
+    pruefe('Blatt vorschau: keine Links auf AGB und Widerruf (Entwuerfe, nur im Kaufweg)', z.recht.length === 0, z.recht);
     pruefe('Blatt: ohne gebauten Vorteil nichts unter "Im Trainer", alle 9 unter "In Arbeit" (noch nicht enthalten), 5 immer gratis',
       z.vorteile === 0 && z.geplant === 9 && /Noch nicht enthalten/.test(z.geplantHinweis) && z.gratis === 5, z);
     // Paragraf 312j Abs. 2 BGB: Laufzeit und automatische Verlaengerung stehen am Preis, nicht erst auf der Bezahlseite
@@ -616,6 +619,8 @@ async function browserTeil(browser) {
     await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'kaufbar');
     const z = await blattZustand(seite);
     pruefe('kaufbar: "Premium abschließen" zuerst, Preis aus der Tabelle', z.knoepfe[0] === 'Premium abschließen' && z.preis === PRODUKT.preis_text, z);
+    pruefe('kaufbar: AGB und Widerrufsbelehrung ueber dem Kauf-Knopf verlinkt (deutsch)',
+      JSON.stringify(z.recht) === JSON.stringify(['AGB>agb.html', 'Widerrufsbelehrung>widerruf.html']), z.recht);
     pruefe('kaufbar: nur der gemeldete Vorteil unter "Im Trainer", die anderen 8 "In Arbeit"', z.vorteile === 1 && /Coach-Erklärungen/.test(z.imAbo[0])
       && z.geplant === 8, z);
     pruefe('kaufbar: ruhiger Satz zum Alter sichtbar (Web ab 18, keine Altersgrenze 16 fuers Spielen), kein Testmodus-Satz', /Web ab 18/.test(z.alter) && !/ab 16/.test(z.alter)
@@ -627,7 +632,7 @@ async function browserTeil(browser) {
     const fr = await blattZustand(seite);
     pruefe('erster Kauf: erst die Altersfrage (einmal) direkt über den Knöpfen, oben nicht doppelt, noch nichts geoeffnet',
       /18 oder älter/.test(fr.frage) && fr.frageVorKnoepfen && !/18 oder älter/.test(fr.stand)
-      && JSON.stringify(fr.knoepfe) === JSON.stringify(['Ja, 18 oder älter', 'Nein, jünger', 'Schließen']) && fr.alter === ''
+      && JSON.stringify(fr.knoepfe) === JSON.stringify(['Ja, 18 oder älter', 'Nein, jünger', 'Schließen']) && fr.alter === '' && fr.recht.length === 2
       && (await seite.evaluate(() => window.__geoeffnet.length)) === 0, fr);
     await bild(seite, 'abo-altersfrage-hell');
     await seite.click('.trainer-knoepfe [data-trainer="alter-ja"]');
@@ -830,6 +835,7 @@ async function browserTeil(browser) {
     const z = await blattZustand(seite);
     pruefe('Blatt: "Abo verwalten" statt Kauf', z.knoepfe[0] === 'Abo verwalten' && !z.knoepfe.includes('Premium abschließen'), z);
     pruefe('Premium: kein Satz zum Alter (nichts mehr abzuschließen)', z.alter === '', z.alter);
+    pruefe('Premium: keine Links auf AGB und Widerruf ueber den Knoepfen (kein Kaufweg mehr)', z.recht.length === 0, z.recht);
     pruefe('Premium (Stripe, schon gekündigt): "Vertrag widerrufen" da, "Verträge hier kündigen" nicht doppelt',
       z.knoepfe.includes('Vertrag widerrufen') && !z.knoepfe.includes('Verträge hier kündigen'), z.knoepfe);
     pruefe('Handy: Blatt passt in die Breite, keine waagrechte Rolle', z.links >= 0 && z.rechts <= z.breite + 0.5 && z.ueber <= 0, z);

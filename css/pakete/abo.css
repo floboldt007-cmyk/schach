@@ -107,3 +107,6 @@
   body.beenden-druck .beenden-ort, body.beenden-druck .beenden-karte { position: static !important; transform: none !important;
     max-height: none !important; overflow: visible !important; }
 }
+/* AGB und Widerruf direkt ueber dem Kauf-Knopf (js/rechtslinks.js) */
+.trainer-karte .trainer-recht { margin-top: 4px; font-size: 13px; color: var(--text-2); }
+.trainer-karte .trainer-recht a { color: var(--akzent-text); text-decoration: underline; text-underline-offset: 2px; }

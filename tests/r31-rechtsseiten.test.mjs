@@ -91,8 +91,30 @@ pruefe('Positivkontrolle: das Verweis-Muster findet den Link agb.html -> widerru
 pruefe(`Positivkontrolle: die Suche sieht die App-Dateien (${app.length}, darunter index.html und js/app.js)`,
   app.includes('index.html') && app.includes('js/app.js') && app.length > 50);
 {
+  // R33 (Rechtstexte-Check 29.11.2026, Entscheidung 3d/Orchestrator): verlinkt wird nur ueber js/rechtslinks.js, und
+  // das nur im echten Kaufweg. Alle anderen App-Dateien nennen die Seiten weiter nicht.
   const treffer = app.filter((d) => VERWEIS.test(lies(d)));
-  pruefe('keine andere App-Datei verlinkt agb.html, agb-en.html oder widerruf.html (Platzhalter noch drin)', !treffer.length, treffer);
+  pruefe('nur js/rechtslinks.js nennt agb/widerruf-Seiten (sonst saehe ein Spieler halbfertige Rechtstexte)',
+    JSON.stringify(treffer) === JSON.stringify(['js/rechtslinks.js']), treffer);
+  const nutzer = app.filter((d) => d.endsWith('.js') && /from '[./]+\/?rechtslinks\.js'/.test(lies(d))).sort();
+  pruefe('js/rechtslinks.js nutzen nur das Abo-Blatt und die Premium-Seite',
+    JSON.stringify(nutzer) === JSON.stringify(['js/pakete/abo/trainer.js', 'js/ui/premium.js']), nutzer);
+  const tr = lies('js/pakete/abo/trainer.js');
+  pruefe('Abo-Blatt: Links nur in kaufbar, Altersfrage und wartet',
+    tr.includes(".querySelector('.trainer-recht').hidden = !['kaufbar', 'alter', 'wartet'].includes(zustand);"));
+  const pm = lies('js/ui/premium.js');
+  pruefe('Premium-Seite: Links nur bei aktivem Kauf-Knopf', pm.includes("s.querySelector('.pm-recht').hidden = s.querySelector('.pm-kaufen').disabled;"));
+  // Sperre: sobald die Premium-Seite einen aktiven Kauf-Knopf hat, muessen AGB und Widerruf fertig sein (keine
+  // Platzhalter, kein Entwurf-Kasten). Grenze, offen benannt: das Abo-Blatt schaltet die Tabelle produkte in Supabase
+  // frei (kauf_link), das sieht dieser Test nicht; dafuer gilt der Punkt in der Live-Liste vor dem ersten Verkauf.
+  const KNOPF_AUS = /class="knopf primaer gross pm-kaufen" disabled/;
+  const knopfAktiv = !KNOPF_AUS.test(pm);
+  const fertig = SEITEN.every((d) => !platz(html[d]).length && !/class="entwurf"/.test(html[d]));
+  pruefe('Positivkontrolle: die Sperre erkennt einen festen und einen aktiven Kauf-Knopf und sieht die Platzhalter',
+    KNOPF_AUS.test('<button type="button" class="knopf primaer gross pm-kaufen" disabled aria-disabled="true">')
+    && !KNOPF_AUS.test('<button type="button" class="knopf primaer gross pm-kaufen">') && platz(html['widerruf.html']).length > 0);
+  pruefe('Sperre: aktiver Kauf-Knopf auf der Premium-Seite nur mit fertigen Rechtstexten (keine Platzhalter, kein Entwurf)', !knopfAktiv || fertig,
+    { knopfAktiv, fertig });
 }
 
 // 4. Inhalt der Widerrufsseite
