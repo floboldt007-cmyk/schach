@@ -25,10 +25,15 @@
 //   erlaubtePreise(umgebung) -> [text]   Produktpruefung (Audit 09.11.2026, Befund M4): Ohne sie gaebe JEDES Abo im
 //       selben Stripe-Konto Premium. ABO_STRIPE_PLAN = Lookup-Keys und/oder Preis-IDs mit Komma getrennt (z. B.
 //       "trainer-monat"), dazu ABO_STRIPE_PREIS (Preis-ID price_..., derselbe Wert wie fuer die Kasse). Keine echten IDs
-//       im Code: Die Werte stehen nur in den Supabase-Secrets. Sind beide leer, wird nicht geprueft.
+//       im Code: Die Werte stehen nur in den Supabase-Secrets. Sind beide leer, schaltet verarbeite() nichts frei (500, siehe
+//       unten); auswerten() ohne Liste prueft nicht (nur fuer Tests).
 //   preiseVonAbo(abo), preiseVonRechnung(rechnung) -> [{ id, schluessel }]   Preise eines Abos bzw. der Rechnungszeilen
-//   verarbeite({ methode, koerper, signatur }, umgebung, { fetch, jetzt }) -> Promise<{ status, kopf, koerper }>
-//       umgebung: { STRIPE_WEBHOOK_SECRET, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, ABO_STRIPE_PLAN?, ABO_STRIPE_PREIS? }
+//   verarbeite({ methode, koerper, signatur, zuGross }, umgebung, { fetch, jetzt }) -> Promise<{ status, kopf, koerper }>
+//       zuGross: die Huelle hat beim Lesen nach MAX_KOERPER Bytes abgebrochen (leseKoerper, Codex-Pruefung 29.11.2026
+//       Befund 4: vorher wurde der ganze Koerper gepuffert, bevor die Groesse zaehlte) -> 413.
+//       Ohne freigegebene Preise (ABO_STRIPE_PLAN und ABO_STRIPE_PREIS leer) schaltet der Webhook nichts frei: 500,
+//       Stripe wiederholt, bis Flo sie gesetzt hat (Codex-Pruefung 29.11.2026 Befund 5: vorher galt dann jedes Abo).
+//       umgebung: { STRIPE_WEBHOOK_SECRET, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, ABO_STRIPE_PLAN und/oder ABO_STRIPE_PREIS }
 //       405 kein POST, 413 zu gross, 400 Signatur oder JSON falsch (Stripe zeigt den Fehler im Dashboard),
 //       200 verbucht oder bewusst ignoriert, 500 Konfiguration fehlt oder Datenbank nicht erreichbar (Stripe
 //       wiederholt die Zustellung bis zu 3 Tage). Die Antwort enthaelt nie Geheimnisse oder personenbezogene Daten.
@@ -295,19 +300,22 @@ export function dienstKopf(schluessel) {
   return kopf;
 }
 
-export async function verarbeite({ methode, koerper, signatur } = {}, umgebung = {}, { fetch: holen, jetzt } = {}) {
+export async function verarbeite({ methode, koerper, signatur, zuGross = false } = {}, umgebung = {}, { fetch: holen, jetzt } = {}) {
   if (methode !== 'POST') return antwort(405, { fehler: 'Nur POST' });
+  if (zuGross === true) return antwort(413, { fehler: 'Anfrage zu gross' });
   const geheimnis = umgebung.STRIPE_WEBHOOK_SECRET;
   const basis = String(umgebung.SUPABASE_URL || '').replace(/\/+$/, '');
   const schluessel = umgebung.SUPABASE_SERVICE_ROLE_KEY;
   if (!geheimnis || !basis || !schluessel) return antwort(500, { fehler: 'Konfiguration unvollstaendig' });
+  const erlaubt = erlaubtePreise(umgebung);
+  if (!erlaubt.length) return antwort(500, { fehler: 'Konfiguration unvollstaendig', grund: 'preis' });
   if (typeof koerper !== 'string' || !koerper) return antwort(400, { fehler: 'Kein Inhalt' });
   if (koerper.length > MAX_KOERPER) return antwort(413, { fehler: 'Anfrage zu gross' });
   const sig = await pruefeSignatur(koerper, signatur, geheimnis, { jetzt });
   if (!sig.ok) return antwort(400, { fehler: 'Signatur ungueltig', grund: sig.grund });
   let ereignis = null;
   try { ereignis = JSON.parse(koerper); } catch (f) { return antwort(400, { fehler: 'Kein JSON' }); }
-  const a = auswerten(ereignis, erlaubtePreise(umgebung));
+  const a = auswerten(ereignis, erlaubt);
   if (!a.daten) return antwort(200, { ok: true, ignoriert: a.ignoriert });
   const f = holen || globalThis.fetch;
   let r = null;

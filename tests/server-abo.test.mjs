@@ -187,10 +187,14 @@ const abo = (o = {}) => ({ id: 'sub_Probe1', object: 'subscription', customer: '
   const nachFremd = aufrufe.length;
   const r2 = await sende(ereignis('customer.subscription.updated', trainer), { ...UMG, ABO_STRIPE_PLAN: 'trainer-monat' });
   const nachTrainer = aufrufe.length;
-  await sende(ereignis('customer.subscription.updated', fremd), UMG);
-  pruefe('verarbeite: fremdes Produkt -> 200 "fremdes_produkt" ohne Datenbank; Trainer -> verbucht; ohne Secret unveraendert',
+  const r3 = await sende(ereignis('customer.subscription.updated', fremd), UMG);
+  const r4 = await sende(ereignis('customer.subscription.updated', trainer), UMG);
+  // Codex-Pruefung 29.11.2026, Befund 5: ohne freigegebene Preise galt vorher JEDES Abo im Stripe-Konto
+  pruefe('Befund 5: ohne ABO_STRIPE_PLAN und ABO_STRIPE_PREIS schaltet kein Ereignis frei (500 grund preis, keine Datenbank)',
+    r3.status === 500 && r4.status === 500 && JSON.parse(r3.koerper).grund === 'preis' && aufrufe.length === 1, { r3, r4, n: aufrufe.length });
+  pruefe('verarbeite: fremdes Produkt -> 200 "fremdes_produkt" ohne Datenbank; Trainer -> verbucht',
     r1.status === 200 && JSON.parse(r1.koerper).ignoriert === 'fremdes_produkt' && nachFremd === 0
-    && r2.status === 200 && nachTrainer === 1 && JSON.parse(aufrufe[0].body).plan === 'trainer-monat' && aufrufe.length === 2, { r1, nachFremd, nachTrainer });
+    && r2.status === 200 && nachTrainer === 1 && JSON.parse(aufrufe[0].body).plan === 'trainer-monat', { r1, nachFremd, nachTrainer });
 }
 
 {
@@ -223,7 +227,7 @@ pruefe('TYPEN: Abo-, Erstattungs- und Rueckbuchungsereignisse', JSON.stringify(T
 // verarbeite() mit gefaelschtem fetch
 // ---------------------------------------------------------------------------
 const JWT_SCHLUESSEL = 'eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.probe-nicht-echt';
-const UMGEBUNG = { STRIPE_WEBHOOK_SECRET: GEHEIM, SUPABASE_URL: 'https://probe.supabase.example/', SUPABASE_SERVICE_ROLE_KEY: JWT_SCHLUESSEL };
+const UMGEBUNG = { STRIPE_WEBHOOK_SECRET: GEHEIM, SUPABASE_URL: 'https://probe.supabase.example/', SUPABASE_SERVICE_ROLE_KEY: JWT_SCHLUESSEL, ABO_STRIPE_PREIS: 'price_Trainer1' };
 function falschesFetch(antworten = []) {
   const aufrufe = [];
   const f = async (url, opt) => {
@@ -272,6 +276,8 @@ const json = (r) => JSON.parse(r.koerper);
   const gross = 'x'.repeat(MAX_KOERPER + 1);
   const r9 = await verarbeite({ methode: 'POST', koerper: gross, signatur: signiere(gross) }, UMGEBUNG, { fetch: f, jetzt: T0 });
   pruefe('zu grosse Anfrage: 413 vor jeder Rechnung', r9.status === 413 && f.aufrufe.length === 0);
+  const r9b = await verarbeite({ methode: 'POST', koerper: '', zuGross: true, signatur: null }, UMGEBUNG, { fetch: f, jetzt: T0 });
+  pruefe('Befund 4: die Huelle meldet zuGross -> 413 vor Signatur und Datenbank', r9b.status === 413 && f.aufrufe.length === 0, r9b);
   const r10 = await verarbeite({ methode: 'POST', koerper: '', signatur: signiere('') }, UMGEBUNG, { fetch: f, jetzt: T0 });
   pruefe('leere Anfrage: 400', r10.status === 400);
 }
@@ -292,11 +298,12 @@ const json = (r) => JSON.parse(r.koerper);
 {
   const ts = lies('supabase/functions/stripe-webhook/index.ts');
   pruefe('index.ts: nur die Huelle (importiert verarbeite aus _gemeinsam, liest stripe-signature und die drei Secrets aus Deno.env)',
-    /import \{ verarbeite \} from '\.\.\/_gemeinsam\/stripe\.js';/.test(ts) && /headers\.get\('stripe-signature'\)/.test(ts)
+    /import \{ MAX_KOERPER, verarbeite \} from '\.\.\/_gemeinsam\/stripe\.js';/.test(ts)
+    && /import \{ leseKoerper \} from '\.\.\/_gemeinsam\/online-zug\.js';/.test(ts) && /leseKoerper\(anfrage, MAX_KOERPER\)/.test(ts) && !/anfrage\.text\(/.test(ts) && /headers\.get\('stripe-signature'\)/.test(ts)
     && ['STRIPE_WEBHOOK_SECRET', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'ABO_STRIPE_PLAN', 'ABO_STRIPE_PREIS'].every((k) => ts.includes(`Deno.env.get('${k}')`))
-    && (ts.match(/^import /gm) || []).length === 1 && ts.split('\n').length < 40);
+    && (ts.match(/^import /gm) || []).length === 2 && ts.split('\n').length < 40);
   if (process.features && process.features.typescript) {
-    const env = { STRIPE_WEBHOOK_SECRET: GEHEIM, SUPABASE_URL: 'https://probe.supabase.example', SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_probe' };
+    const env = { STRIPE_WEBHOOK_SECRET: GEHEIM, SUPABASE_URL: 'https://probe.supabase.example', SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_probe', ABO_STRIPE_PREIS: 'price_Trainer1' };
     let handler = null;
     globalThis.Deno = { env: { get: (k) => env[k] }, serve: (fn) => { handler = fn; } };
     const aufrufe = [];
@@ -312,6 +319,13 @@ const json = (r) => JSON.parse(r.koerper);
       const d = await r.json();
       const r2 = await handler(new Request('https://probe.supabase.example/functions/v1/stripe-webhook', { method: 'POST', body: k, headers: { 'Stripe-Signature': signiere(k, t, 'whsec_falsch') } }));
       const r3 = await handler(new Request('https://probe.supabase.example/functions/v1/stripe-webhook'));
+      // Befund 4: ein endloser Strom darf nur bis zur Grenze gelesen werden (vorher puffert anfrage.text() alles)
+      let gezogen = 0;
+      const strom = new ReadableStream({ pull(c) { gezogen++; if (gezogen > 200) c.close(); else c.enqueue(new Uint8Array(64 * 1024)); } });
+      const r4 = await handler(new Request('https://probe.supabase.example/functions/v1/stripe-webhook',
+        { method: 'POST', body: strom, duplex: 'half', headers: { 'Stripe-Signature': 't=1,v1=' + '0'.repeat(64) } }));
+      pruefe('Befund 4: index.ts liest einen 12,5-MiB-Strom nur bis 512 KiB (413, hoechstens 10 Teile gezogen, keine Datenbank)',
+        r4.status === 413 && gezogen <= 10 && aufrufe.length === 1, { status: r4.status, gezogen });
       pruefe('index.ts laeuft: gueltig 200 mit RPC, gefaelscht 400, GET 405 (Deno-Attrappe)', typeof handler === 'function' && r.status === 200 && d.ergebnis === 'neu'
         && aufrufe.length === 1 && aufrufe[0].headers.apikey === 'sb_secret_probe' && r2.status === 400 && r3.status === 405
         && /application\/json/.test(r.headers.get('content-type')), { status: r.status, d, aufrufe: aufrufe.length });

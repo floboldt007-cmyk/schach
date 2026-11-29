@@ -8,12 +8,14 @@
 //   STRIPE_WEBHOOK_SECRET        selbst setzen (supabase secrets set STRIPE_WEBHOOK_SECRET=whsec_...)
 //   ABO_STRIPE_PLAN, ABO_STRIPE_PREIS   Produktpruefung: Lookup-Key(s) bzw. Preis-ID des Trainers (siehe stripe.js)
 //   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY   stellt Supabase jeder Edge Function selbst bereit
-import { verarbeite } from '../_gemeinsam/stripe.js';
+import { MAX_KOERPER, verarbeite } from '../_gemeinsam/stripe.js';
+import { leseKoerper } from '../_gemeinsam/online-zug.js';
 
 Deno.serve(async (anfrage: Request): Promise<Response> => {
-  const koerper = anfrage.method === 'POST' ? await anfrage.text() : '';
+  // Hoechstens MAX_KOERPER Bytes lesen, nie den ganzen Koerper puffern (Codex-Pruefung 29.11.2026, Befund 4)
+  const { text: koerper, zuGross } = anfrage.method === 'POST' ? await leseKoerper(anfrage, MAX_KOERPER) : { text: '', zuGross: false };
   const ergebnis = await verarbeite(
-    { methode: anfrage.method, koerper, signatur: anfrage.headers.get('stripe-signature') },
+    { methode: anfrage.method, koerper, zuGross, signatur: anfrage.headers.get('stripe-signature') },
     {
       STRIPE_WEBHOOK_SECRET: Deno.env.get('STRIPE_WEBHOOK_SECRET') ?? '',
       SUPABASE_URL: Deno.env.get('SUPABASE_URL') ?? '',

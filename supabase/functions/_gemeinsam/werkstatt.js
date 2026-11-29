@@ -507,10 +507,12 @@ export function erstattungsParameter({ zahlung, grund, reservierung }) {
   return p;
 }
 
-export async function verarbeiteWebhook({ methode, koerper, signatur } = {}, umgebung = {}, { fetch: holen, jetzt, protokoll } = {}) {
+// zuGross: die Huelle hat beim Lesen nach MAX_KOERPER_WEBHOOK Bytes abgebrochen (leseKoerper, Codex-Pruefung 29.11.2026, Befund 4) -> 413
+export async function verarbeiteWebhook({ methode, koerper, signatur, zuGross = false } = {}, umgebung = {}, { fetch: holen, jetzt, protokoll } = {}) {
   const log = (zeile) => { try { if (typeof protokoll === 'function') protokoll(zeile); } catch (e) { /* egal */ } };
   const aus = (status, daten) => antwort(status, daten, WEBHOOK_KOPF);
   if (methode !== 'POST') return aus(405, { fehler: 'Nur POST' });
+  if (zuGross === true) return aus(413, { fehler: 'Anfrage zu gross' });
   const geheimnis = umgebung.STRIPE_WERKSTATT_WEBHOOK_SECRET;
   const basis = String(umgebung.SUPABASE_URL || '').replace(/\/+$/, '');
   const dienst = umgebung.SUPABASE_SERVICE_ROLE_KEY;

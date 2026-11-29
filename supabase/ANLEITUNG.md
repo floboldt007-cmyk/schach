@@ -956,8 +956,11 @@ Die Kasse auf dem Server nimmt die Nutzer-ID aus der Anmeldung; die Schritte hie
    wenn du magst, zusätzlich `npx supabase secrets set ABO_STRIPE_PREIS=price_...` (die Preis-ID, derselbe Name wie für
    die Kasse). Dann `npx supabase functions deploy stripe-webhook --no-verify-jwt`. **Wichtig:** Der Preis in Stripe
    muss den Lookup-Key wirklich tragen, sonst erkennt der Webhook den Trainer nicht und verbucht nichts (im Protokoll
-   der Function steht dann `fremdes_produkt`). Solange beide Secrets fehlen, prüft der Webhook wie bisher nichts.
-   **Rückweg:** `npx supabase secrets unset ABO_STRIPE_PLAN ABO_STRIPE_PREIS` und die Function neu hochladen.
+   der Function steht dann `fremdes_produkt`). **Seit 29.11.2026 Pflicht** (Codex-Prüfung, Befund 5): Fehlen beide
+   Secrets, schaltet der Webhook **nichts** frei und antwortet 500 (`grund: preis`). Stripe wiederholt die Zustellung bis
+   zu 3 Tage, nach dem Setzen kommen die Ereignisse also noch an.
+   **Rückweg:** die vorige Fassung von `stripe-webhook` hochladen (GitHub, Stand vor diesem Block). Die Secrets nicht
+   löschen: ohne sie verbucht die neue Fassung keine Käufe mehr.
 
 **Wenn ein `'konflikt'` auftaucht** (im Protokoll der Function `stripe-webhook`, oder mit
 `select id, kunde_id, abo_id, user_id, erstellt from public.stripe_ereignisse where ergebnis = 'konflikt';`):
