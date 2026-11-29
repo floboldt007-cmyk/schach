@@ -1,5 +1,5 @@
 // Bilder R33 Leiste (T-076 Neustart, 29.11.2026): Startseite mit der Leiste und ein Ausschnitt der Leiste mit "Bots" gewaehlt,
-// heute und je Richtung des Probe-Schalters ?test&design=n1|n2|n3 auf iPhone 13, iPad quer und PC, hell und dunkel.
+// heute und je Richtung des Probe-Schalters ?test&design=n1|n2|n3|n4 auf iPhone 13, iPad quer und PC, hell und dunkel.
 // Kein Teil von tests/alle.mjs. Server gesperrt, nichts geht ins Netz.
 //
 //   node tests/bilder-menue-r33.mjs <zielordner> [--design=n1,n2]     Bilder <heute|n1..n3>-<geraet>-<hell|dunkel>-<start|leiste>.png
@@ -17,7 +17,7 @@ mkdirSync(ZIEL, { recursive: true });
 const PORT = Number(process.env.PORT) || await (await import('./freier-port.mjs')).freierPort();
 const pw = require(process.env.PLAYWRIGHT_PFAD || 'playwright');
 const WAHL = (process.argv.find((a) => a.startsWith('--design=')) || '').slice(9).split(',').filter(Boolean);
-const RICHTUNGEN = ['heute', 'n1', 'n2', 'n3'].filter((r) => !WAHL.length || WAHL.includes(r));
+const RICHTUNGEN = ['heute', 'n1', 'n2', 'n3', 'n4'].filter((r) => !WAHL.length || WAHL.includes(r));
 const GERAETE = {
   iphone13: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 },
   'ipad-quer': { viewport: { width: 1180, height: 820 }, deviceScaleFactor: 2 },

@@ -59,7 +59,7 @@ try {
     s.on('pageerror', (e) => fehler.push(e.message));
     await s.goto(`http://127.0.0.1:${PORT}/index.html?test&paket2${design ? '&design=' + design : ''}#heim`);
     await s.waitForSelector('.reiter-leiste:not([hidden]) .reiter.an', { timeout: 30000 });
-    if (/^n[1-3]$/.test(design)) await s.waitForSelector('.reiter-leiste .r33-sy', { timeout: 10000 }).catch(() => {});
+    if (/^n[1-4]$/.test(design)) await s.waitForSelector('.reiter-leiste .r33-sy', { timeout: 10000 }).catch(() => {});
     await s.waitForTimeout(400);
     return { k, s, fehler };
   };
@@ -70,8 +70,8 @@ try {
     const sr = scr ? scr.getBoundingClientRect() : null;
     const reiter = [...nav.querySelectorAll('.reiter[data-reiter]')].map((b) => {
       const r = b.getBoundingClientRect(); const st = getComputedStyle(b); const sp = b.querySelector('span'); const q = sp.getBoundingClientRect();
-      return { id: b.dataset.reiter, an: b.classList.contains('an'), w: r.width, h: r.height, farbe: st.color, hg: st.backgroundColor,
-        name: (b.getAttribute('aria-label') || b.textContent).trim(), eigen: !!b.querySelector('.r33-sy'), wortSichtbar: q.width > 4 && q.height > 4 };
+      return { id: b.dataset.reiter, an: b.classList.contains('an'), w: r.width, h: r.height, farbe: st.color, hg: st.backgroundColor, bild: st.backgroundImage,
+        name: (b.getAttribute('aria-label') || [...b.childNodes].filter((n) => !(n.nodeType === 1 && n.getAttribute('aria-hidden') === 'true')).map((n) => n.textContent).join('')).trim(), eigen: !!b.querySelector('.r33-sy'), wortSichtbar: q.width > 4 && q.height > 4 };
     });
     const pille = nav.querySelector('.reiter-pille');
     return { lage: nav.dataset.lage, nav: { l: n.left, r: n.right, o: n.top, u: n.bottom }, vw: innerWidth, vh: innerHeight,
@@ -90,7 +90,7 @@ try {
   }
 
   // 2./3. die drei Richtungen
-  for (const design of ['n1', 'n2', 'n3']) {
+  for (const design of ['n1', 'n2', 'n3', 'n4']) {
     for (const breite of [390, 1280]) {
       const { k, s, fehler } = await oeffne(design, breite);
       const wo = `${design} ${breite}px`;
@@ -103,8 +103,8 @@ try {
       pruefe(`${wo}: Leiste liegt nicht ueber dem Screen`, !!m.screen && (m.lage === 'unten' ? m.screen.u <= m.nav.o + 0.5 : m.screen.l >= m.nav.r - 0.5),
         JSON.stringify({ nav: m.nav, screen: m.screen }));
       const an = m.reiter.find((x) => x.an); const aus = m.reiter.filter((x) => !x.an);
-      pruefe(`${wo}: Start gewaehlt und anders als die anderen`, an && an.id === 'heim' && aus.every((x) => x.farbe !== an.farbe || x.hg !== an.hg), JSON.stringify(m.reiter));
-      if (design === 'n2' && breite < 700) {
+      pruefe(`${wo}: Start gewaehlt und anders als die anderen`, an && an.id === 'heim' && aus.every((x) => x.farbe !== an.farbe || x.hg !== an.hg || x.bild !== an.bild), JSON.stringify(m.reiter));
+      if ((design === 'n2' || design === 'n4') && breite < 700) {
         pruefe(`${wo}: nur der gewaehlte zeigt sein Wort`, an.wortSichtbar && aus.every((x) => !x.wortSichtbar), JSON.stringify(m.reiter));
         pruefe(`${wo}: der gewaehlte ist breiter`, aus.every((x) => an.w > x.w + 10), JSON.stringify(m.reiter.map((x) => x.w)));
       } else {

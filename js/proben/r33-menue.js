@@ -10,7 +10,12 @@
 //               (hell auf dunkel, dunkel auf hell)
 // Gemeinsam (Massstab "clean"): ein Raster (48), eine Formsprache je Richtung, nur currentColor (die Farbe kommt aus dem
 // Modus), kein Gold im Symbol, kein Glanz, kein Funkeln. Gold hoechstens als eine kleine Markierung (n1).
-const N = ((document.documentElement.dataset.design || '').match(/(^| )(n[1-3])( |$)/) || [])[2] || null;
+// n4 (29.11. abends, Flos Vorbild Spiele-Bilder 2026-11-29/3 Menue-Leiste Symbole.png): "clean" heisst bei Flo sauber
+// verarbeitet, nicht flach. Gleich breite Felder mit feinen Trennlinien und leichtem Verlauf, grosse plastische vollfarbige
+// Symbole mit dunkler Kontur, das gewaehlte Feld breiter und heller, Symbol angehoben, nur dort das Wort (dick, mit Kontur);
+// das Spiel-Feld (Bots) traegt eine Goldflaeche; ein rotes Zahl-Abzeichen oben rechts am Symbol (Beispiel "2" an Ich).
+// Eigene Symbole, nur die Bauart des Vorbilds, keine fremde Grafik.
+const N = ((document.documentElement.dataset.design || '').match(/(^| )(n[1-4])( |$)/) || [])[2] || null;
 
 // Umrisse im 48er Raster; "aus" sind Aussparungen (evenodd), "teil" die zweite Ebene fuer n2
 const FORM = {
@@ -52,7 +57,34 @@ function linie(n) {
   }[n];
 }
 
-const ZEICHNE = { n1: glyphe, n2: zweiton, n3: linie };
+// n4: plastisch, vollfarbig, dunkle Kontur; je Symbol eigene Verlaeufe (ids einmalig, jedes Symbol steht einmal im Dokument)
+const KONTUR = 'stroke="#1B1A26" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"';
+const verlauf = (id, a, b) => `<linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`;
+const glanz = (d) => `<path d="${d}" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.6" stroke-linecap="round"/>`;
+function plastisch(n) {
+  return {
+    heim: `<defs>${verlauf('r33p-dach', '#FF7A55', '#D8391F')}${verlauf('r33p-wand', '#FFF6E2', '#EFCF97')}${verlauf('r33p-tuer', '#B8733F', '#7A4321')}</defs>`
+      + `<rect x="30.5" y="9.5" width="6" height="10" rx="1" fill="url(#r33p-dach)" ${KONTUR}/>`
+      + `<path d="M11 24v15a2.5 2.5 0 0 0 2.5 2.5h21A2.5 2.5 0 0 0 37 39V24z" fill="url(#r33p-wand)" ${KONTUR}/>`
+      + `<path d="M5.5 25.5 24 9l18.5 16.5-3.4 3.2L24 15.6 8.9 28.7z" fill="url(#r33p-dach)" ${KONTUR}/>`
+      + `<path d="M19.8 41.5V32.5a4.2 4.2 0 0 1 8.4 0v9z" fill="url(#r33p-tuer)" ${KONTUR}/>` + glanz('M10.5 24.6 24 12.6'),
+    bots: `<defs>${verlauf('r33p-bot', '#C3A8FF', '#7553DF')}${verlauf('r33p-kugel', '#FF8A73', '#D93A28')}</defs>`
+      + `<path d="M24 16V9" ${KONTUR} fill="none"/><circle cx="24" cy="6.8" r="3.6" fill="url(#r33p-kugel)" ${KONTUR}/>`
+      + `<rect x="4.5" y="23" width="5" height="10" rx="2.2" fill="url(#r33p-bot)" ${KONTUR}/><rect x="38.5" y="23" width="5" height="10" rx="2.2" fill="url(#r33p-bot)" ${KONTUR}/>`
+      + `<rect x="8.5" y="15.5" width="31" height="26" rx="8.5" fill="url(#r33p-bot)" ${KONTUR}/>`
+      + `<rect x="13" y="21.5" width="22" height="12.5" rx="6.2" fill="#2A2350" ${KONTUR}/>`
+      + `<circle cx="19" cy="27.7" r="3" fill="#7CF5FF"/><circle cx="29" cy="27.7" r="3" fill="#7CF5FF"/>` + glanz('M13 18.8h17'),
+    liga: `<defs>${verlauf('r33p-rand', '#FFE38F', '#D4931A')}${verlauf('r33p-feld', '#74B9FF', '#2C68D2')}${verlauf('r33p-krone', '#FFFFFF', '#C9D4E5')}</defs>`
+      + `<path d="M24 3.8 41.5 9.8V22c0 11.2-7.2 18.2-17.5 22.4C13.7 40.2 6.5 33.2 6.5 22V9.8z" fill="url(#r33p-rand)" ${KONTUR}/>`
+      + `<path d="M24 8.6 37 13v9c0 8.6-5.3 14.2-13 17.6C16.3 36.2 11 30.6 11 22v-9z" fill="url(#r33p-feld)" stroke="#1B1A26" stroke-width="2" stroke-linejoin="round"/>`
+      + `<path d="M16.6 29.5 15.4 19l5.2 4.2L24 16.6l3.4 6.6 5.2-4.2-1.2 10.5z" fill="url(#r33p-krone)" ${KONTUR}/>` + glanz('M12.6 14.6 23 11'),
+    ich: `<defs>${verlauf('r33p-kopf', '#A8E4FF', '#4BA3F0')}${verlauf('r33p-koerper', '#62C4FF', '#2873E0')}</defs>`
+      + `<path d="M7.5 41.2c0-8.8 7.4-14.2 16.5-14.2s16.5 5.4 16.5 14.2a2.3 2.3 0 0 1-2.3 2.3H9.8a2.3 2.3 0 0 1-2.3-2.3z" fill="url(#r33p-koerper)" ${KONTUR}/>`
+      + `<circle cx="24" cy="15" r="8.6" fill="url(#r33p-kopf)" ${KONTUR}/>` + glanz('M18.6 12.2a6 6 0 0 1 4.6-3.6'),
+  }[n];
+}
+
+const ZEICHNE = { n1: glyphe, n2: zweiton, n3: linie, n4: plastisch };
 const REITER_SYMBOL = { heim: 'heim', arena: 'bots', bestenliste: 'liga', ich: 'ich' };
 export function symbol(name, n = N) {
   return `<svg class="sy r33-sy" viewBox="0 0 48 48" aria-hidden="true" focusable="false">${ZEICHNE[n](name)}</svg>`;
@@ -66,6 +98,8 @@ function tauscheLeiste() {
     if (!name || !alt) continue;
     alt.insertAdjacentHTML('beforebegin', symbol(name));
     alt.remove();
+    // n4: Zahl-Abzeichen als Beispiel an Ich (z. B. zwei neue Erfolge); nur Bild, Vorleser hoeren es nicht
+    if (N === 'n4' && name === 'ich' && !k.querySelector('.r33-abz')) k.insertAdjacentHTML('beforeend', '<i class="r33-abz" aria-hidden="true">2</i>');
   }
 }
 

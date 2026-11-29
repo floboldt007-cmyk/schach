@@ -55,3 +55,46 @@ html[data-design~="n3"] .reiter-leiste .reiter-pille { background: var(--text); 
 html[data-design~="n3"] .reiter-leiste .reiter { gap: 3px; font-size: 11px; font-weight: 600; color: var(--text-2); }
 html[data-design~="n3"] .reiter-leiste .reiter.an { color: var(--flaeche); font-weight: 700; }
 html[data-design~="n3"] .reiter-leiste[data-lage="seite"] .reiter { font-size: 15px; }
+
+/* ---------- n4 Spielleiste (Flos Vorbild 3 Menue-Leiste Symbole.png): Felder, plastische Symbole, das gewaehlte breiter ---------- */
+html[data-design~="n4"] { --reiter-h: calc(76px + env(safe-area-inset-bottom, 0px)); --reiter-b: var(--seite-breite);
+  --n4-grund-a: #3B4A63; --n4-grund-b: #27324A; --n4-an-a: #6A8DBA; --n4-an-b: #4D6E9C; --n4-linie: rgba(0, 0, 0, .38); --n4-licht: rgba(255, 255, 255, .10);
+  --n4-gold-a: #F4CF6B; --n4-gold-b: #D9A53A; --n4-gold-an-a: #FFE08C; --n4-gold-an-b: #EDBB4E; --n4-wort: #FFFFFF; }
+html[data-design~="n4"][data-modus="hell"] { --n4-grund-a: #E9EEF5; --n4-grund-b: #CFD8E6; --n4-an-a: #FFFFFF; --n4-an-b: #E3ECF8;
+  --n4-linie: rgba(27, 26, 38, .16); --n4-licht: rgba(255, 255, 255, .7); }
+html[data-design~="n4"] .reiter-leiste .reiter-pille { display: none; }
+html[data-design~="n4"] .reiter-leiste[data-lage="unten"] { left: 0; right: 0; bottom: 0; max-width: none; margin: 0; border-radius: 0;
+  height: calc(76px + env(safe-area-inset-bottom, 0px)); padding: 0 0 env(safe-area-inset-bottom, 0px); overflow: visible;
+  background: linear-gradient(var(--n4-grund-a), var(--n4-grund-b)); -webkit-backdrop-filter: none; backdrop-filter: none;
+  box-shadow: 0 -1px 0 var(--n4-linie), inset 0 1px 0 var(--n4-licht); }
+html[data-design~="n4"] .reiter-leiste .reiter { border-radius: 0; gap: 0; padding: 0 2px; color: var(--n4-wort); overflow: visible;
+  transition: flex-grow var(--d-m) var(--feder), background var(--d-s) var(--sanft); }
+html[data-design~="n4"] .reiter-leiste[data-lage="unten"] .reiter + .reiter { box-shadow: inset 1px 0 0 var(--n4-linie), inset 2px 0 0 var(--n4-licht); }
+html[data-design~="n4"] .reiter-leiste .reiter[data-reiter="arena"] { background: linear-gradient(var(--n4-gold-a), var(--n4-gold-b)); }
+html[data-design~="n4"] .reiter-leiste .reiter.an { background: linear-gradient(var(--n4-an-a), var(--n4-an-b)); }
+html[data-design~="n4"] .reiter-leiste .reiter.an[data-reiter="arena"] { background: linear-gradient(var(--n4-gold-an-a), var(--n4-gold-an-b)); }
+html[data-design~="n4"] .reiter-leiste[data-lage="unten"] .reiter.an { flex-grow: 1.6; }
+html[data-design~="n4"] .reiter-leiste .r33-sy { width: 46px; height: 46px; flex: none; overflow: visible;
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, .28)); transition: transform var(--d-m) var(--feder); }
+html[data-design~="n4"] .reiter-leiste[data-lage="unten"] .reiter.an .r33-sy { transform: translateY(-17px) scale(1.15); }
+/* das Wort: nur am gewaehlten Feld, dick, weiss mit dunkler Kontur; die anderen behalten es fuer Vorleser */
+html[data-design~="n4"] .reiter-leiste .reiter > span { font-family: var(--display); font-size: 14px; font-weight: 800; letter-spacing: .01em;
+  color: #fff; -webkit-text-stroke: 3px #1B1A26; paint-order: stroke fill; line-height: 1; }
+html[data-design~="n4"] .reiter-leiste[data-lage="unten"] .reiter.an > span { position: absolute; bottom: 5px; left: 0; right: 0; text-align: center; }
+html[data-design~="n4"] .reiter-leiste[data-lage="unten"] .reiter:not(.an) > span { position: absolute; width: 1px; height: 1px;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* rotes Zahl-Abzeichen oben rechts am Symbol */
+html[data-design~="n4"] .reiter-leiste .r33-abz { position: absolute; top: 6px; left: calc(50% + 8px); min-width: 20px; height: 20px; padding: 0 5px;
+  border-radius: 6px; font: 800 13px/20px var(--display); font-style: normal; text-align: center; color: #fff;
+  background: linear-gradient(#FF5A5A, #D42A2A); box-shadow: 0 0 0 2px #1B1A26; pointer-events: none; }
+html[data-design~="n4"] .reiter-leiste[data-lage="unten"] .reiter.an .r33-abz { top: -14px; left: calc(50% + 14px); }
+/* PC und iPad quer: Spalte links, Felder als Zeilen, alle Woerter sichtbar */
+html[data-design~="n4"] .reiter-leiste[data-lage="seite"] { top: 0; bottom: 0; left: 0; border-radius: 0; gap: 0; padding: 26px 0 22px;
+  background: linear-gradient(90deg, var(--n4-grund-a), var(--n4-grund-b)); -webkit-backdrop-filter: none; backdrop-filter: none;
+  box-shadow: 1px 0 0 var(--n4-linie); }
+html[data-design~="n4"] .reiter-leiste[data-lage="seite"] .reiter-marke { padding: 0 24px 22px; }
+html[data-design~="n4"] .reiter-leiste[data-lage="seite"] .reiter { height: 64px; padding: 0 22px; gap: 14px; justify-content: flex-start;
+  box-shadow: inset 0 -1px 0 var(--n4-linie), inset 0 1px 0 var(--n4-licht); }
+html[data-design~="n4"] .reiter-leiste[data-lage="seite"] .reiter.an .r33-sy { transform: scale(1.15); }
+html[data-design~="n4"] .reiter-leiste[data-lage="seite"] .reiter > span { font-size: 16px; }
+html[data-design~="n4"] .reiter-leiste[data-lage="seite"] .r33-abz { top: 8px; left: 46px; }

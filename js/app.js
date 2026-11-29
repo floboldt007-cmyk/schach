@@ -142,7 +142,7 @@ function wendeEinstellungenAn(e) {
   html.dataset.brett = brettWahl(e.brett);
   if (DESIGN_PROBE) html.dataset.design = DESIGN_PROBE;
   // T-076 Neustart, Probe Leiste (n1 bis n3): Stil und Modul nur mit diesem Schalter, sonst laedt hiervon nichts
-  if (/(^| )n[1-3]( |$)/.test(DESIGN_PROBE) && !document.getElementById('probe-r33')) {
+  if (/(^| )n[1-4]( |$)/.test(DESIGN_PROBE) && !document.getElementById('probe-r33')) {
     const l = document.createElement('link'); l.id = 'probe-r33'; l.rel = 'stylesheet'; l.href = 'css/proben/r33-menue.css';
     document.head.append(l);
     import('./proben/r33-menue.js').catch((f) => console.error(f));
