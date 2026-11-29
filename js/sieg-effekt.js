@@ -9,7 +9,7 @@
 // effekt-vorschau.js liegt im Sammlungs-Paket: erst laden, wenn wirklich ein Effekt laeuft (der Kern laedt ohne Wahl
 // keine Paket-Datei, tests/e2e.test.mjs "Ohne Pakete")
 import { reduziert } from './bewegung.js';
-import { stueck, wahl } from './ausruestung.js';
+import { stueck, eigenerSiegEffekt } from './ausruestung.js';
 
 const WURZEL = new URL('../', import.meta.url);
 const HOECHST_MS = 2600, AUSBLENDEN_MS = 260;
@@ -17,7 +17,7 @@ const HOECHST_MS = 2600, AUSBLENDEN_MS = 260;
 const FUSS_Y = 0.92;
 const prozent = (n) => Number((n * 12.5).toFixed(3)) + '%';
 
-export const eigenerSiegEffekt = (e) => (e && typeof e.siegEffekt === 'string' ? wahl('siegEffekt', e.siegEffekt) : 'aus');
+export { eigenerSiegEffekt };   // wohnt in js/ausruestung.js (Kern), siehe dort
 
 let laeuft = null;   // hoechstens einer zur Zeit
 export async function spieleSiegEffekt({ ebene, feld, id, koenigFeld }) {

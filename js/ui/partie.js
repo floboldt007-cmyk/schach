@@ -125,7 +125,7 @@
 import { Chess } from '../../vendor/chess/chess.js';
 import { Brett, zielKarte, symbolSvg } from '../board.js';
 import { figurenPfad } from '../figurensatz.js';
-import { kopfBretter, vorratName } from '../ausruestung.js';
+import { kopfBretter, vorratName, eigenerSiegEffekt } from '../ausruestung.js';
 import { BOTS, botNachId, botZug, botSatz, staerkeFuerElo, ANLASS_NACH_ERGEBNIS } from '../bots.js';
 import { zugZufall } from '../tag.js';
 import {
@@ -2006,9 +2006,10 @@ export function zeige(root, params, app) {
     let koenigFeld = null;
     const verlierer = farbe === 'w' ? 'b' : 'w';
     for (const reihe of z.chess.board()) for (const f of reihe) if (f && f.type === 'k' && f.color === verlierer) koenigFeld = f.square;
-    import('../sieg-effekt.js').then(({ spieleSiegEffekt, eigenerSiegEffekt }) => {
-      const id = eigenerSiegEffekt(app.einstellungen());
-      if (id === 'aus') return;
+    // ohne Wahl kein Abruf (ohne Netz kurz nach dem Erstbesuch scheiterte er sonst, tests/offline-ladeprobe.test.mjs)
+    const id = eigenerSiegEffekt(app.einstellungen());
+    if (id === 'aus') return;
+    import('../sieg-effekt.js').then(({ spieleSiegEffekt }) => {
       return spieleSiegEffekt({ ebene: effekteEl, feld: (f) => buehne.feld(f), id, koenigFeld })
         .then((lief) => melde({ typ: 'sieg-effekt', id, lief }));
     }).catch(() => {});

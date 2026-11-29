@@ -178,6 +178,9 @@ export function wahl(art, id) {
   const s = stueck(id, art);
   return s && frei(s) ? s.id : STANDARD[art];
 }
+// Der eigene Sieg-Effekt (js/sieg-effekt.js reicht ihn weiter): hier im Kern, damit die Partie js/sieg-effekt.js nur laedt,
+// wenn wirklich einer laeuft. Ohne Wahl kein Abruf, also ohne Netz kurz nach dem Erstbesuch auch keiner, der scheitert.
+export const eigenerSiegEffekt = (e) => (e && typeof e.siegEffekt === 'string' ? wahl('siegEffekt', e.siegEffekt) : 'aus');
 // Name aus dem Vorrat bzw. der Edition in der Sprache der App; null fuer Stuecke, deren Namen das Woerterbuch fuehrt
 export function vorratName(s) {
   if (!s || !s.name) return null;

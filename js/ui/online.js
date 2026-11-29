@@ -17,7 +17,7 @@ const O = (k, w) => t('online.' + k, w);
 import { Brett, zielKarte } from '../board.js';
 import { icon } from './icons.js';
 import { figurenPfad, satzPfad } from '../figurensatz.js';
-import { kopfBretter, vorratName } from '../ausruestung.js';
+import { kopfBretter, vorratName, eigenerSiegEffekt } from '../ausruestung.js';
 import { meldeEffekte, effekteDerPartie, gegnerEffekteAn } from '../gegner-effekte.js';
 import { spieleZugEffekt, eigenerZugEffekt } from '../zug-effekt.js';
 import { sanAnzeige, materialBilanz } from '../review.js';
@@ -1011,11 +1011,10 @@ export function zeige(root, params, app) {
   // erst nach dem Sieg geladen, nicht im Kern des ersten Besuchs (sw-erstbesuch: jede Kern-Datei kostet Zeit)
   function siegFx(verlierer) {
     const ebene = inhalt.querySelector('.on-effekte');
-    if (!ebene || !brett) return;
-    import('../sieg-effekt.js').then(({ spieleSiegEffekt, eigenerSiegEffekt }) => {
-      const id = eigenerSiegEffekt(app.einstellungen());
-      if (id !== 'aus') siegFxSpielen(spieleSiegEffekt, ebene, id, verlierer);
-    }).catch(() => {});
+    // ohne Wahl kein Abruf (ohne Netz kurz nach dem Erstbesuch scheiterte er sonst, tests/offline-ladeprobe.test.mjs)
+    const id = eigenerSiegEffekt(app.einstellungen());
+    if (!ebene || !brett || id === 'aus') return;
+    import('../sieg-effekt.js').then(({ spieleSiegEffekt }) => siegFxSpielen(spieleSiegEffekt, ebene, id, verlierer)).catch(() => {});
   }
   function siegFxSpielen(spieleSiegEffekt, ebene, id, verlierer) {
     let koenigFeld = null;
