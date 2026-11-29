@@ -59,7 +59,7 @@
 /* ---------- Brett ---------- */
 .an-brettzone { position: relative; display: flex; gap: 8px; align-items: stretch; flex: none; }
 .an-brett-rahmen { position: relative; flex: none; width: calc(var(--an-brett) + 8px); padding: 4px; border-radius: 18px; background-color: var(--sockel);
-  background-image: var(--textur-sockel, none); box-shadow: var(--s-brett), var(--kante); transition: box-shadow .3s ease; }
+  background-image: var(--textur-sockel, none); box-shadow: var(--s-brett), var(--kante); transition: box-shadow var(--bew-zustand) var(--kurve-zustand); }
 .an-brett-rahmen::after { content: ""; position: absolute; inset: 3px; border-radius: 15px; box-shadow: 0 0 0 1px var(--linie); pointer-events: none; }
 .an-brett-rahmen .brett { --brett-radius: 14px; touch-action: pan-y; }
 .an-screen .brett > .figur { filter: drop-shadow(0 2px 1.5px rgba(10, 12, 30, .28)); }
@@ -70,6 +70,9 @@
 .an-screen .abzeichen-ort.k-ungenau { --kf: var(--k-ungenau); } .an-screen .abzeichen-ort.k-fehler { --kf: var(--k-fehler); }
 .an-screen .abzeichen-ort.k-verpasst { --kf: var(--k-verpasst); } .an-screen .abzeichen-ort.k-patzer { --kf: var(--k-patzer); }
 .an-screen .abzeichen-ort.k-erzwungen { --kf: var(--k-erzwungen); }
+/* Abspielen (R32, T-032): das Abzeichen hueft nicht bei jedem Zug, es blendet ruhig ein, sobald die Figur steht
+   (--brett-dauer = Gleitdauer mit Tempo, js/board.js). Ein Schritt von Hand behaelt den Hupf aus css/board.css. */
+.an-auto .brett > .abzeichen-ort.plopp { animation: an-pop var(--bew-karte) var(--kurve-kommt) var(--brett-dauer) both; }
 /* Variante: Sockel in der Farbe des staerksten Zugs, Etikett oben auf dem Brett */
 .an-brettzone.variante .an-brett-rahmen { background: var(--k-bester); box-shadow: var(--s-brett); }
 .an-c-eval.an-c-variante { background: var(--flaeche-3); color: var(--kt-bester); box-shadow: inset 0 0 0 1.5px var(--k-bester); }
@@ -79,7 +82,7 @@
   border: 1px solid var(--linie-2); box-shadow: var(--s1); }
 .an-evalbalken[data-unten="b"] { background: var(--eval-weiss); }
 .an-eb-unten { position: absolute; left: 0; right: 0; bottom: 0; height: var(--w, 50%); background: var(--eval-weiss);
-  transition: height .7s cubic-bezier(.2, .9, .2, 1); }
+  transition: height var(--bew-kommt) var(--kurve-kommt); }
 .an-evalbalken[data-unten="b"] .an-eb-unten { background: var(--eval-schwarz); }
 .an-eb-unten::before { content: ""; position: absolute; left: 0; right: 0; top: -1px; height: 2px; background: rgba(128, 128, 128, .5); }
 .an-eb-mitte { position: absolute; z-index: 2; left: 0; right: 0; top: 50%; height: 1px; background: rgba(128, 128, 128, .55); }
@@ -119,11 +122,11 @@
 .an-screen [data-klasse="verpasst"] { --kt: var(--kt-verpasst); }
 .an-screen [data-klasse="patzer"] { --kt: var(--kt-patzer); }
 .an-screen [data-klasse="erzwungen"] { --kt: var(--kt-erzwungen); }
-.an-coach.ein { animation: an-coach-ein .4s cubic-bezier(.2, 1.2, .4, 1) both; }
-.an-coach.ein .an-c-symbol { animation: an-pop .55s cubic-bezier(.2, 1.4, .4, 1) .08s both; }
+/* Bewegungsregel R32: die Coach-Karte kommt ruhig (kein Plopp je Zug, Flo 28.11.: "nicht ruckartig") */
+.an-coach.ein { animation: an-coach-ein var(--bew-karte) var(--kurve-kommt) both; }
+.an-coach.ein .an-c-symbol { animation: an-pop var(--bew-karte) var(--kurve-kommt) both; }
 @keyframes an-coach-ein { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
-@keyframes an-pop { 0% { transform: scale(0) rotate(-35deg); opacity: 0; } 55% { transform: scale(1.22) rotate(8deg); opacity: 1; }
-  78% { transform: scale(.94) rotate(-2deg); } 100% { transform: none; } }
+@keyframes an-pop { from { transform: scale(.7); opacity: 0; } to { transform: none; opacity: 1; } }
 .an-c-symbol { width: 46px; height: 46px; grid-row: span 2; align-self: start; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .18)); }
 .an-c-symbol svg, .an-c-symbol .an-sym { display: block; width: 100%; height: 100%; }
 .an-c-start { display: grid; place-items: center; border-radius: 50%; background: var(--flaeche-2); border: 1.5px solid var(--linie-2); color: var(--text); }
@@ -147,7 +150,7 @@
 .an-c-linie-titel { font-weight: 800; color: var(--kt-bester); white-space: nowrap; }
 .an-c-linie-titel b { margin-left: 3px; padding: 1px 6px; border-radius: 6px; background: var(--flaeche-3); color: var(--text); font-size: 13px; }
 .an-c-zuege { color: var(--text); font-weight: 650; word-spacing: 2px; }
-.an-c-zuege span { border-radius: 5px; padding: 0 2px; transition: background .2s, color .2s; }
+.an-c-zuege span { border-radius: 5px; padding: 0 2px; transition: background var(--bew-zustand) var(--kurve-zustand), color var(--bew-zustand) var(--kurve-zustand); }
 .an-c-zuege span.an { background: var(--flaeche-3); color: var(--text); box-shadow: 0 0 0 1.5px var(--k-bester); }
 .an-c-knoepfe { flex: none; display: flex; gap: 8px; }
 .an-c-knoepfe .knopf { min-height: 44px; font-size: 14px; padding: 0 14px; background: var(--flaeche-2); box-shadow: none; }
@@ -261,7 +264,7 @@
   border: 2px solid var(--flaeche); opacity: .85; }
 .an-k-punkte i.du { width: 16px; height: 16px; margin: -8px 0 0 -8px; opacity: 1; box-shadow: 0 1px 3px rgba(0, 0, 0, .35); }
 .an-k-marke { position: absolute; width: 15px; height: 15px; margin: -7.5px 0 0 -7.5px; border-radius: 50%; background: var(--flaeche);
-  border: 3px solid var(--akzent); box-shadow: var(--s1); pointer-events: none; transition: left .15s ease, top .15s ease; }
+  border: 3px solid var(--akzent); box-shadow: var(--s1); pointer-events: none; transition: left var(--bew-zustand) var(--kurve-zustand), top var(--bew-zustand) var(--kurve-zustand); }
 .an-phasen { position: relative; height: 20px; margin-top: 2px; }
 .an-phasen span { position: absolute; top: 2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 4px;
   font-size: 12px; font-weight: 650; color: var(--text-2); text-align: center; }
@@ -317,7 +320,7 @@
 .an-kl-auf { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: var(--tipp); font-weight: var(--gw-stark);
   cursor: pointer; list-style: none; }
 .an-kl-auf::-webkit-details-marker { display: none; }
-.an-kl-auf svg { width: 18px; height: 18px; flex: none; color: var(--text-2); transition: transform .2s; }
+.an-kl-auf svg { width: 18px; height: 18px; flex: none; color: var(--text-2); transition: transform var(--bew-zustand) var(--kurve-zustand); }
 .an-klassen[open] .an-kl-auf svg { transform: rotate(90deg); }
 .an-klassen[open] .an-kl-auf { margin-bottom: 4px; }
 .an-kl-auf:focus-visible { outline: 2px solid var(--akzent); outline-offset: 2px; border-radius: 6px; }
@@ -362,7 +365,7 @@
 .an-laden-titel, .an-meldung h3 { margin: 0; font-family: var(--display); font-size: 21px; font-weight: var(--gw-titel); letter-spacing: -.02em; }
 .an-fortschritt { position: relative; width: 100%; height: 12px; border-radius: 999px; overflow: hidden; background: var(--flaeche-3); border: 1px solid var(--linie); }
 .an-fortschritt i { position: absolute; left: 0; top: 0; bottom: 0; width: var(--wert, 0%); border-radius: inherit; background: var(--tinte);
-  transition: width .3s ease; }
+  transition: width var(--bew-zustand) var(--kurve-zustand); }
 .an-fortschritt i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .3), transparent);
   background-size: 60px 100%; background-repeat: no-repeat; animation: an-glanz 1.3s linear infinite; }
 @keyframes an-glanz { from { background-position: -60px 0; } to { background-position: 520px 0; } }
