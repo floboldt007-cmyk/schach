@@ -8,6 +8,8 @@
 //   2. premium ohne Design-Schalter: Zeichen im DOM, aber unsichtbar und nicht vorgelesen (App wie heute)
 //   3. p1, p2, p3, p4 mit premium: genau ein sichtbares Zeichen je Karte, Name "Premium" fuer Vorleser, gross und mittel
 //      p4 (Flo 29.11.: p1 und p3 zusammen): Siegel oben rechts in der Karte UND Krone mittig auf dem Profilbild, beide sichtbar
+//      p5 (Flo 29.11.: "p3, aber da soll noch Premium stehen"): Krone auf dem Profilbild UND das Wort hinter dem Namen, das Wort
+//      auch neben dem laengsten Namen (20 Zeichen) einzeilig und ganz sichtbar (Karte 360 px, Ich 390 px)
 //   4. fremde Karte (karteVomServer mit premium: true vom Server) zeigt nie ein Zeichen
 //   5. eigeneKarte() uebernimmt premiumStand(): laufendes Abo ja, abgelaufen nein, anderes Konto nein, Dauerlizenz ja
 //   6. keine Seitenfehler
@@ -60,10 +62,10 @@ try {
   await seite.waitForFunction(() => window.testseiteBereit === true);
 
   // Karte rendern und messen: sichtbare Zeichen (display, Groesse, Deckkraft) und ihr Name fuer Vorleser
-  const miss = (opt) => seite.evaluate(async ({ design, premium, groesse, fremd }) => {
+  const miss = (opt) => seite.evaluate(async ({ design, premium, groesse, fremd, name }) => {
     const vk = await import('/js/ui/visitenkarte.js');
     if (design) document.documentElement.dataset.design = design; else delete document.documentElement.dataset.design;
-    const daten = { name: 'Flo', banner: 'saison-gold', kronenStufe: 6, elo: 1450, orden: [], avatar: '', premium };
+    const daten = { name: name || 'Flo', banner: 'saison-gold', kronenStufe: 6, elo: 1450, orden: [], avatar: '', premium };
     const karte = fremd ? vk.karteVomServer({ ...daten, name: 'Gegnerin', premium: true }) : daten;
     const el = vk.visitenkarte(karte, { groesse });
     el.style.width = '360px';
@@ -79,13 +81,15 @@ try {
     const aus = { dom: zeichen.length, sichtbar: sichtbar.length, name: sichtbar[0] ? sichtbar[0].getAttribute('aria-label') : null,
       rolle: sichtbar[0] ? sichtbar[0].getAttribute('role') : null, attr: el.hasAttribute('data-premium'),
       siegel: teil('.vk-pz-siegel'), krone: teil('.vk-pz-krone'), karte: { oben: kr.y, rechts: kr.right, x: kr.x + kr.width / 2 },
-      av: ar ? { x: ar.x + ar.width / 2, oben: ar.y } : null };
+      av: ar ? { x: ar.x + ar.width / 2, oben: ar.y } : null, kRechts: kr.right,
+      wort: (() => { const w = el.querySelector('.vk-pz-wort'); if (!w || getComputedStyle(w).display === 'none') return null;
+        const q = w.getBoundingClientRect(); return q.width > 4 ? { rechts: q.right, hoehe: q.height } : null; })() };
     el.remove();
     return aus;
-  }, { design: '', premium: false, groesse: 'gross', fremd: false, ...opt });
+  }, { design: '', premium: false, groesse: 'gross', fremd: false, name: '', ...opt });
 
   // 1. ohne premium
-  for (const design of ['', 'p1', 'p2', 'p3', 'p4']) {
+  for (const design of ['', 'p1', 'p2', 'p3', 'p4', 'p5']) {
     const m = await miss({ design, premium: false });
     pruefe(`ohne Premium${design ? ' (' + design + ')' : ''}: kein Zeichen`, m.dom === 0 && !m.attr, JSON.stringify(m));
   }
@@ -97,7 +101,7 @@ try {
   const fremdesDesign = await miss({ design: 'brett-warm', premium: true });
   pruefe('Premium mit fremdem Design-Schalter (brett-warm): nichts sichtbar', fremdesDesign.sichtbar === 0, JSON.stringify(fremdesDesign));
   // 3. die drei Richtungen
-  for (const design of ['p1', 'p2', 'p3', 'p4']) {
+  for (const design of ['p1', 'p2', 'p3', 'p4', 'p5']) {
     for (const groesse of ['gross', 'mittel']) {
       const m = await miss({ design, premium: true, groesse });
       pruefe(`${design} ${groesse}: genau ein sichtbares Zeichen, Vorleser hoeren "Premium"`,
@@ -108,12 +112,22 @@ try {
         pruefe(`p4 ${groesse}: Krone mittig oben auf dem Profilbild`, !!m.krone && !!m.av && Math.abs(m.krone.x - m.av.x) <= 8
           && m.krone.unten >= m.av.oben - 2 && m.krone.unten <= m.av.oben + 22, JSON.stringify(m));
       }
+      if (design === 'p5') {
+        pruefe(`p5 ${groesse}: Krone mittig oben auf dem Profilbild`, !!m.krone && !!m.av && Math.abs(m.krone.x - m.av.x) <= 8
+          && m.krone.unten >= m.av.oben - 2 && m.krone.unten <= m.av.oben + 22, JSON.stringify(m));
+        pruefe(`p5 ${groesse}: kein Siegel`, !m.siegel, JSON.stringify(m));
+        for (const name of ['Flo', 'WWWWWWWWWWWWWWWWWWWW']) {
+          const w = name === 'Flo' ? m : await miss({ design, premium: true, groesse, name });
+          pruefe(`p5 ${groesse} Name ${name.length} Zeichen: Wort PREMIUM einzeilig und ganz in der Karte`, !!w.wort && w.wort.hoehe <= 22
+            && w.wort.rechts <= w.kRechts - 4, JSON.stringify(w));
+        }
+      }
     }
     const s = await miss({ design, premium: true, groesse: 'streifen' });
     pruefe(`${design} streifen (Partie): kein Zeichen, die Partie zeigt den Namen selbst`, s.sichtbar === 0, JSON.stringify(s));
   }
   // 4. fremde Karte
-  for (const design of ['p1', 'p2', 'p3', 'p4']) {
+  for (const design of ['p1', 'p2', 'p3', 'p4', 'p5']) {
     const m = await miss({ design, fremd: true });
     pruefe(`${design}: fremde Karte vom Server zeigt nie ein Zeichen`, m.dom === 0, JSON.stringify(m));
   }
@@ -140,12 +154,12 @@ try {
   pruefe('keine Seitenfehler', !fehler.length, fehler.join(' | '));
 
   // 6. Profilkopf "Ich" (G5): echte App, angemeldet mit laufendem Abo; Server gesperrt (kein Netz noetig, Stand aus dem Speicher)
-  const ich = async ({ design, premium, breite }) => {
+  const ich = async ({ design, premium, breite, name = '' }) => {
     const k = await browser.newContext({ viewport: { width: breite, height: 900 }, colorScheme: 'dark', serviceWorkers: 'block' });
     await k.route('**/*.supabase.co/**', (r) => r.abort());
     await k.route('https://challenges.cloudflare.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/javascript',
       body: 'window.turnstile = { render() { return "w1"; }, reset() {}, remove() {} };' }));
-    await k.addInitScript(({ premium }) => {
+    await k.addInitScript(({ premium, name }) => {
       if (sessionStorage.getItem('t023')) return;
       sessionStorage.setItem('t023', '1');
       const jetzt = Date.now();
@@ -153,10 +167,11 @@ try {
       localStorage.setItem('schach-arena:konto:sitzung', JSON.stringify({ access_token: 'a.' + btoa(JSON.stringify({ sub })).replace(/=+$/, '') + '.x',
         refresh_token: 'r1', expires_at: Math.floor(jetzt / 1000) + 3600, user: { id: sub } }));
       localStorage.setItem('schach-arena:abo:stand', JSON.stringify({ uid: sub, premium, plan: 'monat', gueltigBis: jetzt + 86400e3, geprueftAm: jetzt }));
+      if (name) localStorage.setItem('schach-arena:konto:name', JSON.stringify({ konto: sub, name }));
       localStorage.setItem('schach-arena:v1:einstellungen', JSON.stringify({ modus: 'dunkel', sprache: 'de', spracheGewaehlt: true, bewegung: 'aus',
         klang: false, duellIntro: 'aus' }));
       localStorage.setItem('schach-arena:v1:hinweis-installieren', '1');
-    }, { premium });
+    }, { premium, name });
     const s = await k.newPage();
     const fe = [];
     s.on('pageerror', (e) => fe.push(e.message));
@@ -173,7 +188,10 @@ try {
         const q = t.getBoundingClientRect(); return q.width > 4 && q.height > 4 ? { x: q.x + q.width / 2, unten: q.y + q.height, oben: q.y } : null; };
       return { attr: kopf.hasAttribute('data-premium'), sichtbar: z.length, name: z[0] ? z[0].getAttribute('aria-label') : null,
         av: { x: av.x + av.width / 2, oben: av.y }, z: r ? { x: r.x + r.width / 2, unten: r.y + r.height, oben: r.y } : null,
-        kopfOben: kopf.querySelector('.pr-kopf').getBoundingClientRect().y, siegel: teil('.vk-pz-siegel'), krone: teil('.vk-pz-krone') };
+        kopfOben: kopf.querySelector('.pr-kopf').getBoundingClientRect().y, siegel: teil('.vk-pz-siegel'), krone: teil('.vk-pz-krone'),
+        wort: (() => { const w = kopf.querySelector('.vk-pz-wort'); if (!w || getComputedStyle(w).display === 'none') return null; const q = w.getBoundingClientRect();
+          return q.width > 4 ? { rechts: q.right, hoehe: q.height } : null; })(), kopfRechts: kopf.querySelector('.pr-kopf').getBoundingClientRect().right,
+        anzeige: kopf.querySelector('.pr-name-zeile b').textContent };
     });
     await k.close();
     return { ...m, fehler: fe };
@@ -183,7 +201,7 @@ try {
     pruefe(`Ich ${breite}px: Premium ohne Schalter, nichts sichtbar`, ohne.attr && ohne.sichtbar === 0, JSON.stringify(ohne));
     const keinAbo = await ich({ design: 'p1', premium: false, breite });
     pruefe(`Ich ${breite}px: p1 ohne Abo kein Zeichen`, !keinAbo.attr && keinAbo.sichtbar === 0, JSON.stringify(keinAbo));
-    for (const design of ['p1', 'p2', 'p3', 'p4']) {
+    for (const design of ['p1', 'p2', 'p3', 'p4', 'p5']) {
       const m = await ich({ design, premium: true, breite });
       pruefe(`Ich ${breite}px ${design}: genau ein Zeichen "Premium", keine Seitenfehler`, m.sichtbar === 1 && m.name === 'Premium' && !m.fehler.length, JSON.stringify(m));
       if (design === 'p3' && m.z) {
@@ -196,6 +214,17 @@ try {
         pruefe(`Ich ${breite}px p4: Krone mittig oben auf dem Profilbild`, !!m.krone && Math.abs(m.krone.x - m.av.x) <= 8
           && m.krone.unten >= m.av.oben - 2 && m.krone.unten <= m.av.oben + 22, JSON.stringify(m));
         pruefe(`Ich ${breite}px p4: Krone ganz im Kopf, oben nicht abgeschnitten`, !!m.krone && m.krone.oben >= m.kopfOben, JSON.stringify(m));
+      }
+      if (design === 'p5') {
+        pruefe(`Ich ${breite}px p5: Krone mittig oben auf dem Profilbild`, !!m.krone && Math.abs(m.krone.x - m.av.x) <= 8
+          && m.krone.unten >= m.av.oben - 2 && m.krone.unten <= m.av.oben + 22, JSON.stringify(m));
+        pruefe(`Ich ${breite}px p5: Krone ganz im Kopf, oben nicht abgeschnitten`, !!m.krone && m.krone.oben >= m.kopfOben, JSON.stringify(m));
+        pruefe(`Ich ${breite}px p5: kein Siegel`, !m.siegel, JSON.stringify(m));
+        for (const name of ['', 'WWWWWWWWWWWWWWWWWWWW']) {
+          const w = name ? await ich({ design, premium: true, breite, name }) : m;
+          pruefe(`Ich ${breite}px p5 Name ${w.anzeige.length} Zeichen: Wort PREMIUM einzeilig und ganz im Kopf`, !!w.wort && w.wort.hoehe <= 22
+            && w.wort.rechts <= w.kopfRechts - 4 && (!name || w.anzeige === name) && !w.fehler.length, JSON.stringify(w));
+        }
       }
     }
   }

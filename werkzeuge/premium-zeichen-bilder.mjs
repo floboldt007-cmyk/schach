@@ -1,5 +1,5 @@
 // T-023: Bilder fuer Flos Auswahlseite R19-Auswahl/premium-zeichen-r32. Je Geraet (iPhone 13, iPad quer, PC) und Modus (hell,
-// dunkel) und Richtung (heute, p1 bis p4): der Profilkopf "Ich" mit laufendem Abo und darunter die eigene Visitenkarte
+// dunkel) und Richtung (heute, p1 bis p5): der Profilkopf "Ich" mit laufendem Abo und darunter die eigene Visitenkarte
 // "mittel" (Lobby, Liga). Echte App, angemeldet mit erfundenem Konto, Server gesperrt; nichts geht ins Netz.
 //
 //   node werkzeuge/premium-zeichen-bilder.mjs <zielordner> [--nur=p4]   (--nur: nur diese Richtungen, die anderen Bilder bleiben)
@@ -22,7 +22,7 @@ const GERAETE = {
   pc: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 },
 };
 const NUR = (process.argv.find((a) => a.startsWith('--nur=')) || '').slice(6).split(',').filter(Boolean);
-const RICHTUNGEN = ['heute', 'p1', 'p2', 'p3', 'p4'].filter((r) => !NUR.length || NUR.includes(r));
+const RICHTUNGEN = ['heute', 'p1', 'p2', 'p3', 'p4', 'p5'].filter((r) => !NUR.length || NUR.includes(r));
 
 const server = spawn(process.execPath, ['tests/testserver.mjs', String(PORT), '--bind', '127.0.0.1'], { cwd: WURZEL, stdio: 'ignore' });
 await new Promise((r) => setTimeout(r, 1200));

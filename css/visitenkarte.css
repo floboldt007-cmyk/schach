@@ -86,7 +86,7 @@ html[data-bewegung="aus"] .ss-ende-held { animation: none; }
 .vk[data-groesse="streifen"] .vk-ki { height: 18px; min-width: 22px; font-size: 10.5px; }
 
 /* ---------- T-023 Premium-Zeichen an der eigenen Karte (Design-Probe, NICHT live) ----------
-   Richtungen fuer Flos Auswahl R19-Auswahl/premium-zeichen-r32, nur mit ?test&design=p1|p2|p3|p4 (js/app.js DESIGN_PROBE).
+   Richtungen fuer Flos Auswahl R19-Auswahl/premium-zeichen-r32, nur mit ?test&design=p1|p2|p3|p4|p5 (js/app.js DESIGN_PROBE).
    Ohne Schalter bleibt .vk-premium unsichtbar und die Karte wie vorher. Der Kopf liegt immer auf dem dunklen Banner-Verlauf,
    darum Gold-Text dunkel (#DCC07A, Design-Buch) in hell und dunkel. Ein Held je Karte (Design-Buch, Lehre 22.11.). */
 .vk-premium, .vk-premium > span { display: none; }
@@ -175,6 +175,33 @@ html[data-design~="p4"] .pr-karte[data-premium] .pr-av { box-shadow: 0 0 0 2px #
   html[data-design~="p4"] .pr-karte[data-premium] .vk-pz-krone { inset-inline-start: -38px; top: calc(50% - 26px); width: 32px; height: 26px;
     transform: translate(-50%, -66%) rotate(-6deg); }
   html[dir="rtl"][data-design~="p4"] .pr-karte[data-premium] .vk-pz-krone { transform: translate(50%, -66%) rotate(6deg); }
+}
+
+/* p5 = p3 plus das Wort (Flo 29.11.2026: "p3, aber da soll noch Premium stehen"): die Krone mit Goldring auf dem Profilbild wie
+   p3, dazu hinter dem Namen ruhig das Wort PREMIUM im schmalen Goldrahmen wie p2. Keine Goldkante und kein goldener Name aus p2.
+   Das Zeichen-Element bleibt im Fluss hinter dem Namen (traegt das Wort), die Krone darin absolut, ohne Filter oder Lage am
+   Element: so misst sie wie in p3 an .vk-kopf bzw. .pr-name. Das Wort bricht nie um und schrumpft nie; ein langer Name (bis 20
+   Zeichen) kuerzt sich vorher mit Auslassungspunkten (die Karte tut das schon, im Profil "Ich" nur in p5). */
+html[data-design~="p5"] .vk[data-premium] .vk-premium,
+html[data-design~="p5"] .pr-karte[data-premium] .vk-premium { display: inline-flex; flex: none; align-items: center; }
+html[data-design~="p5"] .pr-karte[data-premium] .vk-premium { margin-inline-start: 8px; }
+html[data-design~="p5"] .vk[data-premium] .vk-pz-wort,
+html[data-design~="p5"] .pr-karte[data-premium] .vk-pz-wort { display: inline-block; padding: 2px 7px; border: 1px solid #C9A14A; border-radius: 5px;
+  font-size: 10.5px; font-weight: 800; letter-spacing: .14em; line-height: 1.2; text-transform: uppercase; white-space: nowrap; color: #DCC07A;
+  background: rgba(20, 22, 28, .55); }
+html[data-design~="p5"] .pr-karte[data-premium] .pr-name-zeile b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[data-design~="p5"] .vk[data-premium] .vk-pz-krone { display: block; position: absolute; inset-inline-start: 46px; top: calc(50% - 32px); width: 36px; height: 29px;
+  transform: translate(-50%, -66%) rotate(-6deg); filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .55)); }
+html[dir="rtl"][data-design~="p5"] .vk[data-premium] .vk-pz-krone { transform: translate(50%, -66%) rotate(6deg); }
+html[data-design~="p5"] .vk[data-premium] .vk-av { box-shadow: 0 0 0 2px #C9A14A, 0 2px 8px rgba(0, 0, 0, .45); }
+html[data-design~="p5"] .pr-karte[data-premium] .vk-pz-krone { display: block; position: absolute; inset-inline-start: -52px; top: calc(50% - 38px); width: 40px; height: 32px;
+  transform: translate(-50%, -50%) rotate(-6deg); filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .55)); }
+html[dir="rtl"][data-design~="p5"] .pr-karte[data-premium] .vk-pz-krone { transform: translate(50%, -50%) rotate(6deg); }
+html[data-design~="p5"] .pr-karte[data-premium] .pr-av { box-shadow: 0 0 0 2px #C9A14A, 0 2px 8px rgba(0, 0, 0, .45); }
+@media (max-width: 520px) {
+  html[data-design~="p5"] .pr-karte[data-premium] .vk-pz-krone { inset-inline-start: -38px; top: calc(50% - 26px); width: 32px; height: 26px;
+    transform: translate(-50%, -66%) rotate(-6deg); }
+  html[dir="rtl"][data-design~="p5"] .pr-karte[data-premium] .vk-pz-krone { transform: translate(50%, -66%) rotate(6deg); }
 }
 
 /* ---------- Lobby: Gegner gefunden ---------- */
