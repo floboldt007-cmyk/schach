@@ -629,14 +629,18 @@ async function testeBrowser(browser) {
     klang.stille(); klang.spiele('zug', { stufe: 0 });
     const spiel = zuletzt();
     // T-025 (Flo 24.11.2026, "Arcade-Klick ueberall"): im Spiel kommen die Bedienklaenge aus arcade, die Spielklaenge
-    // aus dem gewaehlten Set. Je Screen (Partie, Lektion, Raetsel, Analyse) alle vier Bedienklaenge, danach der Zug;
-    // die erste Anfrage eines Bedienklangs holt die arcade-Datei nach (wie in der Lobby)
+    // aus dem gewaehlten Set. Die erste Anfrage eines Bedienklangs holt die arcade-Datei nach und klingt bis dahin aus dem
+    // gewaehlten Set, nie stumm (Kaltreview #324). Danach je Screen (Partie, Lektion, Raetsel, Analyse) alle vier
+    // Bedienklaenge genau EINMAL, danach der Zug.
+    const ersteBedienung = [];
+    for (const k of ['klick', 'zurueck', 'schalter', 'wechsel']) { klang.stille(); klang.spiele(k); ersteBedienung.push(zuletzt()); }
+    // auf das Nachladen warten, ohne dabei zu spielen: 1 arcade-Datei aus der Lobby (zug) + die 4 Bedienklaenge
+    for (let i = 0; i < 100 && klang.vorrat().fremd < 5; i++) await pause(50);
     const bedienung = [];
     for (const name of ['partie', 'lektion', 'raetsel', 'analyse']) {
       sende('app:screen', { name, params: { botId: 'b1' } });
       for (const k of ['klick', 'zurueck', 'schalter', 'wechsel']) {
         klang.stille(); klang.spiele(k);
-        for (let i = 0; i < 100 && zuletzt() !== `${k}:arcade:datei`; i++) { await pause(50); klang.stille(); klang.spiele(k); }
         bedienung.push(`${name}/${zuletzt()}`);
       }
       klang.stille(); klang.spiele('zug', { stufe: 0 });
@@ -644,14 +648,63 @@ async function testeBrowser(browser) {
     }
     klang.stille(); klang.setzeOrt(null);
     window.__app.setzeEinstellungen({ klangpaket: '' });
-    return { lobby, spiel, bedienung, v: klang.vorrat() };
+    return { lobby, spiel, ersteBedienung, bedienung, v: klang.vorrat() };
   });
   pruefe('Holz gewaehlt: Lobby spielt arcade aus der Datei, Partie holz aus der Datei', ort.lobby === 'zug:arcade:datei' && ort.spiel === 'zug:holz:datei', ort);
+  pruefe('T-025: erster Bedienklang im Spiel, arcade-Datei noch nicht geholt: klingt aus holz, nie stumm',
+    JSON.stringify(ort.ersteBedienung) === JSON.stringify(['klick', 'zurueck', 'schalter', 'wechsel'].map((k) => `${k}:holz:datei`)), ort.ersteBedienung);
   pruefe('T-025: Holz gewaehlt, in Partie, Lektion, Raetsel und Analyse klingen klick, zurueck, schalter und wechsel aus arcade, der Zug aus holz',
     JSON.stringify(ort.bedienung) === JSON.stringify(['partie', 'lektion', 'raetsel', 'analyse'].flatMap((s) =>
       [...['klick', 'zurueck', 'schalter', 'wechsel'].map((k) => `${s}/${k}:arcade:datei`), `${s}/zug:holz:datei`])), ort.bedienung);
   await warteDekodiert(seite);
   await warte(300);
+
+  // Kaltreview #324 (T-025): scheitert der Abruf der arcade-Datei, klingt der Bedienklang im Spiel aus dem gewaehlten Set
+  // (vorher: stumm bis zum Neuladen), das Scheitern wird nicht als fehlend gemerkt, und wieder online kommt die Datei von
+  // selbst. Eigene Seite, arcade-Abrufe abgebrochen.
+  gruppe = 'Arcade fehlt (T-025)';
+  {
+    let sperre = true;
+    let klickAbrufe = 0;
+    const neben = await neueSeite(browser, { routen: [
+      ['**/assets/klang/arcade/*.mp3', (route) => {
+        if (route.request().url().endsWith('/klick.mp3')) klickAbrufe++;
+        return sperre ? route.abort('internetdisconnected') : route.continue();
+      }],
+    ] });
+    try {
+      await neben.seite.goto(BASIS + '#arena');
+      await neben.seite.waitForSelector('.screen.arena');
+      await geste(neben.seite);
+      const spiele = (warteAufFremd) => neben.seite.evaluate(async (warteAufFremd) => {
+        const { klang } = await import('./js/sounds.js');
+        const { sende } = await import('./js/ereignisse.js');
+        const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+        const zuletzt = () => { const e = klang.protokoll().slice(-1)[0] || {}; return `${e.name}:${e.aktion}:${e.paket || '-'}:${e.quelle || '-'}`; };
+        if (klang.vorrat().gewaehlt !== 'holz') window.__app.setzeEinstellungen({ klangpaket: 'holz' });
+        for (let i = 0; i < 200 && (klang.vorrat().paket !== 'holz' || klang.vorrat().dekodiert < 40); i++) await pause(50);
+        sende('app:screen', { name: 'partie', params: { botId: 'b1' } });
+        // wieder online: nur warten, NICHT spielen; die Datei muss ohne neue Anfrage eines Klangs kommen
+        if (warteAufFremd) for (let i = 0; i < 100 && !klang.vorrat().fremd; i++) await pause(50);
+        const aus = [];
+        for (let i = 0; i < 2; i++) { klang.stille(); klang.spiele('klick'); aus.push(zuletzt()); await pause(300); }
+        return { aus, fremd: klang.vorrat().fremd, online: navigator.onLine };
+      }, warteAufFremd);
+      const vorKlicks = klickAbrufe;
+      const ab = await spiele(false);
+      pruefe('arcade-Abruf scheitert: klick im Spiel spielt holz aus der Datei statt stumm, nichts als fehlend gemerkt',
+        ab.aus.every((x) => x === 'klick:spielt:holz:datei') && ab.fremd === 0, ab);
+      pruefe('nach dem Netzfehler holt nicht jeder Klick neu (2 Klicks, hoechstens 1 Abruf von klick.mp3)', klickAbrufe - vorKlicks <= 1, { abrufe: klickAbrufe - vorKlicks });
+      await neben.kontext.setOffline(true);
+      sperre = false;
+      const aus = await spiele(false);
+      pruefe('ohne Netz: klick spielt holz, nichts als fehlend gemerkt', !aus.online && aus.aus.every((x) => x === 'klick:spielt:holz:datei') && aus.fremd === 0, aus);
+      await neben.kontext.setOffline(false);
+      const wieder = await spiele(true);
+      pruefe('wieder online: die arcade-Datei kommt von selbst, klick spielt arcade', wieder.online && wieder.fremd >= 1
+        && wieder.aus.every((x) => x === 'klick:spielt:arcade:datei'), wieder);
+    } finally { await neben.kontext.close(); }
+  }
 
   gruppe = 'Einstellungen';
   const einst = await seite.evaluate(async () => {

@@ -550,6 +550,19 @@ function vorladen() {
   return lauf.promise;
 }
 
+// Abruf fuer ladeEine (T-025 Kaltreview #324): ohne Netz nur aus dem Cache (holeOhneNetz), und ein Netzfehler zaehlt als
+// "spaeter nochmal" statt als fehlende Datei. Nur eine Antwort des Servers ohne ok (z. B. 404) oder eine kaputte Datei
+// wird als null gemerkt.
+const NETZFEHLER = Symbol('netzfehler');
+function holeEine(adresse) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false && typeof caches !== 'undefined') return holeOhneNetz(adresse);
+  return fetch(adresse).then((r) => (r.ok ? r.arrayBuffer() : null), () => NETZFEHLER);
+}
+const wartetOnline = new Set();   // Schluessel, die beim Ereignis online noch einmal geholt werden
+// nach einem Netzfehler hoechstens alle NEU_VERSUCH_MS ein neuer Abruf, sonst holte jeder Klick die Datei ins Leere
+const NEU_VERSUCH_MS = 10000;
+const netzSperre = new Map();     // Schluessel -> Zeitpunkt, ab dem wieder geholt wird
+
 // eine Datei bei Bedarf holen (Probe, klangProbe); das aktive Paket landet im normalen Vorrat
 function ladeEine(p, datei) {
   if (!paketVon(p) || !umgebung()) return Promise.resolve(null);
@@ -557,9 +570,20 @@ function ladeEine(p, datei) {
   const schl = p + '/' + datei;
   if (p !== paket && fremd.has(schl)) return Promise.resolve(fremd.get(schl));
   if (fremdLaden.has(schl)) return fremdLaden.get(schl);
+  if (netzSperre.has(schl) && Date.now() < netzSperre.get(schl)) return Promise.resolve(null);
+  netzSperre.delete(schl);
   const gen = generation;
-  const pr = hole(url(p, datei)).then((d) => (d ? dekodiere(d) : null)).then((b) => {
+  const pr = holeEine(url(p, datei)).then((d) => (d === OHNE_NETZ || d === NETZFEHLER ? d : d ? dekodiere(d) : null)).then((b) => {
     fremdLaden.delete(schl);
+    if (b === OHNE_NETZ || b === NETZFEHLER) {
+      // nicht als fehlend merken: ein Klang nach NEU_VERSUCH_MS fragt wieder; wieder online wird die Datei sofort geholt
+      if (b === NETZFEHLER) netzSperre.set(schl, Date.now() + NEU_VERSUCH_MS);
+      if (!wartetOnline.has(schl) && typeof addEventListener === 'function') {
+        wartetOnline.add(schl);
+        addEventListener('online', () => { wartetOnline.delete(schl); netzSperre.delete(schl); ladeEine(p, datei).catch(() => {}); }, { once: true });
+      }
+      return null;
+    }
     if (p === paket && gen === generation) {
       if (b) puffer.set(datei, b);
     } else if (p !== paket) {
@@ -643,12 +667,16 @@ function quelle(name, args, opt, { weiter = true, tiefe = 0 } = {}) {
     const p = opt.paket && paketVon(opt.paket) ? opt.paket : paketFuer(info);
     if (p) {
       const datei = variante(name, info, opt, weiter);
-      const b = p === paket ? puffer.get(datei) : fremd.get(p + '/' + datei);
+      let b = p === paket ? puffer.get(datei) : fremd.get(p + '/' + datei);
+      let von = p;
       // Lobby-Klang noch nicht geholt: diesmal der Rueckfall, die Datei kommt fuer das naechste Mal
       if (!b && p !== paket && !fremd.has(p + '/' + datei)) ladeEine(p, datei).catch(() => {});
+      // T-025 Kaltreview #324: ein Bedienklang ohne arcade-Datei (noch nicht geholt, ohne Netz, Abruf gescheitert) klingt
+      // aus dem gewaehlten Paket statt stumm; die arcade-Datei kommt beim naechsten Mal
+      if (!b && p !== paket && !opt.paket && info.gruppe === 'bedienung' && puffer.has(datei)) { b = puffer.get(datei); von = paket; }
       if (b) {
         const stufe = info.tonhoehe ? Math.min(6, Math.max(0, Number(args[0]) || 0)) : 0;
-        return { art: 'datei', buffer: b, datei, paket: p, rate: Math.pow(2, (2 * stufe) / 12) };
+        return { art: 'datei', buffer: b, datei, paket: von, rate: Math.pow(2, (2 * stufe) / 12) };
       }
     }
     if (opt.genau) return null;
