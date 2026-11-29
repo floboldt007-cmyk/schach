@@ -20,6 +20,7 @@ import { t } from '../sprache.js';
 import { SUPABASE_URL, SUPABASE_KEY } from '../konto-config.js';
 import { sitzung } from '../konto.js';
 import { istErfinder } from '../sonderstuecke.js';
+import { rechtsLinksHtml } from '../rechtslinks.js';
 import '../sprachen/allgemein.js';
 import '../sprachen/rahmen.js';
 import '../sprachen/premium.js';
@@ -118,6 +119,7 @@ export function zeige(root, params, app) {
           <span class="pm-plan-zeile">${esc(P('zeile.' + p))}</span>
         </button>`).join('')}
       </div>
+      ${rechtsLinksHtml('pm-recht')}
       <button type="button" class="knopf primaer gross pm-kaufen" disabled aria-disabled="true">${icon('krone')}<span>${esc(P('bald'))}</span></button>
       <p class="pm-klein">${esc(P('klein'))}</p>
       <h2 class="pm-h2">${esc(P('vergleich'))}</h2>
@@ -160,6 +162,17 @@ export function zeige(root, params, app) {
     e.preventDefault();
     waehle(plaene[(i + schritt + plaene.length) % plaene.length], true);
   });
+
+  // Kauf-Knopf und AGB/Widerruf schalten IMMER zusammen, nur ueber setzeKauf (js/rechtslinks.js). tests/r31 wertet jede
+  // andere Aenderung an pm-kaufen und jeden Aufruf ausser setzeKauf(false) als "Kaufweg aktiv" und verlangt dann
+  // Rechtstexte ohne Platzhalter. Heute nie aktiv: verkauft wird noch nichts.
+  const setzeKauf = (an) => {
+    const knopf = s.querySelector('.pm-kaufen');
+    knopf.disabled = !an;
+    knopf.setAttribute('aria-disabled', String(!an));
+    s.querySelector('.pm-recht').hidden = !an;
+  };
+  setzeKauf(false);
 
   // Preise nachtragen, sobald sie da sind (ohne Anmeldung oder ohne Tabelle bleibt "Preis folgt")
   let weg = false;

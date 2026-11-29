@@ -256,3 +256,6 @@
 }
 @media (prefers-reduced-motion: reduce) { .knopf.juwel-knopf { transition: none; } }
 html[data-bewegung="aus"] .knopf.juwel-knopf { transition: none; }
+/* AGB und Widerruf ueber dem Kauf-Knopf, erst bei aktivem Knopf sichtbar (js/rechtslinks.js) */
+.pm-recht { margin: 0; text-align: center; font-size: var(--fs-klein); color: var(--text-2); }
+.pm-recht a { color: var(--akzent-text); text-decoration: underline; text-underline-offset: 2px; }

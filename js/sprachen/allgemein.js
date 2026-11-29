@@ -13,6 +13,8 @@ registriereTexte('allgemein', {
     du: 'Du',
     // Steckbrief eines Bots (Antippen des Gegnerbilds auf der Bots-Seite, js/ui/arena.js)
     steckbrief: 'Steckbrief', steckbriefVon: 'Steckbrief von {name}',
+    // Rechtstexte vor dem Kauf-Knopf (js/rechtslinks.js)
+    agb: 'AGB', widerruf: 'Widerrufsbelehrung',
   },
   en: {
     zurueck: 'Back', weiter: 'Next', fertig: 'Done', abbrechen: 'Cancel', ok: 'OK', schliessen: 'Close',
@@ -22,5 +24,6 @@ registriereTexte('allgemein', {
     arena: 'Bots', training: 'Training', bestenliste: 'League', analyse: 'Analysis', verlauf: 'History',
     du: 'You',
     steckbrief: 'Profile', steckbriefVon: 'Profile of {name}',
+    agb: 'Terms and conditions', widerruf: 'Right of withdrawal',
   },
 });

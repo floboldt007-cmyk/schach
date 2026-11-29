@@ -42,6 +42,7 @@ import { icon } from '../../ui/icons.js';
 // INTENTIONAL-SLOP[D6]: Importpfad, steht in jeder importierenden Datei woertlich
 import { schluckeFolgeKlick } from '../../ui/bauteile.js';
 import { kontoFreigeschaltet } from '../../konto.js';
+import { rechtsLinksHtml } from '../../rechtslinks.js';
 import {
   istPremium, premiumStand, ladeProdukt, kaufen, verwalten, stelleAboCssSicher, inStoreHuelle, kaufStand, bestaetigeKauf,
   alterAngabe, setzeAlterAngabe, vorteilBereit, produktOffline, istTestLink,
@@ -157,6 +158,7 @@ export function zeigeTrainer({ app = null } = {}) {
       <ul class="trainer-zusagen">${ZUSAGEN.map((_, i) => li(A('zusagen.' + i))).join('')}</ul>
       <p class="trainer-alter">${esc(A('alterHinweis'))}</p>
       <p class="trainer-test" hidden>${esc(A('test'))}</p>
+      ${rechtsLinksHtml('trainer-recht')}
       <p class="trainer-frage" aria-live="polite" hidden></p>
       <div class="trainer-knoepfe"></div>
     </div>`;
@@ -207,6 +209,8 @@ export function zeigeTrainer({ app = null } = {}) {
     karte.dataset.zustand = zustand;
     ort.querySelector('.trainer-alter').hidden = ['premium', 'store', 'alter', 'unter18'].includes(zustand);
     ort.querySelector('.trainer-test').hidden = !(istTestLink(p) && ['kaufbar', 'alter', 'wartet', 'bestaetigen'].includes(zustand));
+    // AGB und Widerruf nur im echten Kaufweg, direkt ueber dem Kauf-Knopf (js/rechtslinks.js)
+    ort.querySelector('.trainer-recht').hidden = !['kaufbar', 'alter', 'wartet'].includes(zustand);
     // Die Altersfrage steht direkt ueber ihren Knoepfen (Rechtspruefung 09.11.2026), nicht oben im Stand
     const frageText = ort.querySelector('.trainer-frage');
     frageText.hidden = zustand !== 'alter';
