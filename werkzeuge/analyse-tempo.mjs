@@ -10,6 +10,7 @@
 //       [--vergleich=<anderes-ergebnis.json>]
 //   Messreihe Knoten-Deckel (haengt nodes an jede Suche, geht in jedem Baum, 0 = ohne Deckel):
 //       ... --knoten=0,20000,40000,80000
+//   Zusatz-Optionen fuer analysierePartie (T-021b, z. B. zweiter Durchgang): --optionen='{"nachKnoten":180000}'
 //   Ausgabe: <aus> (JSON je Lauf: Partien, Zeit, teuerste Stellung, Klassen) und eine Tabelle auf der Konsole.
 //   Kipper = ein Zug wechselt zwischen gut-oder-besser (brillant..buch, erzwungen) und fehler/patzer/verpasst.
 //   Grenze: misst am PC. Die CDP-Drosselung erreicht den Stockfish-Worker nicht (T-021, Lehre 27.11.), ein Handywert
@@ -104,7 +105,7 @@ async function erzeugeImBrowser({ anzahl, zuglimit }) {
 }
 
 // ---------- im Browser: Analyse kalt messen (keine Closures) ----------
-async function messeImBrowser({ partien, knoten, tiefe }) {
+async function messeImBrowser({ partien, knoten, tiefe, optionen }) {
   const { Engine } = await import('/js/engine.js');
   const R = await import('/js/review.js');
   const laeufe = [];
@@ -129,7 +130,7 @@ async function messeImBrowser({ partien, knoten, tiefe }) {
     for (const p of partien) {
       stellungen.length = 0;
       const t0 = performance.now();
-      const review = await R.analysierePartie(huelle, p.zuege, { tiefe, multipv: 2, spielerFarbe: 'w' });
+      const review = await R.analysierePartie(huelle, p.zuege, { tiefe, multipv: 2, spielerFarbe: 'w', ...optionen });
       const ms = Math.round(performance.now() - t0);
       const teuer = stellungen.reduce((m, s) => (s.ms > m.ms ? s : m), { ms: 0 });
       je.push({
@@ -205,8 +206,9 @@ async function main() {
   const { partien } = JSON.parse(readFileSync(datei, 'utf8'));
   const knoten = argument('knoten', '0').split(',').map(Number);
   const tiefe = Number(argument('tiefe', 14));
-  const laeufe = await mitSeite(wurzel, (s) => s.evaluate(messeImBrowser, { partien, knoten, tiefe }));
-  const ergebnis = { wurzel, gemessen: new Date().toISOString(), tiefe, laeufe };
+  const optionen = JSON.parse(argument('optionen', '{}'));
+  const laeufe = await mitSeite(wurzel, (s) => s.evaluate(messeImBrowser, { partien, knoten, tiefe, optionen }));
+  const ergebnis = { wurzel, gemessen: new Date().toISOString(), tiefe, optionen, laeufe };
   writeFileSync(aus, JSON.stringify(ergebnis, null, 1));
   const vgl = argument('vergleich', null);
   const bezug = vgl ? JSON.parse(readFileSync(vgl, 'utf8')).laeufe[0] : laeufe[0];

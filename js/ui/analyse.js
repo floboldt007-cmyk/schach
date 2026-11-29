@@ -418,6 +418,13 @@ export function zeige(root, params = {}, app) {
       el.innerHTML = symbolDeckend(z.klasse);
       leiste.append(el);
     };
+    // T-021b: der zweite Durchgang hat einen Zug nachgerechnet und anders eingeordnet: Symbol an derselben Stelle tauschen
+    const zugKorrigiert = (z, i) => {
+      const el = !beendet && leiste ? leiste.querySelector(`.an-lz[data-ply="${i}"]`) : null;
+      if (!el) return;
+      el.dataset.klasse = z.klasse;
+      el.innerHTML = symbolDeckend(z.klasse);
+    };
     const melde = (fertig, alle) => {
       if (beendet) return;
       const pz = alle ? Math.round((fertig / alle) * 100) : 0;
@@ -435,7 +442,7 @@ export function zeige(root, params = {}, app) {
       if (Number.isFinite(gespielt)) elo[st.bf] = gespielt;
       const review = await analysierePartie(engine, p.zuege || [], {
         tiefe: einst.tiefe || 14, multipv: 2, startFen: p.startFen || undefined, spielerFarbe: st.sf,
-        elo, vorab: app.vorab, vorabMinTiefe: einst.tiefe || 14, vorabMerken: true, beiFortschritt: melde, beiZug: zugFertig, signal: ac.signal,
+        elo, vorab: app.vorab, vorabMinTiefe: einst.tiefe || 14, vorabMerken: true, beiFortschritt: melde, beiZug: zugFertig, beiKorrektur: zugKorrigiert, signal: ac.signal,
       });
       if (beendet) return;
       // Review speichern und Partie-Datensatz nachtragen (Genauigkeit, Spielstaerke, Stern 2,

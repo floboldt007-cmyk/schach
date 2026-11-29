@@ -1053,6 +1053,16 @@ function ausVorab(vorab, fen, multipv, minTiefe, knoten = 0) {
 // sind. Wert gemessen mit werkzeuge/analyse-tempo.mjs (Messreihe und Klassen-Abweichung im PR zu T-021).
 export const ANALYSE_KNOTEN = 100000;
 
+// Zweiter Durchgang (T-021b, 29.11.2026, Flo: "bessere und genauere Analysen und schneller"): Zuege, die nach dem
+// ersten Durchgang als Fehler, Patzer oder verpasst dastehen, werden mit so vielen Knoten nachgerechnet (beide
+// Stellungen des Zugs) und neu eingeordnet. Messung 29.11. (werkzeuge/analyse-tempo.mjs, 8 Bot-Partien, 592 Zuege,
+// Bezug Tiefe 18): Kipper (gut <-> Fehler) 10 ohne, 6 mit 180.000, 8 mit 250.000 und 400.000; die Zahl schwankt mit
+// dem Zufall der Suche, mehr Knoten heisst nicht weniger Kipper. Tiefe 14 ohne Deckel (Stand live am 29.11.): 5 Kipper,
+// aber Stellungen bis 5 s. Rund 12 % der Stellungen werden nachgerechnet.
+export const NACH_KNOTEN = 180000;
+const NACH_TIEFE = 30;   // nur Obergrenze: die Suche endet am Knoten-Deckel
+const NACH_GENUG_TIEFE = 16;
+
 // Suchgrenzen fuer engine.analyse; knoten 0 = ohne Deckel (nur Tiefe)
 function suchGrenzen(tiefe, multipv, knoten) {
   return knoten > 0 ? { depth: tiefe, multipv, nodes: knoten } : { depth: tiefe, multipv };
@@ -1070,7 +1080,11 @@ const STUECK_ZUEGE = 10;
 //         setTimeout freigeben, fuer das stille Nachholen; das Ergebnis ist dasselbe),
 //         knoten (Knoten-Deckel je Stellung, Standard ANALYSE_KNOTEN, 0 = ohne),
 //         beiZug(eintrag, i, gesamt) (T-021: jeder Zug, sobald die Stellung danach gerechnet ist, fuer die Anzeige
-//         Zug fuer Zug; der Eintrag ist derselbe wie spaeter in review.zuege) }
+//         Zug fuer Zug; Stand nach dem ersten Durchgang),
+//         nachKnoten (T-021b: Knoten fuer den zweiten Durchgang, Standard NACH_KNOTEN; 0 = ohne; nur mit Deckel
+//         knoten > 0, sonst rechnet die erste Suche ohnehin bis zur Tiefe),
+//         beiKorrektur(eintrag, i) (T-021b: ein Zug hat nach dem Nachrechnen eine andere Klasse; review.zuege
+//         enthaelt am Ende den neuen Eintrag) }
 // Abbruch: signal.abort() oder engine.stop() -> Promise wird mit Fehler (fehler.abgebrochen) abgelehnt.
 export async function analysierePartie(engine, zuege, opts = {}) {
   const tiefe = opts.tiefe ?? 16;
@@ -1101,9 +1115,9 @@ export async function analysierePartie(engine, zuege, opts = {}) {
   const er = ausStart ? eroeffnung(daten.map((x) => x.zug.san)) : { name: null, buch: [], namen: [] };
 
   // Alle Stellungen nacheinander bewerten
-  const melde = (fertig) => {
+  const melde = (fertig, gesamt = fens.length) => {
     if (!beiFortschritt) return;
-    try { beiFortschritt(fertig, fens.length); } catch (e) { /* Anzeige-Fehler ignorieren */ }
+    try { beiFortschritt(fertig, gesamt); } catch (e) { /* Anzeige-Fehler ignorieren */ }
   };
   const abbruch = () => {
     const f = new Error('Analyse abgebrochen');
@@ -1115,22 +1129,31 @@ export async function analysierePartie(engine, zuege, opts = {}) {
   const eintraege = [];
   // Zug i einordnen, sobald die Stellungen davor und danach gerechnet sind (T-021: so kann die Anzeige Zug fuer Zug
   // mitwachsen; vorher lief das in einer zweiten Schleife nach allen Suchen, das Ergebnis ist dasselbe)
-  const ordneEin = (i) => {
+  const baue = (i, liste) => {
     const x = daten[i];
     const du = !opts.spielerFarbe || opts.spielerFarbe === x.zug.color;
-    const eintrag = baueEintrag({
+    return baueEintrag({
       ply: i, fenVorher: x.fenVorher, fenNachher: x.fenNachher, zug: x.zug,
       aV: analysen[i], aN: analysen[i + 1],
       buch: !!er.buch[i], name: er.namen[i] || er.name,
-      gegnerKlasse: i > 0 ? eintraege[i - 1].klasse : null,
+      gegnerKlasse: i > 0 ? liste[i - 1].klasse : null,
       vorigerZug: i > 0 ? daten[i - 1].zug : null,
       du,
     });
+  };
+  const ordneEin = (i) => {
+    const eintrag = baue(i, eintraege);
     eintraege.push(eintrag);
     if (beiZug) {
       try { beiZug(eintrag, i, daten.length); } catch (e) { /* Anzeige-Fehler ignorieren */ }
     }
   };
+  // T-021b: zweiter Durchgang nur mit Deckel (ohne Deckel rechnet die erste Suche schon bis zur Tiefe)
+  const nachKnoten = knoten > 0 ? (opts.nachKnoten ?? NACH_KNOTEN) : 0;
+  const nachGrenzen = { depth: Math.max(tiefe, NACH_TIEFE), multipv, nodes: nachKnoten };
+  // schon tief genug: mit mindestens so vielen Knoten gedeckelt, oder eine Suche, die selbst Tiefe NACH_GENUG_TIEFE
+  // erreicht hat (gruendlicher als der Deckel, der in der Messung bei Tiefe 13 bis 15 endete)
+  const istTief = (a) => a && ((a.grund === 'knoten' && a.knotenGrenze >= nachKnoten) || (a.depth ?? 0) >= NACH_GENUG_TIEFE);
   const signal = opts.signal || null;
   const stopp = () => { try { if (typeof engine.stop === 'function') engine.stop(); } catch (e) { /* egal */ } };
   if (signal) signal.addEventListener('abort', stopp, { once: true });
@@ -1150,6 +1173,39 @@ export async function analysierePartie(engine, zuege, opts = {}) {
           if (signal && signal.aborted) throw abbruch();
         }
         ordneEin(k - 1);
+      }
+    }
+    // T-021b: Stellungen der Fehler, Patzer und verpassten Chancen tief nachrechnen (schon tiefe bleiben)
+    if (nachKnoten > knoten) {
+      const nach = new Set();
+      eintraege.forEach((z, i) => { if (FEHLERKLASSEN.includes(z.klasse)) { nach.add(i); nach.add(i + 1); } });
+      const liste = [...nach].sort((a, b) => a - b).filter((k) => !istTief(analysen[k]) && (neuesBrett(fens[k])?.moves().length ?? 0) > 0);
+      const gesamt = fens.length + liste.length;
+      let fertig = fens.length;
+      if (liste.length) melde(fertig, gesamt);
+      for (const k of liste) {
+        if (signal && signal.aborted) throw abbruch();
+        const a = await engine.analyse(fens[k], nachGrenzen);
+        if (signal && signal.aborted) throw abbruch();
+        analysen[k] = pruefeAnalyse(a, fens[k]);
+        if (opts.vorabMerken && opts.vorab && typeof opts.vorab.set === 'function') opts.vorab.set(analyseSchluessel(fens[k]), a);
+        melde(++fertig, gesamt);
+      }
+      if (liste.length) {
+        // neu einordnen (alle Zuege: gegnerKlasse haengt am Vorzug) und nur wirklich geaenderte melden
+        const neu = [];
+        for (let i = 0; i < daten.length; i++) {
+          if (opts.stueckeln && i && i % STUECK_ZUEGE === 0) {
+            await pause();
+            if (signal && signal.aborted) throw abbruch();
+          }
+          neu.push(baue(i, neu));
+        }
+        neu.forEach((z, i) => {
+          if (z.klasse === eintraege[i].klasse || typeof opts.beiKorrektur !== 'function') return;
+          try { opts.beiKorrektur(z, i); } catch (e) { /* Anzeige-Fehler ignorieren */ }
+        });
+        eintraege.splice(0, eintraege.length, ...neu);
       }
     }
   } finally {
