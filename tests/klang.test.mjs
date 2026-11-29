@@ -559,7 +559,8 @@ async function testeBrowser(browser) {
     for (const name of Object.keys(KATALOG)) {
       KATALOG[name].varianten.forEach((datei, stufe) => {
         klang.stille();
-        klang.spiele(name, { stufe });
+        // T-025: im Spiel klingen die Bedienklaenge aus arcade; hier zaehlt jede Datei DIESES Pakets, also ausdruecklich
+        klang.spiele(name, { stufe, paket });
         const e = klang.protokoll().slice(-1)[0];
         n++;
         if (!e || e.aktion !== 'spielt' || e.quelle !== 'datei' || e.datei !== datei || e.paket !== paket) falsch.push({ name, datei, e });
@@ -627,11 +628,28 @@ async function testeBrowser(browser) {
     for (let i = 0; i < 200 && klang.vorrat().dekodiert < 40; i++) await pause(50);
     klang.stille(); klang.spiele('zug', { stufe: 0 });
     const spiel = zuletzt();
+    // T-025 (Flo 24.11.2026, "Arcade-Klick ueberall"): im Spiel kommen die Bedienklaenge aus arcade, die Spielklaenge
+    // aus dem gewaehlten Set. Je Screen (Partie, Lektion, Raetsel, Analyse) alle vier Bedienklaenge, danach der Zug;
+    // die erste Anfrage eines Bedienklangs holt die arcade-Datei nach (wie in der Lobby)
+    const bedienung = [];
+    for (const name of ['partie', 'lektion', 'raetsel', 'analyse']) {
+      sende('app:screen', { name, params: { botId: 'b1' } });
+      for (const k of ['klick', 'zurueck', 'schalter', 'wechsel']) {
+        klang.stille(); klang.spiele(k);
+        for (let i = 0; i < 100 && zuletzt() !== `${k}:arcade:datei`; i++) { await pause(50); klang.stille(); klang.spiele(k); }
+        bedienung.push(`${name}/${zuletzt()}`);
+      }
+      klang.stille(); klang.spiele('zug', { stufe: 0 });
+      bedienung.push(`${name}/${zuletzt()}`);
+    }
     klang.stille(); klang.setzeOrt(null);
     window.__app.setzeEinstellungen({ klangpaket: '' });
-    return { lobby, spiel, v: klang.vorrat() };
+    return { lobby, spiel, bedienung, v: klang.vorrat() };
   });
   pruefe('Holz gewaehlt: Lobby spielt arcade aus der Datei, Partie holz aus der Datei', ort.lobby === 'zug:arcade:datei' && ort.spiel === 'zug:holz:datei', ort);
+  pruefe('T-025: Holz gewaehlt, in Partie, Lektion, Raetsel und Analyse klingen klick, zurueck, schalter und wechsel aus arcade, der Zug aus holz',
+    JSON.stringify(ort.bedienung) === JSON.stringify(['partie', 'lektion', 'raetsel', 'analyse'].flatMap((s) =>
+      [...['klick', 'zurueck', 'schalter', 'wechsel'].map((k) => `${s}/${k}:arcade:datei`), `${s}/zug:holz:datei`])), ort.bedienung);
   await warteDekodiert(seite);
   await warte(300);
 

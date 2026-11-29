@@ -52,7 +52,8 @@
 //   klang.stille()                alle laufenden Stimmen sanft beenden
 //   klang.setzeOrt(ort)           'spiel' | 'lobby' | null (R26); sonst setzt ihn app:screen ueber ortVonScreen.
 //                                 In der Lobby klingt immer LOBBY_PAKET (arcade), die Wahl gilt nur im Spiel;
-//                                 null (noch kein Screen, Node) = die Wahl gilt ueberall -> aktives Paket
+//                                 null (noch kein Screen, Node) = die Wahl gilt ueberall -> aktives Paket.
+//                                 Bedienklaenge (klick, zurueck, schalter, wechsel) immer LOBBY_PAKET (T-025)
 //   ortVonScreen(name, params)    -> 'spiel' | 'lobby' (rein)
 //   klang.vorrat()                { paket, gewaehlt, ort, aktiv, dateien, dekodiert, fehlt, laedt, fremd, stimmen,
 //                                 master, kontext } (Zustand fuer Einstellungen und Tests); paket = gewaehltes und
@@ -324,6 +325,10 @@ export function ortVonScreen(name, params = {}) {
   return SPIEL_SCREENS.has(name) ? 'spiel' : 'lobby';
 }
 const ortsPaket = () => (ort === 'lobby' && paket ? LOBBY_PAKET : paket);
+// T-025 (Flo 24.11.2026, "Arcade-Klick ueberall: Ja"): die Bedienklaenge (Gruppe bedienung: klick, zurueck, schalter,
+// wechsel) kommen auch im Spiel (Partie, Lektion, Raetsel, Analyse) aus LOBBY_PAKET; das gewaehlte Set gilt dort nur fuer
+// die Spielklaenge. Derselbe Weg wie die Lobby: die arcade-Datei kommt bei Bedarf in fremd (ohne Netz geschuetzt, ladeEine)
+const paketFuer = (info) => (info && info.gruppe === 'bedienung' && paket ? LOBBY_PAKET : ortsPaket());
 let generation = 0;
 let ladeLauf = null;       // { gen, promise }
 let vorladenAn = false;
@@ -635,7 +640,7 @@ function quelle(name, args, opt, { weiter = true, tiefe = 0 } = {}) {
   if (r) return { art: 'register', fn: r.fn, args };
   const info = KATALOG[name];
   if (info) {
-    const p = opt.paket && paketVon(opt.paket) ? opt.paket : ortsPaket();
+    const p = opt.paket && paketVon(opt.paket) ? opt.paket : paketFuer(info);
     if (p) {
       const datei = variante(name, info, opt, weiter);
       const b = p === paket ? puffer.get(datei) : fremd.get(p + '/' + datei);
@@ -849,7 +854,7 @@ export async function klangProbe(name, ...rest) {
   const { args, opt } = trenne(rest);
   const info = KATALOG[name];
   if (info && !REGISTER.has(name)) {
-    const p = opt.paket && paketVon(opt.paket) ? opt.paket : ortsPaket();
+    const p = opt.paket && paketVon(opt.paket) ? opt.paket : paketFuer(info);
     if (p) await ladeEine(p, variante(name, info, opt, false));
   }
   const q = quelle(name, args, opt, { weiter: false });
