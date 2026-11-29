@@ -628,8 +628,8 @@ dadurch nie ab, und beide Spieler bekommen weiter dieselben Rätsel.
 
 1. **SQL Editor** → den ganzen Inhalt von `supabase/raetsel-duell-gesehen-schema.sql` → **Run**. Die Datei kommt
    **nach** `raetsel-duell-schema.sql` und lässt sich gefahrlos zweimal einspielen.
-2. Danach `supabase/daten-schema.sql` noch einmal einspielen, damit die Datenauskunft die gesehenen Rätsel nennt.
-3. Prüfen: den ganzen Inhalt von `supabase/raetsel-duell-gesehen-rls-test.sql` ausführen. Erwartung: kein `FEHLER:`,
+   Sie bringt die Datenauskunft (`meine_daten`) gleich mit, `daten-schema.sql` muss nicht noch einmal laufen.
+2. Prüfen: den ganzen Inhalt von `supabase/raetsel-duell-gesehen-rls-test.sql` ausführen. Erwartung: kein `FEHLER:`,
    Ende mit `ROLLBACK`.
 
 **Wichtig:** Läuft `raetsel-duell-schema.sql` noch einmal, danach `raetsel-duell-gesehen-schema.sql` wieder

@@ -76,6 +76,18 @@ const quelltexte = async () => {
 };
 const vorher = await quelltexte();
 
+// meine_daten(): Kopie in dieser Datei, saison-schema.sql und weltrang-schema.sql zeichengleich mit daten-schema.sql
+// (Lehre Kaltreview R19-saison 14.11.2026: Flo spielt nur die neue Datei ein)
+{
+  const fnMeine = (s) => { const a = s.indexOf('create or replace function public.meine_daten()'); if (a < 0) return null;
+    return s.slice(a, s.indexOf('\n$$;', s.indexOf('as $$', a)) + 4); };
+  const daten = fnMeine(lies('supabase/daten-schema.sql'));
+  pruefe('meine_daten in daten-schema.sql nennt duell_gesehen', !!daten && daten.includes("to_regclass('public.duell_gesehen')"));
+  for (const d of [VORWAERTS, 'supabase/saison-schema.sql', 'supabase/weltrang-schema.sql']) {
+    pruefe(`meine_daten in ${d} == daten-schema.sql, zeichengleich`, fnMeine(lies(d)) === daten);
+  }
+}
+
 let f = await lauf(db, VORWAERTS, lies(VORWAERTS));
 pruefe(`${VORWAERTS} laeuft`, f === null, f);
 f = await lauf(db, `${VORWAERTS} (zweites Mal)`, lies(VORWAERTS));

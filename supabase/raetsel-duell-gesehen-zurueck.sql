@@ -5,6 +5,8 @@
 -- Die Tabelle duell_gesehen bleibt bewusst stehen (kein Datenverlust beim Zurueckgehen; ein erneutes Vorwaerts nutzt
 -- sie weiter). Sie geht weiter mit dem Konto (on delete cascade). Wer sie wirklich entfernen will, danach von Hand:
 --   drop table if exists public.duell_gesehen;
+-- meine_daten() bleibt in der neuen Fassung: ihr Block "gesehen" fragt to_regclass('public.duell_gesehen') und nennt
+-- weiter, was gespeichert ist (die Tabelle bleibt ja). Nach einem drop der Tabelle entfaellt er von selbst.
 
 drop trigger if exists duell_gesehen_beim_ende on public.duelle;
 drop function if exists public.duell_gesehen_merken();
