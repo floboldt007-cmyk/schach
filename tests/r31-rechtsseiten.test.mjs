@@ -1,4 +1,4 @@
-// Rechtsseiten R31 (T-008): agb.html, agb-en.html und widerruf.html sind Entwuerfe fuer Crownmate Premium.
+// Rechtsseiten R31 (T-008): agb.html, agb-en.html, widerruf.html und (R33) widerruf-en.html sind Entwuerfe fuer Crownmate Premium.
 //   node tests/r31-rechtsseiten.test.mjs
 // Prueft ohne Browser:
 //   - keine der drei Seiten und keine Datenschutzseite nennt das Abo "Trainer" (es heisst jetzt Premium),
@@ -22,8 +22,9 @@ function pruefe(name, bedingung, info) {
   if (bedingung) { ok++; console.log('ok     ' + name); } else console.log('FEHLER ' + name + (info !== undefined ? '  -> ' + JSON.stringify(info) : ''));
 }
 
-const SEITEN = ['agb.html', 'agb-en.html', 'widerruf.html'];
-const html = Object.fromEntries(SEITEN.map((d) => [d, lies(d)]));
+const SEITEN = ['agb.html', 'agb-en.html', 'widerruf.html', 'widerruf-en.html'];
+const lesbar = (d) => { try { return lies(d); } catch (e) { return ''; } };
+const html = Object.fromEntries(SEITEN.map((d) => [d, lesbar(d)]));
 // Sichtbarer Text ohne Tags, Skripte und Stile
 const text = (s) => s.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, ' ').replace(/<[^>]+>/g, ' ')
   .replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ');
@@ -58,11 +59,20 @@ for (const d of SEITEN) {
 pruefe('agb.html: beide Preise als Platzhalter [PREIS inkl. MwSt]', platz(html['agb.html']).filter((x) => x === '[PREIS inkl. MwSt]').length === 2);
 pruefe('agb-en.html: beide Preise als Platzhalter [PRICE incl. VAT]', platz(html['agb-en.html']).filter((x) => x === '[PRICE incl. VAT]').length === 2);
 pruefe('widerruf.html: Telefonnummer nur als Platzhalter verlangt', platz(html['widerruf.html']).some((x) => /Telefonnummer/.test(x)));
+pruefe('widerruf-en.html: Telefonnummer nur als Platzhalter verlangt', platz(html['widerruf-en.html']).some((x) => /telephone number/.test(x)));
 {
   const h2 = (s) => (s.match(/<h2>/g) || []).length;
   pruefe('agb.html und agb-en.html: gleich viele Abschnitte und Platzhalter',
     h2(html['agb.html']) === h2(html['agb-en.html']) && platz(html['agb.html']).length === platz(html['agb-en.html']).length,
     [h2(html['agb.html']), h2(html['agb-en.html']), platz(html['agb.html']).length, platz(html['agb-en.html']).length]);
+  // R33 (Rechtstexte-Check 29.11.2026): englische Widerrufsbelehrung, inhaltlich gleich wie die deutsche
+  pruefe('widerruf.html und widerruf-en.html: gleich viele Abschnitte, Unterabschnitte, Kaesten und Platzhalter',
+    ['<h2>', '<h3>', 'class="kasten"'].every((m) => html['widerruf.html'].split(m).length === html['widerruf-en.html'].split(m).length)
+    && platz(html['widerruf.html']).length === platz(html['widerruf-en.html']).length,
+    platz(html['widerruf-en.html']).length);
+  pruefe('widerruf-en.html: lang="en", verweist auf die deutsche Fassung, agb-en.html auf die englische',
+    /<html lang="en"/.test(html['widerruf-en.html']) && /href="widerruf\.html"/.test(html['widerruf-en.html'])
+    && /href="widerruf-en\.html"/.test(html['agb-en.html']) && /href="widerruf-en\.html"/.test(html['widerruf.html']));
 }
 
 // 3. Nicht verlinkt (ausser untereinander)
@@ -95,6 +105,17 @@ pruefe(`Positivkontrolle: die Suche sieht die App-Dateien (${app.length}, darunt
     muss.filter((m) => !w.includes(m)));
   pruefe('widerruf.html: anteiliger Betrag nur einmal (nur beim Monatsabo, nicht bei der Dauerlizenz)',
     w.split('einen angemessenen Betrag zu zahlen').length === 2);
+  // Wortlaut der englischen Muster: Anhang I der Richtlinie 2011/83/EU mit den Aenderungen 2019/2161 und 2023/2673
+  const e = text(html['widerruf-en.html']);
+  const mussEn = ['Monthly subscription Crownmate Premium', 'Lifetime licence Crownmate Premium', 'Section 356(5)', 'Section 356(6) no. 2',
+    'Model withdrawal form', 'You have the right to withdraw from this contract within 14 days without giving any reason.',
+    'from the day of the conclusion of the contract.', '(e.g. a letter sent by post or email)',
+    'You can also exercise your right of withdrawal online at', 'including its content and the date and time of its submission',
+    'I/We (*) hereby give notice that I/We (*) withdraw', '(*) Delete as appropriate.', 'you shall pay us an amount which is in proportion'];
+  pruefe('widerruf-en.html: beide Belehrungen im Wortlaut der EU-Muster, Widerrufsfunktion, anteiliger Betrag, Formular',
+    mussEn.every((m) => e.includes(m)), mussEn.filter((m) => !e.includes(m)));
+  pruefe('widerruf-en.html: anteiliger Betrag nur einmal, kein Fax (seit Richtlinie 2019/2161 gestrichen)',
+    e.split('you shall pay us an amount').length === 2 && !/\bfax\b/i.test(e));
   pruefe('keine der Seiten nennt die alte Nummer "§ 356 Abs. 4"', SEITEN.every((d) => !/356 Abs\. 4/.test(html[d])));
 }
 
