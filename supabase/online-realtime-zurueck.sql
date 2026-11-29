@@ -1,7 +1,10 @@
 -- Rueckweg fuer supabase/online-realtime-schema.sql (T-033): nimmt partien_online wieder aus der Publication
 -- supabase_realtime. Nur ausfuehren, wenn die Schema-Datei "hinzugefuegt" gemeldet hat (sonst war die Tabelle schon vorher
 -- Mitglied und etwas anderes verlaesst sich darauf). Vorher die App ohne Realtime veroeffentlichen
--- (js/konto-config.js ONLINE_REALTIME = false); die App faellt aber auch ohne das von selbst auf die Abfrage zurueck.
+-- (js/konto-config.js ONLINE_REALTIME = false). Ohne das bestaetigt der Kanal weiter das Abo, liefert aber keine
+-- Aenderungen mehr: die App bleibt dann im kurzen Takt (600 ms, solange der Gegner am Zug ist), weil der ruhige Takt erst
+-- nach einer echten Meldung gilt und hoechstens 10 s ohne neue (js/online.js STILL_MS). Zuege kommen also nicht langsamer
+-- an als ohne Realtime; nur die Klingel fehlt.
 -- Es gehen keine Daten verloren. Wiederholbar.
 
 do $$
