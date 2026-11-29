@@ -149,6 +149,31 @@ try {
         else pruefe(`${geraet}: ${name} im ersten Bild trifft den sicheren Knopf des Blatts`, t.wert === 'fertig', t);
         await zu(s);
       }
+
+      // 4. Codex-Bericht T-016 Befund 4: Textfeld hinter dem Blatt hat den Fokus, im ersten Bild Buchstabe, Backspace und Entf
+      for (const tasten of [['x'], ['Backspace'], ['Delete'], ['a', 'Backspace', 'Z']]) {
+        await bereite(s);
+        await s.evaluate(async () => {
+          let f = document.getElementById('probe-feld');
+          if (!f) {
+            f = document.createElement('input');
+            f.id = 'probe-feld'; f.type = 'text';
+            f.style.cssText = 'position:fixed;left:20px;top:340px;width:200px;height:40px;z-index:5';
+            document.getElementById('app').append(f);
+          }
+          f.value = 'abc';
+          f.focus(); f.setSelectionRange(1, 1);   // Mitte: Backspace und Entf haetten je ein Zeichen zum Loeschen
+          const { sheet } = await import('/js/ui/bauteile.js');
+          window.__blattWert = 'offen';
+          sheet({ titel: 'Probe', knoepfe: [{ text: 'Fertig', wert: 'fertig' }], abbrechen: 'abbruch' }).then((w) => { window.__blattWert = w; });
+        });
+        for (const taste of tasten) await s.keyboard.press(taste);
+        await warte(100);
+        const feld = await s.evaluate(() => ({ wert: document.getElementById('probe-feld').value, inert: document.getElementById('app').inert, blatt: !!document.querySelector('.sheet-ort:not(.weg)') }));
+        pruefe(`${geraet}: ${tasten.join('+')} im ersten Bild aendert das verdeckte Textfeld nicht`, feld.wert === 'abc' && feld.blatt && !feld.inert, feld);
+        await zu(s);
+      }
+      await s.evaluate(() => { const f = document.getElementById('probe-feld'); if (f) f.blur(); });
     } finally { await k.close(); }
   }
   pruefe('keine Seitenfehler', !seitenfehler.length, seitenfehler);

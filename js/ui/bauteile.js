@@ -243,7 +243,15 @@ export function sheet({ titel = '', text = '', knoepfe = [{ text: 'OK', wert: tr
       // Codex-Kaltreview 22.11. B1: bis zum naechsten Bild ist der Hintergrund noch nicht inert, der Fokus kann dort stehen
       // (Brettfeld). preventDefault haelt nur die Browser-Aktion an; eigene Handler dahinter (js/board.js _feldTaste) bekaemen
       // die Taste trotzdem und waehlten eine Figur. Eine Taste von hinter dem Blatt geht deshalb nicht weiter als bis hier.
-      if (e.target instanceof Element && e.target !== document.body && e.target !== document.documentElement && !ort.contains(e.target)) e.stopPropagation();
+      const dahinter = e.target instanceof Element && e.target !== document.body && e.target !== document.documentElement && !ort.contains(e.target);
+      if (dahinter) e.stopPropagation();
+      // Codex-Bericht T-016 Befund 4: steht der Fokus vor dem naechsten Bild noch in einem Textfeld hinter dem Blatt, aenderten
+      // Buchstabe, Backspace oder Entf dessen verdeckten Inhalt (stopPropagation haelt die Browser-Aktion nicht an). Solche
+      // Tasten wirken hinter dem Blatt nicht; Tab, Escape, Enter und Leertaste behandelt der Rest dieser Falle wie bisher.
+      if (dahinter && !e.ctrlKey && !e.metaKey && !e.altKey && ((e.key.length === 1 && e.key !== ' ') || e.key === 'Backspace' || e.key === 'Delete')) {
+        e.preventDefault();
+        return;
+      }
       if (e.key === 'Escape') { e.preventDefault(); ende(abbrechen); return; }
       // Enter oder Leertaste vor dem Fokus im naechsten Bild: den Fokus jetzt setzen und die Taste dort wirken lassen, wie
       // vor F3 (sonst faellt die erste Taste ins Leere und die zweite trifft den Knopf, Kaltreview c9 Befund 1, Probe F).
