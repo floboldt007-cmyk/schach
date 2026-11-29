@@ -33,7 +33,8 @@
 //       Befund 4: vorher wurde der ganze Koerper gepuffert, bevor die Groesse zaehlte) -> 413.
 //       Ohne freigegebene Preise (ABO_STRIPE_PLAN und ABO_STRIPE_PREIS leer) schaltet der Webhook nichts frei: 500,
 //       Stripe wiederholt, bis Flo sie gesetzt hat (Codex-Pruefung 29.11.2026 Befund 5: vorher galt dann jedes Abo).
-//       umgebung: { STRIPE_WEBHOOK_SECRET, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, ABO_STRIPE_PLAN und/oder ABO_STRIPE_PREIS }
+//       umgebung: { STRIPE_WEBHOOK_SECRET, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, ABO_STRIPE_PLAN und/oder ABO_STRIPE_PREIS,
+//                   ABO_STRIPE_RK (nur fuer Rueckbuchungen: laedt die Charge nach, Recht "Charges: Lesen") }
 //       405 kein POST, 413 zu gross, 400 Signatur oder JSON falsch (Stripe zeigt den Fehler im Dashboard),
 //       200 verbucht oder bewusst ignoriert, 500 Konfiguration fehlt oder Datenbank nicht erreichbar (Stripe
 //       wiederholt die Zustellung bis zu 3 Tage). Die Antwort enthaelt nie Geheimnisse oder personenbezogene Daten.
@@ -186,8 +187,13 @@ function aboDerRechnung(r) {
     || ausZeile || null;
 }
 
-// Erstattungen und Rueckbuchungen verweisen auf eine Charge. Stripe kann Charge und Rechnung im Ereignis erweitert
-// mitsenden; fuer nicht erweiterte Objekte wird zusaetzlich unsere subscription_id-Metadatenkonvention gelesen.
+// Erstattungen und Rueckbuchungen verweisen auf eine Charge. Im echten Webhook kommt sie NICHT erweitert (Kaltreview
+// #334, 29.11.2026): charge.refunded traegt customer, aber keine Abo-ID (invoice nur als ID, ab API 2025-03-31 gar
+// nicht), und ein Dispute nennt die Charge nur als ID. Deshalb: Die Abo-ID ist bei charge.* freiwillig, zugeordnet
+// wird ueber kunde_id (abo_stripe_ereignis). Steht doch eine Abo-ID da (erweitert oder unsere Metadaten), schuetzt sie
+// in abo_wende_an davor, dass die Erstattung eines ANDEREN Abos Premium nimmt ('fremdes_abo'). Die Charge eines
+// Disputes laedt verarbeite() vorher nach (ladeDisputeCharge). Einmalkaeufe der Werkstatt legen keinen Stripe-Kunden
+// an (Gast-Checkout), ihre Erstattung hat also keinen customer und wird hier als 'kein_kunde' ignoriert.
 function zahlungsBezug(o) {
   const charge = o.object === 'charge' ? o : (o.charge && typeof o.charge === 'object' ? o.charge : o);
   const rechnung = charge.invoice && typeof charge.invoice === 'object' ? charge.invoice : null;
@@ -277,12 +283,35 @@ export function auswerten(e, erlaubt = null) {
       bis = erstellt;
     }
   }
-  if (e.type.startsWith('charge.') && !abo) return { ignoriert: 'kein_abo' };
   if (abo != null && !MUSTER.sub.test(abo)) return { ignoriert: 'form' };
   if (!bis) return { ignoriert: 'keine_periode' };
   return {
     daten: { ereignis_id: e.id, typ: e.type, erstellt, kunde_id: kunde, abo_id: abo, nutzer, status, gueltig_bis: bis, plan },
   };
+}
+
+// Ein Dispute nennt seine Charge nur als ID. Mit dem eingeschraenkten Schluessel der Kasse (Recht "Charges: Lesen")
+// wird sie nachgeladen und ins Ereignis gesetzt; erst dann kennt auswerten() den Kunden.
+// -> { ereignis } | { antwort } (Fehler: Stripe wiederholt die Zustellung)
+export const MUSTER_CHARGE = /^(ch|py)_[A-Za-z0-9]{1,200}$/;
+export async function ladeDisputeCharge(ereignis, rk, f) {
+  const o = ereignis && ereignis.data && ereignis.data.object;
+  if (!ereignis || typeof ereignis.type !== 'string' || !ereignis.type.startsWith('charge.dispute.')
+    || !o || typeof o.charge !== 'string') return { ereignis };
+  if (!MUSTER_CHARGE.test(o.charge)) return { ereignis };
+  if (!/^rk_(test|live)_[A-Za-z0-9]{1,300}$/.test(String(rk || '').trim()))
+    return { antwort: antwort(500, { fehler: 'Konfiguration unvollstaendig', grund: 'stripe_schluessel' }) };
+  let r = null;
+  try {
+    r = await f('https://api.stripe.com/v1/charges/' + o.charge, { method: 'GET', headers: { Authorization: 'Bearer ' + String(rk).trim() } });
+  } catch (fehler) {
+    return { antwort: antwort(502, { fehler: 'Stripe nicht erreichbar' }) };
+  }
+  if (!r || !r.ok) return { antwort: antwort(502, { fehler: 'Stripe-Fehler', status: r ? r.status : null }) };
+  let c = null;
+  try { c = await r.json(); } catch (fehler) { /* unten */ }
+  if (!c || typeof c !== 'object' || c.id !== o.charge) return { antwort: antwort(502, { fehler: 'Stripe-Antwort unklar' }) };
+  return { ereignis: { ...ereignis, data: { ...ereignis.data, object: { ...o, charge: c } } } };
 }
 
 // ---------------------------------------------------------------------------
@@ -315,9 +344,11 @@ export async function verarbeite({ methode, koerper, signatur, zuGross = false }
   if (!sig.ok) return antwort(400, { fehler: 'Signatur ungueltig', grund: sig.grund });
   let ereignis = null;
   try { ereignis = JSON.parse(koerper); } catch (f) { return antwort(400, { fehler: 'Kein JSON' }); }
-  const a = auswerten(ereignis, erlaubt);
-  if (!a.daten) return antwort(200, { ok: true, ignoriert: a.ignoriert });
   const f = holen || globalThis.fetch;
+  const geladen = TYPEN.includes(ereignis && ereignis.type) ? await ladeDisputeCharge(ereignis, umgebung.ABO_STRIPE_RK, f) : { ereignis };
+  if (geladen.antwort) return geladen.antwort;
+  const a = auswerten(geladen.ereignis, erlaubt);
+  if (!a.daten) return antwort(200, { ok: true, ignoriert: a.ignoriert });
   let r = null;
   try {
     r = await f(`${basis}/rest/v1/rpc/abo_stripe_ereignis`, {

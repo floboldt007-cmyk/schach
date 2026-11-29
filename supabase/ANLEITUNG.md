@@ -877,7 +877,10 @@ der Eltern geben, das mit der Fachperson klären und dann Texte und Altersfrage 
      Kündigungsschaltfläche „Verträge hier kündigen“ (§ 312k BGB); Stand: Rechtsprüfung 05.11.2026 im Vault.
      Dazu Stripe-Belege per E-Mail einschalten.
    - **Eingeschränkter Schlüssel:** **Entwickler > API-Schlüssel > Eingeschränkten Schlüssel erstellen**, Name zum
-     Beispiel `crownmate-abo-kasse`, nur **Checkout Sessions: Schreiben**, alles andere **Keine**. Den Wert
+     Beispiel `crownmate-abo-kasse`, nur **Checkout Sessions: Schreiben** und **Charges: Lesen**, alles andere **Keine**.
+     „Charges: Lesen“ braucht der Webhook: Eine Rückbuchung nennt ihre Zahlung nur als Nummer, der Webhook lädt sie
+     damit nach und erkennt so das Konto (Kaltreview #334, 29.11.2026). Ohne das Recht antwortet er Stripe bei einer
+     Rückbuchung mit 502, und Stripe wiederholt die Zustellung bis zu 3 Tage. Den Wert
      (`rk_test_...`) nur in Schritt 8 eintragen, nie in Dateien oder Chats.
    **Wichtig: In Stripe keinen Einmal-Zahlungslink anlegen** und dem Abo keinen einmaligen Preis geben, auch nicht zum
    Ausprobieren. Der Abo-Webhook verschluckt einen Einmalkauf: Er antwortet Stripe mit „ok“, verbucht aber nichts. Die
@@ -999,6 +1002,33 @@ Store-Hülle (Capacitor) braucht das Abo deshalb später einen eigenen Weg (z. B
 Stores und das Web zusammenführt); bis dahin dort den Kauf-Knopf nicht anbieten. Die Regeln ändern sich: vor dem
 Store-Start aktuell prüfen.
 
+### Rückweg Abo (Kaltreview #334, 29.11.2026)
+
+Nur so weit zurückgehen, wie nötig. Die Schritte sind in dieser Reihenfolge gedacht.
+
+1. **Kauf-Knopf aus** (Notschalter, wirkt sofort): **Table Editor > produkte > trainer > `aktiv` = `false`**.
+2. **Kasse abschalten:** `npx supabase functions delete abo-kasse`. Wieder an: `npx supabase functions deploy abo-kasse`.
+3. **Webhook abschalten:** In Stripe das Webhook-Ziel **deaktivieren**, dann `npx supabase functions delete stripe-webhook`.
+   Solange kommt kein Ereignis an (auch keine Kündigung aus dem Kundenportal). Wieder an: deploy wie in Schritt 6, Ziel
+   aktivieren, und mit Claude prüfen, ob Ereignisse aus der Pause nachgeholt werden müssen.
+4. **Kündigen und Widerrufen** (`abo-beenden`) nur abschalten, wenn es **kein** laufendes Abo gibt: Der Kündigungsknopf
+   muss nach § 312k BGB erreichbar bleiben. Dann `npx supabase functions delete abo-beenden`.
+5. **SQL zurück** (SQL Editor):
+   - Erst die Nachweise sichern: `select * from public.abo_vorgaenge;` als CSV exportieren.
+   - `supabase/abo-kuendigung-312k-zurueck.sql`, danach `supabase/abo-beenden-zurueck.sql` (in dieser Reihenfolge).
+   - `supabase/abo-schema.sql`: die vorige Fassung einspielen,
+     https://github.com/floboldt007-cmyk/schach/blob/3c5562213ca63238a7fe0713f61a24e812dda4dd/supabase/abo-schema.sql
+     (dort **Raw**, alles kopieren, im SQL Editor ausführen). Die neuen Spalten (`status_vor_streit`,
+     `gueltig_bis_vor_streit`) und der Lösch-Auslöser für Stripe-Kennungen bleiben stehen, die alte Fassung stört sich
+     nicht daran, und es gehen keine Daten verloren. Ein Abo im Zustand `strittig` gibt danach kein Premium, bis Stripe
+     ein neues Ereignis schickt.
+   - Geprüft in PGlite (29.11.2026): Rückweg 312k und abo-beenden mit Neu-Einspielen (`tests/server-abo-sql.test.mjs`),
+     alte `abo-schema.sql` über die neue und die neue wieder darüber, danach `abo-rls-test.sql` grün.
+6. **Secrets** (nur wenn du alles aufgibst): `npx supabase secrets unset ABO_STRIPE_RK ABO_STRIPE_PREIS ABO_STRIPE_PLAN STRIPE_WEBHOOK_SECRET`.
+   In Stripe den eingeschränkten Schlüssel löschen.
+
+Laufende Abos bleiben bei jedem Schritt in Stripe bestehen und lassen sich dort kündigen oder erstatten.
+
 ## Kündigen und Widerrufen (Pflichtknöpfe, Stand 06.11.2026)
 
 Gesetz: „Verträge hier kündigen“ (§ 312k BGB) und in den ersten 14 Tagen „Vertrag widerrufen“ (§ 356a BGB), jeweils mit
@@ -1018,7 +1048,7 @@ Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft. Reihenfolge:
 2. **API-Schlüssel:** In Resend **API Keys > Create**, Recht nur **Sending access**, nur für die Domain `crownmate.de`.
    Der Wert beginnt mit `re_` und gehört nur in Schritt 4, nie in Dateien oder Chats.
 3. **Stripe-Schlüssel erweitern:** Den eingeschränkten Schlüssel `crownmate-abo-kasse` bearbeiten und zusätzlich
-   **Subscriptions: Schreiben**, **Charges: Lesen** und **Refunds: Schreiben** geben (für Kündigen, Widerruf und die
+   **Subscriptions: Schreiben** und **Refunds: Schreiben** geben (**Charges: Lesen** hat er schon aus dem Abo-Schritt 4) (für Kündigen, Widerruf und die
    anteilige Erstattung nach § 357a Abs. 2 BGB). Alles andere bleibt **Keine**.
 4. **Geheimnisse setzen** (Terminal im Repo-Ordner):
    `npx supabase secrets set RESEND_API_KEY=re_...`,
