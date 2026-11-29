@@ -278,14 +278,16 @@ function istVoll(e) {
   return e && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || e.code === 1014);
 }
 
-// Schreibt; bei vollem Speicher werden die aeltesten Analysen geopfert und erneut versucht.
-// Scheitert es trotzdem, kommt das Ereignis speicher:fehler.
+// Schreibt; bei vollem Speicher geht zuerst der Vorab-Speicher (js/vorab-speicher.js, laesst sich jederzeit neu
+// rechnen), erst danach werden die aeltesten Analysen geopfert und erneut versucht (Kaltreview 42, 29.11.: vorher
+// blieb der Vorab-Speicher stehen und Spielanalysen gingen). Scheitert es trotzdem, kommt das Ereignis speicher:fehler.
 function schreib(k, v) {
   return schreibText(k, JSON.stringify(v));
 }
 
 function schreibText(k, t) {
   let grund = 'voll';
+  let vorabGeprueft = k === VORAB_SCHLUESSEL;
   for (let versuch = 0; versuch < 30; versuch++) {
     try {
       sp().setItem(k, t);
@@ -294,6 +296,12 @@ function schreibText(k, t) {
       if (!istVoll(e)) {
         grund = 'fehler';
         break;
+      }
+      if (!vorabGeprueft) {
+        vorabGeprueft = true;
+        let da = false;
+        try { da = sp().getItem(VORAB_SCHLUESSEL) != null; } catch (e2) { /* egal */ }
+        if (da) { entferne(VORAB_SCHLUESSEL); continue; }
       }
       if (!entferneAeltesteReview(k)) break;
     }

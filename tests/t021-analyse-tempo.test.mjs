@@ -5,8 +5,8 @@ import { Chess } from '../vendor/chess/chess.js';
 import * as R from '../js/review.js';
 import { analysierePartie, bewerteZug, analyseSchluessel, ANALYSE_KNOTEN } from '../js/review.js';
 import { leseInfo, suchGrund } from '../js/engine.js';
-import { erstelleVorabSpeicher, VORAB_SCHLUESSEL, VORAB_MAX, VORAB_PV } from '../js/vorab-speicher.js';
-import { setzeSpeicher, setzeZurueck } from '../js/storage.js';
+import { erstelleVorabSpeicher, VORAB_SCHLUESSEL, VORAB_MAX, VORAB_GESPEICHERT, VORAB_PV } from '../js/vorab-speicher.js';
+import { setzeSpeicher, setzeZurueck, speicherePartie, hatReview, ladePartien } from '../js/storage.js';
 
 let ok = 0;
 let fehler = 0;
@@ -136,7 +136,8 @@ pruefe('ANALYSE_KNOTEN ist gesetzt', Number.isInteger(ANALYSE_KNOTEN) && ANALYSE
   v3.set('a', { lines: [{ eval: { cp: 2, mate: null }, pv: [] }] });
   v3.set('d', { lines: [{ eval: { cp: 3, mate: null }, pv: [] }] });
   pruefe('Vorab-Speicher: Deckel wirft die aelteste Stellung (b) raus', v3.size === 3 && !v3.get('b') && v3.get('a') && v3.get('d'), [...v3.entries()].map((x) => x[0]));
-  pruefe('Vorab-Speicher: Standard-Deckel', Number.isInteger(VORAB_MAX) && VORAB_MAX >= 300 && VORAB_MAX <= 1000, VORAB_MAX);
+  pruefe('Vorab-Speicher: Standard-Deckel im Arbeitsspeicher', Number.isInteger(VORAB_MAX) && VORAB_MAX >= 300 && VORAB_MAX <= 1000, VORAB_MAX);
+  pruefe('Vorab-Speicher: Standard-Deckel auf dem Geraet', Number.isInteger(VORAB_GESPEICHERT) && VORAB_GESPEICHERT >= 121 && VORAB_GESPEICHERT <= 190, VORAB_GESPEICHERT);
   // clear loescht auch den Schluessel
   v2.clear();
   pruefe('Vorab-Speicher: clear leert Speicher und Schluessel', v2.size === 0 && !s.m.has(VORAB_SCHLUESSEL));
@@ -162,6 +163,97 @@ pruefe('ANALYSE_KNOTEN ist gesetzt', Number.isInteger(ANALYSE_KNOTEN) && ANALYSE
   vo.set('q', { lines: [{ eval: { cp: 1, mate: null }, pv: [] }] });
   vo.sichere();
   pruefe('Vorab-Speicher: ohne Speicher nur im Arbeitsspeicher', vo.size === 1);
+}
+
+// ---------- Voller Speicher: der Vorab-Speicher weicht vor den Spielanalysen (Kaltreview 42, 29.11.) ----------
+// Nachbau von 42: 6 Partien mit Analyse, dann fuellt der Vorab-Speicher den Rest, dann kommt die 7. Partie.
+// Vorher blieb der neu rechenbare Vorab-Speicher stehen und eine Spielanalyse ging verloren (6/7).
+{
+  // echte Stellungen aus Zufallspartien, je Stellung 2 Linien mit 10 Zuegen pv (wie VORAB_PV)
+  const stellungen = (n) => {
+    const aus = []; let seed = 7;
+    const zufall = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+    while (aus.length < n) {
+      const c = new Chess();
+      for (let i = 0; i < 80 && !c.isGameOver() && aus.length < n; i++) {
+        const z = c.moves({ verbose: true });
+        c.move(z[Math.floor(zufall() * z.length)]);
+        aus.push(c.fen());
+      }
+    }
+    return aus;
+  };
+  const analyse = (fen) => {
+    const pv = Array.from({ length: 10 }, (_, i) => ['e2e4', 'g8f6', 'b1c3', 'd7d5', 'f1b5'][i % 5]);
+    return { fen, turn: fen.split(' ')[1], depth: 12, bestmove: 'e2e4', ende: null, gewinner: null, grund: 'knoten', knotenGrenze: ANALYSE_KNOTEN,
+      lines: [{ multipv: 1, depth: 12, eval: { cp: 34, mate: null }, pv }, { multipv: 2, depth: 12, eval: { cp: 12, mate: null }, pv }] };
+  };
+  // Groesse des vollen Vorab-Speichers: deutlich unter 100.000 Zeichen
+  const sg = fakeSpeicher();
+  const vg = erstelleVorabSpeicher({ speicher: sg, verzoegerungMs: 0 });
+  for (const f of stellungen(VORAB_MAX)) vg.set(analyseSchluessel(f), analyse(f));
+  const groesse = sg.getItem(VORAB_SCHLUESSEL).length;
+  pruefe(`Vorab-Speicher voll (${VORAB_MAX} Stellungen, ${VORAB_GESPEICHERT} davon auf dem Geraet) bleibt unter 100.000 Zeichen`,
+    groesse < 100000 && vg.size > VORAB_GESPEICHERT, { groesse, size: vg.size });
+
+  let t = 0;
+  const partie = () => { t++; return { datum: new Date(Date.UTC(2026, 9, 16, 10, 0, t)).toISOString(), botId: 'benno', botStufe: 1,
+    spielerFarbe: 'w', zuege: Array.from({ length: 20 }, () => 'e2e4'), san: ['e4'], ergebnis: 'sieg', grund: 'matt',
+    hinweise: 0, zuruecknahmen: 0, liveKlassen: ['buch'], genauigkeit: 90 }; };
+  const gross = { zuege: Array.from({ length: 10 }, (_, i) => ({ ply: i, farbe: 'w', klasse: 'gut', coach: 'x'.repeat(2000) })) };
+  // Grenze: 6 Partien mit Analyse plus ein voller Vorab-Speicher passen gerade, die 7. Partie nicht mehr
+  const s = fakeSpeicher(Infinity);
+  setzeSpeicher(s);
+  const ids = [];
+  for (let i = 0; i < 6; i++) ids.push(speicherePartie(partie(), gross).partie.id);
+  const v = erstelleVorabSpeicher({ speicher: s, verzoegerungMs: 0 });
+  for (const f of stellungen(VORAB_MAX)) v.set(analyseSchluessel(f), analyse(f));
+  const belegt = [...s.m.values()].reduce((n, x) => n + x.length, 0);
+  const s2 = fakeSpeicher(belegt + 1000);
+  for (const [k, x] of s.m) s2.m.set(k, x);
+  setzeSpeicher(s2);
+  const vorher = ids.filter(hatReview).length;
+  const vorabVorher = s2.m.has(VORAB_SCHLUESSEL);
+  ids.push(speicherePartie(partie(), gross).partie.id);
+  const nachher = ids.filter(hatReview).length;
+  pruefe('voller Speicher: vorher 6 Partien mit Analyse und Vorab-Speicher', vorher === 6 && vorabVorher, { vorher, vorabVorher });
+  pruefe('voller Speicher: 7. Partie kostet keine Spielanalyse (Vorab-Speicher weicht zuerst)', nachher === 7, { nachher, vorab: s2.m.has(VORAB_SCHLUESSEL) });
+  pruefe('voller Speicher: der Vorab-Speicher ist dafuer weg', !s2.m.has(VORAB_SCHLUESSEL));
+  pruefe('voller Speicher: alle 7 Partien da', ladePartien().length === 7, ladePartien().length);
+  // der Vorab-Speicher schreibt danach wieder, aber nur in den freien Rest und ohne eine Analyse zu nehmen
+  v.sichere();
+  pruefe('voller Speicher: erneutes Sichern des Vorab-Speichers nimmt keine Analyse', ids.filter(hatReview).length === 7);
+}
+
+// ---------- Lange Partien bleiben warm (Orchestrator 29.11.: reicht der Deckel fuer 120 Halbzuege?) ----------
+{
+  // legale Zufallspartie mit genau n Halbzuegen (Saat weiterdrehen, bis eine so lange haelt)
+  const partieMit = (n, saat) => {
+    for (let s = saat; ; s++) {
+      let seed = s; const zufall = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+      const c = new Chess(); const zuege = [];
+      while (zuege.length < n && !c.isGameOver()) { const z = c.moves({ verbose: true }); zuege.push(c.move(z[Math.floor(zufall() * z.length)]).lan); }
+      if (zuege.length === n) return zuege;
+    }
+  };
+  const lauf = new FakeEngine();
+  // wie fensVon, aber mit Umwandlung (Zufallspartien wandeln um)
+  const fensMit = (zuege) => { const c = new Chess(); const f = [c.fen()]; for (const z of zuege) { c.move({ from: z.slice(0, 2), to: z.slice(2, 4), promotion: z[4] }); f.push(c.fen()); } return f; };
+  const spiele = async (v, zuege) => { for (const f of fensMit(zuege)) v.set(analyseSchluessel(f), await lauf.analyse(f, { depth: 14, multipv: 2, nodes: ANALYSE_KNOTEN })); };
+  const neuSuchen = async (v, zuege) => { const e = new FakeEngine(); await analysierePartie(e, zuege, { tiefe: 14, vorab: v, vorabMinTiefe: 14 }); return e.aufrufe.length; };
+  const s = fakeSpeicher();
+  const v = erstelleVorabSpeicher({ speicher: s, verzoegerungMs: 0 });
+  const alt1 = partieMit(80, 11), alt2 = partieMit(80, 23), mittel = partieMit(120, 37), lang = partieMit(200, 51);
+  await spiele(v, alt1); await spiele(v, alt2);
+  await spiele(v, mittel);
+  pruefe('120 Halbzuege nach zwei frueheren Partien: Analyse ohne neue Suche', await neuSuchen(v, mittel) === 0);
+  const vNeu = erstelleVorabSpeicher({ speicher: s, verzoegerungMs: 0 });
+  pruefe('120 Halbzuege nach dem Neuladen: Analyse ohne neue Suche', await neuSuchen(vNeu, mittel) === 0, vNeu.size);
+  await spiele(v, lang);
+  pruefe('200 Halbzuege in derselben Sitzung: Analyse ohne neue Suche', await neuSuchen(v, lang) === 0);
+  const vNeu2 = erstelleVorabSpeicher({ speicher: s, verzoegerungMs: 0 });
+  const nach = await neuSuchen(vNeu2, lang);
+  pruefe(`200 Halbzuege nach dem Neuladen: nur der Anfang neu (hoechstens ${201 - VORAB_GESPEICHERT} Stellungen)`, nach > 0 && nach <= 201 - VORAB_GESPEICHERT, nach);
 }
 
 // ---------- Alles loeschen nimmt den Vorab-Speicher mit ----------

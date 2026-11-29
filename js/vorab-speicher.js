@@ -2,7 +2,7 @@
 // Vorher war app.vorab eine Map nur im Arbeitsspeicher und wurde bei jeder neuen Partie geleert; Verlauf, Neuladen
 // und Nachholen rechneten deshalb immer kalt (Diagnose I 27.11.: kalt 58 s, mit vollem Vorab 0,17 s je Partie).
 //
-//   const v = erstelleVorabSpeicher({ speicher = localStorage, max = VORAB_MAX, verzoegerungMs = 800 })
+//   const v = erstelleVorabSpeicher({ speicher = localStorage, max = VORAB_MAX, gespeichert = VORAB_GESPEICHERT, verzoegerungMs = 800 })
 //   v.get(schluessel) / v.set(schluessel, analyse) / v.clear() / v.size / v.entries() / v.sichere()
 //   Schluessel = analyseSchluessel(fen) aus review.js (wie bisher bei der Map).
 //
@@ -15,9 +15,15 @@
 //   bleibt die volle Analyse.
 // - Schreiben gebuendelt (verzoegerungMs) und beim Verlassen der Seite (pagehide). Ist der Speicher voll, werden nur
 //   eigene alte Eintraege geopfert, nie Spielanalysen oder andere Daten; klappt es dann nicht, bleibt es still im
-//   Arbeitsspeicher. Ohne localStorage (privates Fenster) arbeitet er nur im Arbeitsspeicher.
+//   Arbeitsspeicher. Ohne localStorage (privates Fenster) arbeitet er nur im Arbeitsspeicher. Umgekehrt weicht er
+//   selbst als Erstes, wenn andere Daten keinen Platz finden (storage.js schreibText).
+// - Zwei Deckel (Kaltreview 42, 29.11.): im Arbeitsspeicher VORAB_MAX = 500 Stellungen, damit auch eine sehr lange
+//   laufende Partie (bis 499 Halbzuege) am Ende ohne Neurechnen analysiert wird. Auf das Geraet kommen nur die
+//   neuesten VORAB_GESPEICHERT = 150 (rund 77.700 Zeichen statt 258.200 bei 500): nach dem Neuladen bleibt eine
+//   Partie bis 149 Halbzuege ganz warm, eine laengere rechnet nur ihren Anfang nach.
 export const VORAB_SCHLUESSEL = 'schach-arena:vorab';
 export const VORAB_MAX = 500;
+export const VORAB_GESPEICHERT = 150;
 export const VORAB_PV = 10;
 const FORMAT = 1;
 
@@ -42,7 +48,8 @@ function standardSpeicher() {
   try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (e) { return null; }
 }
 
-export function erstelleVorabSpeicher({ speicher = standardSpeicher(), max = VORAB_MAX, verzoegerungMs = 800 } = {}) {
+export function erstelleVorabSpeicher({ speicher = standardSpeicher(), max = VORAB_MAX, gespeichert = VORAB_GESPEICHERT,
+  verzoegerungMs = 800 } = {}) {
   const m = new Map();
   let zeitgeber = null;
 
@@ -61,7 +68,9 @@ export function erstelleVorabSpeicher({ speicher = standardSpeicher(), max = VOR
   function sichere() {
     if (zeitgeber) { clearTimeout(zeitgeber); zeitgeber = null; }
     if (!speicher) return;
-    let liste = [...m].map(([k, a]) => [k, kompakt(a)]);
+    // nur die neuesten "gespeichert" Stellungen (die Map haelt die Reihenfolge: neueste hinten)
+    const n = Math.max(0, Math.min(gespeichert, m.size));
+    let liste = [...m].slice(m.size - n).map(([k, a]) => [k, kompakt(a)]);
     // voll: nur eigene alte Eintraege opfern (halbieren), hoechstens ein paar Mal
     for (let versuch = 0; versuch < 4; versuch++) {
       try {
