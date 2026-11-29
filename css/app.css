@@ -241,12 +241,13 @@ html[data-koordinaten="aus"] .brett .koord { display: none; }
 
 /* ---------- Rueckfrage-Dialog ---------- */
 .dialog-ort { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; background: var(--schleier);
-  animation: overlay-ein .2s ease-out both; }
-/* Beim Zuklappen (200 ms bis zum Entfernen) klickt man schon durch; sonst schluckt der Schleier den ersten Tipp aufs Brett
-   (Funktionsprobe 12.11.2026, tests/dialog-zuklappen.test.mjs) */
-.dialog-ort.weg { animation: blase-weg .2s ease-in both; pointer-events: none; }
+  animation: overlay-ein var(--bew-karte) var(--kurve-kommt) both; }
+/* Beim Zuklappen (BEW.geht mal Tempo bis zum Entfernen, js/app.js frage) klickt man schon durch; sonst schluckt der Schleier
+   den ersten Tipp aufs Brett (Funktionsprobe 12.11.2026, tests/dialog-zuklappen.test.mjs) */
+.dialog-ort.weg { animation: blase-weg var(--bew-geht) var(--kurve-geht) both; pointer-events: none; }
+/* Bewegungsregel R32 (css/tokens.css): kommt mit gleiten, ohne Ueberschwingen */
 .dialog { width: min(100%, 440px); padding: 22px 20px 18px; display: grid; gap: 12px; background: var(--flaeche); border-radius: var(--r-l);
-  border-color: var(--linie); box-shadow: var(--s3); animation: karte-ein .35s cubic-bezier(.2, 1.3, .4, 1) both; }
+  border-color: var(--linie); box-shadow: var(--s3); animation: karte-ein var(--bew-karte) var(--kurve-kommt) both; }
 .dialog h2 { margin: 0; font-family: var(--display); font-size: 22px; font-weight: var(--gw-titel); letter-spacing: -.02em; }
 .dialog p { margin: 0; color: var(--text-2); white-space: pre-line; }
 .dialog-knoepfe { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 6px; }
@@ -259,9 +260,9 @@ html[data-koordinaten="aus"] .brett .koord { display: none; }
 html[data-screen="partie"] .toast-ort { top: calc(8px + env(safe-area-inset-top)); bottom: auto; }
 .toast { max-width: min(100%, 520px); padding: 12px 18px; border-radius: 14px; font-weight: 700; font-size: 15px; text-align: center;
   background: var(--tinte); color: var(--auf-tinte); border: 1px solid transparent; box-shadow: var(--s3);
-  animation: toast-ein .3s cubic-bezier(.2, 1.3, .4, 1) both; }
+  animation: toast-ein var(--bew-karte) var(--kurve-kommt) both; }
 .toast.fehler { background: var(--warn); color: #FFFFFF; }
-.toast.weg { animation: blase-weg .3s ease-in both; }
+.toast.weg { animation: blase-weg var(--bew-geht) var(--kurve-geht) both; }
 @keyframes toast-ein { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }
 
 /* ---------- Brettfarben (Einstellung): seit dem Premium-Umbau in css/tokens.css ---------- */
@@ -289,7 +290,7 @@ html[data-screen="partie"] .toast-ort { top: calc(8px + env(safe-area-inset-top)
   display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 16px; border-radius: 18px;
   background: var(--flaeche); color: var(--text); border: 1px solid var(--linie);
   box-shadow: var(--s3);
-  animation: update-ein .35s cubic-bezier(.2, 1.3, .4, 1) both; }
+  animation: update-ein var(--bew-karte) var(--kurve-kommt) both; }
 .update-hinweis .u-text { font-weight: 750; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .update-hinweis .knopf { min-height: 44px; padding: 0 14px; font-size: 15px; }
 .update-hinweis .icon-knopf { width: 44px; height: 44px; }
@@ -335,7 +336,7 @@ html[data-screen="partie"] .toast-ort { top: calc(8px + env(safe-area-inset-top)
 
 /* Coach-Zusatz (buehne.coachZusatz): hoechstens zwei Zeilen unter dem Coach-Satz */
 .c-zusatz { grid-column: 2 / -1; min-width: 0; font-size: 14px; line-height: 1.35; color: var(--text);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: zusatz-ein .25s ease-out both; }
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: zusatz-ein var(--bew-zustand) var(--kurve-kommt) both; }
 .c-zusatz[data-art="gut"] { color: var(--kt-bester); font-weight: 750; }
 .c-zusatz[data-art="leise"] { color: var(--text-2); }
 .c-zusatz[data-art="gross"] { font-family: var(--display); font-size: 16px; font-weight: var(--gw-titel); color: var(--text); }

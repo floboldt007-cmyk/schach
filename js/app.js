@@ -72,7 +72,7 @@ import { icon, spielSymbol } from './ui/icons.js';
 import { hoere, sende } from './ereignisse.js';
 import { waehle } from './orte.js';
 import { wendeThemaAn, themaVon, aktuellesThema, floAvatar } from './thema.js';
-import { setzeBewegung, starteDruck, anim, tempo } from './bewegung.js';
+import { setzeBewegung, starteDruck, anim, tempo, BEW } from './bewegung.js';
 import { toast, toastLeeren, schliesseSheet, schluckeFolgeKlick } from './ui/bauteile.js';
 import { setzeSprache, geraeteSprache, SPRACHEN, t } from './sprache.js';
 import './sprachen/allgemein.js';
@@ -351,7 +351,8 @@ function frage({ titel = '', text = '', knoepfe = [{ text: 'OK', wert: true, art
       ort.classList.add('weg');
       ort.inert = true;
       ort.setAttribute('aria-hidden', 'true');
-      setTimeout(() => ort.remove(), 200);
+      // so lange wie .dialog-ort.weg (--bew-geht, Bewegungsregel R32); bei Tempo 0 sofort
+      setTimeout(() => ort.remove(), Math.round(BEW.geht * tempo()));
       if (offenerDialog && offenerDialog.ort === ort) offenerDialog = null;
       // Fokus zurueck, wo er vorher war
       if (vorherFokus && vorherFokus.isConnected && typeof vorherFokus.focus === 'function') {
@@ -863,6 +864,10 @@ async function zeigeScreen(name, params, hash, { wiederherstellen = false } = {}
     zeigeReiter(null);
     return;
   }
+  // Bildschirmwechsel blendet weich ein statt hart zu schneiden (R32, T-030, Flo 28.11.: "clean wie Apple"). Nur Deckkraft:
+  // ein transform am #app waere fuer jedes position:fixed darin der Bezug und verschoebe Messungen (Brett-Rechteck) waehrend
+  // des Einblendens. anim() rechnet das Tempo ein, bei Tempo 0 steht der Screen sofort; ohne fill bleibt nichts haengen.
+  anim(root, [{ opacity: 0 }, { opacity: 1 }], { d: BEW.kommt, k: 'gleiten' });
   richteSprunglinkEin(root);
   const gemerkt = wiederherstellen && scrollMerker.get(tiefe + '|' + hash);
   if (gemerkt) stelleScrollHer(root, nr, gemerkt);

@@ -21,6 +21,16 @@
   --kopf-hoehe-partie: 76px;
   /* Animationstempo (js/bewegung.js setzt es: langsam 1.5, normal 1, schnell 0.6, aus 0) */
   --tempo: 1;
+  /* EINE Bewegungsregel fuer Bedienteile (R32, T-030; Flo 26.11.: "clean wie Apple, nicht zu schnell, nicht ruckartig").
+     Vorbild ist das Blatt von unten: kommt mit gleiten, geht kuerzer, nie Ueberschwingen; Federn bleiben Brett und Feier.
+     js/bewegung.js BEW nennt dieselben Zahlen (tests/r32-bewegung-regel.test.mjs haelt beide gleich). */
+  --bew-kommt: calc(480ms * var(--tempo));   /* Grosses kommt: Blatt, Bildschirm, Figur beim Abspielen */
+  --bew-karte: calc(320ms * var(--tempo));   /* Kleines kommt: Dialog, Meldung, Hinweis, Coach-Karte */
+  --bew-geht: calc(200ms * var(--tempo));    /* alles geht: kuerzer als es kam */
+  --bew-zustand: calc(200ms * var(--tempo)); /* Farbe, Groesse, Marke, Balken */
+  --kurve-kommt: var(--gleiten);
+  --kurve-geht: var(--sanft);
+  --kurve-zustand: var(--sanft);
 }
 @media (max-width: 700px) {
   :root { --rand: 16px; --kopf-hoehe: 64px; --kopf-hoehe-partie: 52px; }
