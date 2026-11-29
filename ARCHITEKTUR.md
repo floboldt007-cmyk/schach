@@ -1817,9 +1817,9 @@ Datenbank und geht beim naechsten Oeffnen weiter. Echtzeit per Abfrage ueber RES
 ist, keine Bibliothek). Seit T-033 (28.11.2026) dazu die Realtime-Klingel `js/online-realtime.js`: eigener schlanker
 WebSocket-Client (Phoenix-Protokoll vsn 1.0.0, kein supabase-js), Postgres Changes auf `partien_online` fuer genau eine
 Partie; jede Meldung loest sofort eine normale Abfrage aus (die Zeile kommt weiter per REST, Pruefungen unveraendert),
-der 2-s-Takt genuegt als Kontrolle erst, wenn ueber den stehenden Kanal eine echte Aenderung angekommen ist, und nur
-bis 10 s ohne neue Meldung (`STILL_MS`; "bereit" allein beweist keine Zustellung). Faellt der Kanal aus oder schweigt er,
-gilt sofort wieder der kurze Takt. Schalter
+bei stehendem Kanal genuegt der 2-s-Takt als Kontrolle. Findet diese Kontrolle einen neuen Stand, den keine Meldung
+angekuendigt hat, gilt der Kanal als taub ("bereit" allein beweist keine Zustellung) und es gilt wieder der kurze Takt, bis
+eine echte Meldung kommt; faellt der Kanal aus, sofort. Schalter
 `ONLINE_REALTIME` in `js/konto-config.js` (aus, bis `supabase/online-realtime-schema.sql` eingespielt ist). Messung:
 `node werkzeuge/zug-ankunft.mjs`.
 

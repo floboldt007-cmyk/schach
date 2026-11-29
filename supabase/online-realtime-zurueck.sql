@@ -2,9 +2,9 @@
 -- supabase_realtime. Nur ausfuehren, wenn die Schema-Datei "hinzugefuegt" gemeldet hat (sonst war die Tabelle schon vorher
 -- Mitglied und etwas anderes verlaesst sich darauf). Vorher die App ohne Realtime veroeffentlichen
 -- (js/konto-config.js ONLINE_REALTIME = false). Ohne das bestaetigt der Kanal weiter das Abo, liefert aber keine
--- Aenderungen mehr: die App bleibt dann im kurzen Takt (600 ms, solange der Gegner am Zug ist), weil der ruhige Takt erst
--- nach einer echten Meldung gilt und hoechstens 10 s ohne neue (js/online.js STILL_MS). Zuege kommen also nicht langsamer
--- an als ohne Realtime; nur die Klingel fehlt.
+-- Aenderungen mehr: die App merkt das am ersten Gegnerzug, den ihre Kontrollabfrage ohne Meldung findet (Kanal "taub",
+-- js/online.js beobachte), und bleibt danach im kurzen Takt (600 ms, solange der Gegner am Zug ist). Schlimmstenfalls kommt
+-- je Partie und Verbindung EIN Zug eine ruhige Runde (2 s) zu spaet, danach so schnell wie ohne Realtime.
 -- Es gehen keine Daten verloren. Wiederholbar.
 
 do $$

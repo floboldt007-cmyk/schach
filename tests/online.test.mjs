@@ -522,7 +522,7 @@ anmelden();
   pruefe('Realtime: Schalter an + Socket -> realtimeMoeglich() true', realtimeMoeglich());
   const aend = [];
   const n0 = zaehle();
-  const b = beobachte(ID3, { alle: 200, kurz: 20, still: 300, seit: laeuft.aktualisiert_am, partie: laeuft, beiAenderung: (p) => aend.push(p) });
+  const b = beobachte(ID3, { alle: 200, kurz: 20, seit: laeuft.aktualisiert_am, partie: laeuft, beiAenderung: (p) => aend.push(p) });
   await warte(60);
   const ws = rt.verbindungen[0];
   const join = ws?.gesendet.find((m) => m.event === 'phx_join');
@@ -532,23 +532,16 @@ anmelden();
   pruefe('Realtime: Beitritt nur fuer diese Partie, nur UPDATE, mit dem Benutzer-Token',
     join?.topic === `realtime:partie-${ID3}` && JSON.stringify(join.payload.config.postgres_changes) === JSON.stringify([{ event: 'UPDATE', schema: 'public', table: 'partien_online', filter: `id=eq.${ID3}` }])
     && join.payload.access_token === sitzung().access_token && join.payload.config.private === false, JSON.stringify(join));
-  pruefe('Realtime: Start-Abfrage und Abfrage nach "bereit" (Luecke schliessen)', zaehle() - n0 >= 2, zaehle() - n0);
-  // T-033 Nacharbeit (Kaltreview db): "bereit" allein beweist nicht, dass Aenderungen ankommen (Publication fehlt, per
-  // online-realtime-zurueck.sql entfernt, Lese-Policy greift nicht). Bis zur ersten echten Meldung bleibt der kurze Takt.
-  const n1 = zaehle(); await warte(200); const ohneMeldung = zaehle() - n1;
-  pruefe('Realtime: Kanal bereit, aber noch keine echte Meldung -> kurzer Takt bleibt (mindestens 6 Abfragen in 200 ms)', ohneMeldung >= 6, ohneMeldung);
+  const nachBereit = zaehle() - n0;
+  pruefe('Realtime: nach "bereit" eine Abfrage zum Schliessen der Luecke (Start + Luecke, nicht mehr)', nachBereit === 2, nachBereit);
+  const n1 = zaehle(); await warte(450); const ruhig = zaehle() - n1;
+  pruefe('Realtime: gesunder Kanal, Gegner am Zug -> nur der ruhige Takt (hoechstens 3 Abfragen in 450 ms statt ~20)', ruhig <= 3, ruhig);
   antworten.push({ status: 200, body: [neu(5)] });
-  const t2 = Date.now();
+  const n2 = zaehle(); const t2 = Date.now();
   rt.aendere(neu(5));
   await warte(40);
-  pruefe('Realtime: Meldung -> Zug kommt per REST sofort an', aend.length === 1 && aend[0].aktualisiert_am === neu(5).aktualisiert_am && Date.now() - t2 < 200, aend.length);
-  pruefe('Realtime: Abfrage nach der Meldung filtert ab dem bekannten Stand', calls.some((c) => c.url.includes('aktualisiert_am=gt.' + encodeURIComponent(laeuft.aktualisiert_am))));
-  b.kenne({ ...neu(5), am_zug: 'b', aktualisiert_am: '2026-10-22T10:00:05.500000+00:00' });
-  const n1b = zaehle(); await warte(200); const ruhig = zaehle() - n1b;
-  pruefe('Realtime: nach der ersten echten Meldung, Gegner am Zug -> ruhiger Takt (hoechstens 2 Abfragen in 200 ms)', ruhig <= 2, ruhig);
-  await warte(150); // still (300 ms) seit der Meldung ohne neue Meldung
-  const n1c = zaehle(); await warte(200); const nachStille = zaehle() - n1c;
-  pruefe('Realtime: still ohne Meldung, Gegner am Zug -> zurueck zum kurzen Takt (mindestens 6 in 200 ms)', nachStille >= 6, nachStille);
+  pruefe('Realtime: Meldung -> sofort genau eine Abfrage, Zug kommt per REST an', zaehle() - n2 === 1 && aend.length === 1 && aend[0].aktualisiert_am === neu(5).aktualisiert_am && Date.now() - t2 < 200, `${zaehle() - n2} ${aend.length}`);
+  pruefe('Realtime: Abfrage nach der Meldung filtert ab dem bekannten Stand', calls.at(-1).url.includes('aktualisiert_am=gt.' + encodeURIComponent(laeuft.aktualisiert_am)));
   // Meldung waehrend einer laufenden Abfrage geht nicht verloren
   b.kenne({ ...neu(5), am_zug: 'b', aktualisiert_am: '2026-10-22T10:00:06.000000+00:00' });
   antworten.push({ status: 200, body: [], warte: 60 }, { status: 200, body: [neu(7)] });
@@ -606,6 +599,41 @@ anmelden();
     k.schliesse();
     await warte(10);
     pruefe('Realtime: schliesse() ohne Rueckruf', z.length === 0 && k.zustand() === 'zu');
+  }
+  // T-033 Nacharbeit (Kaltreview db, 29.11.2026): Kanal bestaetigt das Abo, liefert aber nichts (Publication fehlt, per
+  // online-realtime-zurueck.sql entfernt, Lese-Policy greift nicht). Die Kontrolle im ruhigen Takt findet den Zug ohne
+  // Meldung: Kanal taub, kurzer Takt bis zur naechsten echten Meldung.
+  {
+    const verhalten = { verschlucke: true };
+    const r = realtimeAttrappe({ verhalten });
+    setzeRealtimeSocket(r.Socket);
+    antworten.length = 0;
+    const aendT = [];
+    // Start-Abfrage leer, die Abfrage nach "bereit" findet einen Stand von VOR dem Abo: der schliesst nur die Luecke
+    antworten.push({ status: 200, body: [] }, { status: 200, body: [{ ...laeuft, aktualisiert_am: '2026-10-22T10:00:29.000000+00:00' }] });
+    const bt = beobachte(ID3, { alle: 200, kurz: 20, seit: laeuft.aktualisiert_am, partie: laeuft, beiAenderung: (p) => aendT.push(p) });
+    await warte(60);
+    const nL = zaehle(); await warte(450); const nachLuecke = zaehle() - nL;
+    pruefe('Realtime taub: Stand aus der Luecke vor "bereit" macht den Kanal nicht taub (ruhiger Takt, hoechstens 3 in 450 ms)',
+      aendT.length === 1 && nachLuecke <= 3, `${aendT.length} ${nachLuecke}`);
+    antworten.push({ status: 200, body: [neu(30)] });
+    const tZ = Date.now();
+    r.aendere(neu(30)); // verschluckt: keine Meldung
+    for (let i = 0; i < 40 && aendT.length < 2; i++) await warte(10);
+    const dauer = Date.now() - tZ;
+    pruefe('Realtime taub: Gegner zieht, keine Meldung -> Zug kommt spaetestens nach einer ruhigen Runde (200 ms) an', aendT.length === 2 && dauer <= 260, `${aendT.length} ${dauer} ms`);
+    bt.kenne({ ...neu(30), am_zug: 'b', aktualisiert_am: '2026-10-22T10:00:30.500000+00:00' });
+    const nT = zaehle(); await warte(200); const taub = zaehle() - nT;
+    pruefe('Realtime taub: danach kurzer Takt, solange der Gegner am Zug ist (mindestens 6 in 200 ms)', taub >= 6, taub);
+    verhalten.verschlucke = false;
+    antworten.push({ status: 200, body: [neu(32)] });
+    r.aendere(neu(32));
+    await warte(40);
+    bt.kenne({ ...neu(32), am_zug: 'b', aktualisiert_am: '2026-10-22T10:00:32.500000+00:00' });
+    const nE = zaehle(); await warte(450); const wieder = zaehle() - nE;
+    pruefe('Realtime taub: echte Meldung ueber den Kanal -> wieder der ruhige Takt (hoechstens 3 in 450 ms)', aendT.length === 3 && wieder <= 3, `${aendT.length} ${wieder}`);
+    bt.stop();
+    antworten.length = 0;
   }
   {
     const r = realtimeAttrappe();

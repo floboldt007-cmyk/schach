@@ -256,20 +256,20 @@ const ABSTAND_MAX_MS = 30000;
 // Verborgene Seite pausiert wie bisher, Fehler wachsen wie bisher ab `alle`.
 // T-033 (28.11.2026, Flo: "noch zu langsam"): dazu die Realtime-Klingel (js/online-realtime.js, Schalter ONLINE_REALTIME).
 // Jede Meldung loest sofort eine normale Abfrage aus (die Zeile kommt weiter per REST, mit allen Pruefungen wie bisher).
-// Der ruhige Takt `alle` genuegt erst, wenn der Kanal steht ("bereit") UND ueber ihn eine echte Aenderung angekommen ist,
-// und nur bis `still` (10 s) ohne neue Meldung: "bereit" allein beweist nicht, dass Aenderungen zugestellt werden
-// (Publication fehlt oder per online-realtime-zurueck.sql entfernt, Lese-Policy greift nicht; Kaltreview 29.11.2026).
+// Steht der Kanal ("bereit"), genuegt als Kontrolle der ruhige Takt `alle`. Die Kontrolle prueft den Kanal dabei mit:
+// findet eine Abfrage einen neuen Stand, den keine Meldung angekuendigt hat, ist der Kanal TAUB (bestaetigt das Abo, liefert
+// aber nichts: Publication fehlt oder per online-realtime-zurueck.sql entfernt, Lese-Policy greift nicht; Kaltreview
+// 29.11.2026). Dann gilt wieder der kurze Takt, bis eine echte Meldung ueber diesen Kanal kommt. Schlimmstenfalls kommt so
+// EIN Zug eine ruhige Runde zu spaet. Die erste Abfrage nach "bereit" schliesst nur die Luecke davor und urteilt nicht.
 // Ist der Kanal weg, gilt sofort wieder der kurze Takt, und er wird mit wachsendem Abstand (1 s, 2 s ... 30 s) neu
-// aufgebaut; ein neuer Kanal muss sich erst wieder durch eine Meldung beweisen. Verborgene Seite: Kanal zu, beim
-// Zurueckkehren neu.
+// aufgebaut. Verborgene Seite: Kanal zu, beim Zurueckkehren neu.
 export const KURZ_MS = 600;
-export const STILL_MS = 10000;
 // Fehler beim Holen der Sitzung: keine Sitzung oder Erneuern vom Server abgelehnt (4xx) heisst abgemeldet; ein
 // Netzfehler beim Erneuern (ohne Status) ist nur offline.
 function istAnmeldeFehler(e) {
   return e?.message === FEHLER_TEXTE.ONLINE_NICHT_ANGEMELDET || (Number.isInteger(e?.status) && e.status >= 400 && e.status < 500);
 }
-export function beobachte(id, { alle = 2000, kurz = KURZ_MS, still = STILL_MS, partie = null, seit = null, beiAenderung, beiFehler, bisEnde = true, dokument = globalThis.document, realtime = true } = {}) {
+export function beobachte(id, { alle = 2000, kurz = KURZ_MS, partie = null, seit = null, beiAenderung, beiFehler, bisEnde = true, dokument = globalThis.document, realtime = true } = {}) {
   let letzte = partie && partie.id === id ? partie : null; // letzte bekannte Zeile: entscheidet den Takt
   let aktiv = true;
   let timer = null;
@@ -283,8 +283,12 @@ export function beobachte(id, { alle = 2000, kurz = KURZ_MS, still = STILL_MS, p
   let endGrund = null;
   const mitKanal = realtime !== false && realtimeMoeglich();
   let kanal = null;        // T-033: offene Realtime-Verbindung dieser Partie (oder null)
-  let kanalBereit = false; // Supabase hat das Abo bestaetigt (allein noch kein Grund fuer den ruhigen Takt)
-  let letzteMeldung = 0;   // Zeit der letzten echten Aenderung ueber DIESEN Kanal (0: keine): erst sie beweist ihn
+  let kanalBereit = false; // Supabase hat das Abo bestaetigt: Kontrolle im ruhigen Takt genuegt, solange er nicht taub ist
+  let kanalTaub = false;   // eine Abfrage fand einen neuen Stand ohne Meldung; bis zur naechsten Meldung kurzer Takt
+  let angekuendigt = false; // seit dem letzten gefundenen Stand kam eine Meldung
+  let bereitAb = 0;        // Zeit von "bereit"
+  let lueckeZu = false;    // eine nach "bereit" abgeschickte Abfrage ist beantwortet: ab jetzt urteilt jede Abfrage
+  const kanalLeer = () => { kanalBereit = false; kanalTaub = false; angekuendigt = false; lueckeZu = false; };
   let kanalToken = null;
   let kanalTimer = null;   // Wiederaufbau nach einem Abbruch
   let kanalFehler = 0;
@@ -294,7 +298,7 @@ export function beobachte(id, { alle = 2000, kurz = KURZ_MS, still = STILL_MS, p
   function kanalZu() {
     clearTimeout(kanalTimer); kanalTimer = null;
     if (kanal) { const k = kanal; kanal = null; k.schliesse(); }
-    kanalBereit = false; letzteMeldung = 0;
+    kanalLeer();
   }
   // Meldung ueber den Kanal: sofort fragen; laeuft schon eine Abfrage, gleich nach ihr noch einmal (nichts geht verloren)
   function klingel() {
@@ -305,11 +309,11 @@ export function beobachte(id, { alle = 2000, kurz = KURZ_MS, still = STILL_MS, p
   function kanalAuf(token) {
     if (!mitKanal || kanal || kanalTimer || !aktiv || versteckt() || !token) return;
     kanalToken = token;
-    const k = verbindeRealtime({ id, token, beiMeldung: () => { if (aktiv && kanal === k) letzteMeldung = Date.now(); klingel(); }, beiZustand: (z) => {
+    const k = verbindeRealtime({ id, token, beiMeldung: () => { if (aktiv && kanal === k) { angekuendigt = true; kanalTaub = false; } klingel(); }, beiZustand: (z) => {
       if (!aktiv || kanal !== k) return;
-      if (z === 'bereit') { kanalBereit = true; kanalFehler = 0; klingel(); return; } // Luecke seit dem letzten Stand schliessen
+      if (z === 'bereit') { kanalLeer(); kanalBereit = true; bereitAb = Date.now(); kanalFehler = 0; klingel(); return; } // Luecke seit dem letzten Stand schliessen
       if (z === 'weg') {
-        kanal = null; kanalBereit = false; letzteMeldung = 0; kanalFehler++;
+        kanal = null; kanalLeer(); kanalFehler++;
         kanalTimer = setTimeout(() => { kanalTimer = null; kanalAuf(sitzung()?.access_token || kanalToken); },
           Math.min(1000 * 2 ** (kanalFehler - 1), ABSTAND_MAX_MS));
         klingel(); // Rueckfall: sofort fragen, danach wieder der kurze Takt
@@ -333,14 +337,8 @@ export function beobachte(id, { alle = 2000, kurz = KURZ_MS, still = STILL_MS, p
     const f = letzte ? meineFarbe(letzte) : null;
     return !!f && letzte.status === 'laeuft' && letzte.am_zug !== f;
   };
-  const kanalBewiesen = () => kanalBereit && letzteMeldung > 0 && Date.now() - letzteMeldung < still;
-  const abstand = () => {
-    if (fehlerFolge) return Math.min(alle * 2 ** fehlerFolge, Math.max(alle, ABSTAND_MAX_MS));
-    if (!gegnerAmZug()) return alle;
-    if (!kanalBewiesen()) return Math.min(kurz, alle);
-    // ruhig, aber nie ueber das Ende der Stille-Frist hinaus: danach gilt sofort wieder der kurze Takt
-    return Math.max(Math.min(kurz, alle), Math.min(alle, letzteMeldung + still - Date.now()));
-  };
+  const abstand = () => (fehlerFolge ? Math.min(alle * 2 ** fehlerFolge, Math.max(alle, ABSTAND_MAX_MS))
+    : gegnerAmZug() && (!kanalBereit || kanalTaub) ? Math.min(kurz, alle) : alle);
   async function tick() {
     if (!aktiv || unterwegs) return;
     clearTimeout(timer); timer = null;
@@ -360,8 +358,13 @@ export function beobachte(id, { alle = 2000, kurz = KURZ_MS, still = STILL_MS, p
       const p = Array.isArray(d) ? d[0] : null;
       fehlerFolge = 0; erneuert = false;
       const davor = vorherGefragt; vorherGefragt = gefragt;
+      const urteilt = kanalBereit && lueckeZu;
+      if (kanalBereit && gefragt >= bereitAb) lueckeZu = true;
       if (p && p.aktualisiert_am !== stand) {
         letzterFehler = null;
+        // neuer Stand ohne Meldung seit dem letzten: der Kanal ist taub (kurzer Takt bis zur naechsten Meldung)
+        if (urteilt && !angekuendigt) kanalTaub = true;
+        angekuendigt = false;
         // R19: neuer Stand seit der vorigen Abfrage, also nach deren Absenden geschrieben; ohne vorige nur eine Schranke
         const empfang = Date.now();
         zeitProbe(p.aktualisiert_am, empfang, stand != null && davor != null && empfang - davor <= FRISCH_MS);
