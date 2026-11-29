@@ -85,123 +85,41 @@ html[data-bewegung="aus"] .ss-ende-held { animation: none; }
 .vk[data-groesse="streifen"] > .vk-banner::after { display: none; }
 .vk[data-groesse="streifen"] .vk-ki { height: 18px; min-width: 22px; font-size: 10.5px; }
 
-/* ---------- T-023 Premium-Zeichen an der eigenen Karte (Design-Probe, NICHT live) ----------
-   Richtungen fuer Flos Auswahl R19-Auswahl/premium-zeichen-r32, nur mit ?test&design=p1|p2|p3|p4|p5 (js/app.js DESIGN_PROBE).
-   Ohne Schalter bleibt .vk-premium unsichtbar und die Karte wie vorher. Der Kopf liegt immer auf dem dunklen Banner-Verlauf,
-   darum Gold-Text dunkel (#DCC07A, Design-Buch) in hell und dunkel. Ein Held je Karte (Design-Buch, Lehre 22.11.). */
-.vk-premium, .vk-premium > span { display: none; }
-.vk-premium { pointer-events: none; text-shadow: none; }
+/* ---------- T-023 Premium-Zeichen an der eigenen Karte und im Profilkopf "Ich" ----------
+   Flo 29.11.2026 (Auswahl R19-Auswahl/premium-zeichen-r32, Richtung p5: "p3, aber da soll noch Premium stehen"): die Krone des
+   Premium-Wappens sitzt mit Goldring auf dem Profilbild, dazu hinter dem Namen ruhig das Wort PREMIUM im schmalen Goldrahmen.
+   Nur wer gerade Premium hat (laufendes Abo oder Dauerlizenz), traegt es: js/ui/visitenkarte.js setzt dann [data-premium] und
+   haengt .vk-premium hinter den Namen. Der Kopf liegt immer auf dem dunklen Banner-Verlauf, darum Gold-Text dunkel (#DCC07A,
+   Design-Buch) in hell und dunkel. Das Element bleibt im Fluss hinter dem Namen (traegt das Wort); die Krone darin steht absolut,
+   ohne Filter oder Lage am Element, damit sie an .vk-kopf bzw. .pr-name misst. Das Wort bricht nie um und schrumpft nie, ein
+   langer Name (bis 20 Zeichen) kuerzt sich vorher mit Auslassungspunkten (tests/t023-premium-zeichen.test.mjs). */
+.vk-premium { display: inline-flex; flex: none; align-items: center; pointer-events: none; text-shadow: none; }
 .vk-premium svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.vk-premium .pm-strahlen path { stroke: #C9A14A; stroke-width: 2.4; stroke-linecap: round; opacity: .55; }
-.vk-premium .pm-scheibe { fill: color-mix(in srgb, #C9A14A 18%, #14161C); stroke: #C9A14A; stroke-width: 2.2; }
-.vk-premium .pm-scheibe-rand { fill: none; stroke: #C9A14A; stroke-width: 1.2; stroke-dasharray: 1.5 3.2; opacity: .7; }
 .vk-premium .pm-krone, .vk-premium .pm-spitze { fill: #C9A14A; stroke: #C9A14A; stroke-width: 2.4; stroke-linejoin: round; }
 .vk-premium .pm-spitze { stroke: none; }
 .vk-premium .pm-krone-band { fill: #DCC07A; }
 .vk-premium .pm-stein { fill: var(--akzent); }
 .vk-premium .pm-stein-mitte { fill: #14161C; stroke: var(--akzent); stroke-width: 2.6; }
-.vk-premium .pm-funkel { fill: #DCC07A; opacity: .85; }
+.vk-pz-wort { display: inline-block; padding: 2px 7px; border: 1px solid #C9A14A; border-radius: 5px; font-size: 10.5px; font-weight: 800;
+  letter-spacing: .14em; line-height: 1.2; text-transform: uppercase; white-space: nowrap; color: #DCC07A; background: rgba(20, 22, 28, .55); }
+.vk-pz-krone { display: block; position: absolute; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .55)); }
 
-/* p1 Siegel: das Wappen der Premium-Seite als ein grosses Siegel oben rechts in der Karte */
-html[data-design~="p1"] .vk[data-premium] .vk-premium { display: block; position: absolute; top: 8px; inset-inline-end: 10px; width: 58px; height: 58px;
-  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .5)); }
-html[data-design~="p1"] .vk[data-premium] .vk-pz-siegel { display: block; width: 100%; height: 100%; }
-html[data-design~="p1"] .vk[data-premium][data-groesse="mittel"] .vk-premium { width: 42px; height: 42px; top: 6px; inset-inline-end: 8px; }
-html[data-design~="p1"] .vk[data-premium] .vk-text { padding-inline-end: 56px; }
-html[data-design~="p1"] .vk[data-premium][data-groesse="mittel"] .vk-text { padding-inline-end: 40px; }
+/* Karte: das Profilbild steht senkrecht mittig im Kopf (14 px vom Rand, 64 px gross), darum Mitte 46 px, Oberkante 50 % - 32 px */
+.vk[data-premium] .vk-pz-krone { inset-inline-start: 46px; top: calc(50% - 32px); width: 36px; height: 29px; transform: translate(-50%, -66%) rotate(-6deg); }
+html[dir="rtl"] .vk[data-premium] .vk-pz-krone { transform: translate(50%, -66%) rotate(6deg); }
+.vk[data-premium] .vk-av { box-shadow: 0 0 0 2px #C9A14A, 0 2px 8px rgba(0, 0, 0, .45); }
 
-/* p2 Goldkante: kein Bild, die Karte selbst wird edel: Kante in Metallgold, Name in Gold, dahinter PREMIUM als ruhiges Schild */
-html[data-design~="p2"] .vk[data-premium] { border-color: #C9A14A; box-shadow: inset 0 0 0 1px rgba(201, 161, 74, .55), 0 0 0 1px rgba(201, 161, 74, .35), var(--s1, 0 0 0 transparent); }
-html[data-design~="p2"] .vk[data-premium] .vk-name { color: #DCC07A; }
-html[data-design~="p2"] .vk[data-premium] .vk-premium { display: inline-flex; flex: none; align-items: center; }
-html[data-design~="p2"] .vk[data-premium] .vk-pz-wort { display: inline-block; padding: 2px 7px; border: 1px solid #C9A14A; border-radius: 5px;
-  font-size: 10.5px; font-weight: 800; letter-spacing: .14em; line-height: 1.2; text-transform: uppercase; color: #DCC07A; background: rgba(20, 22, 28, .55); }
-
-/* p3 Krone am Bild: die Krone des Wappens sitzt auf dem Profilbild, wie getragen; am Text aendert sich nichts.
-   Das Profilbild steht senkrecht mittig im Kopf (14 px vom Rand, 64 px gross), darum Mitte 46 px, Oberkante 50 % - 32 px. */
-html[data-design~="p3"] .vk[data-premium] .vk-premium { display: block; position: absolute; inset-inline-start: 46px; top: calc(50% - 32px); width: 36px; height: 29px;
-  transform: translate(-50%, -66%) rotate(-6deg); filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .55)); }
-html[dir="rtl"][data-design~="p3"] .vk[data-premium] .vk-premium { transform: translate(50%, -66%) rotate(6deg); }
-html[data-design~="p3"] .vk[data-premium] .vk-pz-krone { display: block; width: 100%; height: 100%; }
-html[data-design~="p3"] .vk[data-premium] .vk-av { box-shadow: 0 0 0 2px #C9A14A, 0 2px 8px rgba(0, 0, 0, .45); }
-
-/* Dasselbe Zeichen im Profilkopf "Ich" (js/pakete/sammlung/profil.js, .pr-karte[data-premium]): es steht in .pr-name-zeile.
-   p1 dort klein hinter dem Namen (rechts im Banner liegt am PC die Vitrine). p3 sitzt auf dem Profilbild: .pr-name ist
-   positioniert (.pr-kopf > :not(.pr-banner)), Bild und Name stehen senkrecht mittig, die Bildmitte liegt Abstand + halbe Breite
-   links vom Namen (PC 14 + 38, Handy 12 + 26). */
-html[data-design~="p1"] .pr-karte[data-premium] .vk-premium { display: inline-block; flex: none; width: 34px; height: 34px; margin-inline-start: 8px;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .5)); }
-html[data-design~="p1"] .pr-karte[data-premium] .vk-pz-siegel { display: block; width: 100%; height: 100%; }
-html[data-design~="p2"] .pr-karte[data-premium] { border-color: #C9A14A; box-shadow: inset 0 0 0 1px rgba(201, 161, 74, .55), 0 0 0 1px rgba(201, 161, 74, .35); }
-html[data-design~="p2"] .pr-karte[data-premium] .pr-name-zeile b { color: #DCC07A; }
-html[data-design~="p2"] .pr-karte[data-premium] .vk-premium { display: inline-flex; flex: none; align-items: center; margin-inline-start: 8px; }
-html[data-design~="p2"] .pr-karte[data-premium] .vk-pz-wort { display: inline-block; padding: 2px 7px; border: 1px solid #C9A14A; border-radius: 5px;
-  font-size: 10.5px; font-weight: 800; letter-spacing: .14em; line-height: 1.2; text-transform: uppercase; color: #DCC07A; background: rgba(20, 22, 28, .55); }
-/* am PC sitzt das Bild nah an der Oberkante des Kopfes (overflow hidden): die Krone greift dort tiefer ins Bild */
-html[data-design~="p3"] .pr-karte[data-premium] .vk-premium { display: block; position: absolute; inset-inline-start: -52px; top: calc(50% - 38px); width: 40px; height: 32px;
-  transform: translate(-50%, -50%) rotate(-6deg); filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .55)); }
-html[dir="rtl"][data-design~="p3"] .pr-karte[data-premium] .vk-premium { transform: translate(50%, -50%) rotate(6deg); }
-html[data-design~="p3"] .pr-karte[data-premium] .vk-pz-krone { display: block; width: 100%; height: 100%; }
-html[data-design~="p3"] .pr-karte[data-premium] .pr-av { box-shadow: 0 0 0 2px #C9A14A, 0 2px 8px rgba(0, 0, 0, .45); }
+/* Profilkopf "Ich" (js/pakete/sammlung/profil.js): .pr-name ist positioniert (.pr-kopf > :not(.pr-banner)), Bild und Name stehen
+   senkrecht mittig, die Bildmitte liegt Abstand + halbe Breite links vom Namen (PC 14 + 38, Handy 12 + 26). Am PC sitzt das Bild
+   nah an der Oberkante des Kopfes (overflow hidden): die Krone greift dort tiefer ins Bild. */
+.pr-karte[data-premium] .vk-premium { margin-inline-start: 8px; }
+.pr-karte[data-premium] .pr-name-zeile b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-karte[data-premium] .vk-pz-krone { inset-inline-start: -52px; top: calc(50% - 38px); width: 40px; height: 32px; transform: translate(-50%, -50%) rotate(-6deg); }
+html[dir="rtl"] .pr-karte[data-premium] .vk-pz-krone { transform: translate(50%, -50%) rotate(6deg); }
+.pr-karte[data-premium] .pr-kopf .pr-av { box-shadow: 0 0 0 2px #C9A14A, 0 2px 8px rgba(0, 0, 0, .45); }
 @media (max-width: 520px) {
-  html[data-design~="p3"] .pr-karte[data-premium] .vk-premium { inset-inline-start: -38px; top: calc(50% - 26px); width: 32px; height: 26px; transform: translate(-50%, -66%) rotate(-6deg); }
-  html[dir="rtl"][data-design~="p3"] .pr-karte[data-premium] .vk-premium { transform: translate(50%, -66%) rotate(6deg); }
-  html[data-design~="p1"] .pr-karte[data-premium] .vk-premium { width: 28px; height: 28px; }
-}
-
-/* p4 = p1 und p3 zusammen (Flo 29.11.2026: p1 Siegel und p3 Krone am Bild gefallen, p2 faellt raus): das Siegel wie p1, dazu die
-   Krone mit Goldring wie p3 am Profilbild. Ein Zeichen-Element traegt beide Teile, darum bekommt jedes Teil seinen Platz selbst,
-   mit denselben Massen wie in p1 und p3. Karte: .vk-premium liegt als Flaeche ueber dem Bezugsrahmen, in dem p1 und p3 stehen
-   (inset 0), die Teile darin absolut. Profil: das Element bleibt im Fluss hinter dem Namen (Siegel wie p1), die Krone darin
-   absolut und ohne Filter oder Lage am Element, damit sie wie in p3 an .pr-name misst; der Schatten sitzt darum an den Teilen. */
-html[data-design~="p4"] .vk[data-premium] .vk-premium { display: block; position: absolute; inset: 0; }
-html[data-design~="p4"] .vk[data-premium] .vk-pz-siegel { display: block; position: absolute; top: 8px; inset-inline-end: 10px; width: 58px; height: 58px;
-  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .5)); }
-html[data-design~="p4"] .vk[data-premium][data-groesse="mittel"] .vk-pz-siegel { width: 42px; height: 42px; top: 6px; inset-inline-end: 8px; }
-html[data-design~="p4"] .vk[data-premium] .vk-text { padding-inline-end: 56px; }
-html[data-design~="p4"] .vk[data-premium][data-groesse="mittel"] .vk-text { padding-inline-end: 40px; }
-html[data-design~="p4"] .vk[data-premium] .vk-pz-krone { display: block; position: absolute; inset-inline-start: 46px; top: calc(50% - 32px); width: 36px; height: 29px;
-  transform: translate(-50%, -66%) rotate(-6deg); filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .55)); }
-html[dir="rtl"][data-design~="p4"] .vk[data-premium] .vk-pz-krone { transform: translate(50%, -66%) rotate(6deg); }
-html[data-design~="p4"] .vk[data-premium] .vk-av { box-shadow: 0 0 0 2px #C9A14A, 0 2px 8px rgba(0, 0, 0, .45); }
-html[data-design~="p4"] .pr-karte[data-premium] .vk-premium { display: inline-block; flex: none; width: 34px; height: 34px; margin-inline-start: 8px; }
-html[data-design~="p4"] .pr-karte[data-premium] .vk-pz-siegel { display: block; width: 100%; height: 100%; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .5)); }
-html[data-design~="p4"] .pr-karte[data-premium] .vk-pz-krone { display: block; position: absolute; inset-inline-start: -52px; top: calc(50% - 38px); width: 40px; height: 32px;
-  transform: translate(-50%, -50%) rotate(-6deg); filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .55)); }
-html[dir="rtl"][data-design~="p4"] .pr-karte[data-premium] .vk-pz-krone { transform: translate(50%, -50%) rotate(6deg); }
-html[data-design~="p4"] .pr-karte[data-premium] .pr-av { box-shadow: 0 0 0 2px #C9A14A, 0 2px 8px rgba(0, 0, 0, .45); }
-@media (max-width: 520px) {
-  html[data-design~="p4"] .pr-karte[data-premium] .vk-premium { width: 28px; height: 28px; }
-  html[data-design~="p4"] .pr-karte[data-premium] .vk-pz-krone { inset-inline-start: -38px; top: calc(50% - 26px); width: 32px; height: 26px;
-    transform: translate(-50%, -66%) rotate(-6deg); }
-  html[dir="rtl"][data-design~="p4"] .pr-karte[data-premium] .vk-pz-krone { transform: translate(50%, -66%) rotate(6deg); }
-}
-
-/* p5 = p3 plus das Wort (Flo 29.11.2026: "p3, aber da soll noch Premium stehen"): die Krone mit Goldring auf dem Profilbild wie
-   p3, dazu hinter dem Namen ruhig das Wort PREMIUM im schmalen Goldrahmen wie p2. Keine Goldkante und kein goldener Name aus p2.
-   Das Zeichen-Element bleibt im Fluss hinter dem Namen (traegt das Wort), die Krone darin absolut, ohne Filter oder Lage am
-   Element: so misst sie wie in p3 an .vk-kopf bzw. .pr-name. Das Wort bricht nie um und schrumpft nie; ein langer Name (bis 20
-   Zeichen) kuerzt sich vorher mit Auslassungspunkten (die Karte tut das schon, im Profil "Ich" nur in p5). */
-html[data-design~="p5"] .vk[data-premium] .vk-premium,
-html[data-design~="p5"] .pr-karte[data-premium] .vk-premium { display: inline-flex; flex: none; align-items: center; }
-html[data-design~="p5"] .pr-karte[data-premium] .vk-premium { margin-inline-start: 8px; }
-html[data-design~="p5"] .vk[data-premium] .vk-pz-wort,
-html[data-design~="p5"] .pr-karte[data-premium] .vk-pz-wort { display: inline-block; padding: 2px 7px; border: 1px solid #C9A14A; border-radius: 5px;
-  font-size: 10.5px; font-weight: 800; letter-spacing: .14em; line-height: 1.2; text-transform: uppercase; white-space: nowrap; color: #DCC07A;
-  background: rgba(20, 22, 28, .55); }
-html[data-design~="p5"] .pr-karte[data-premium] .pr-name-zeile b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-html[data-design~="p5"] .vk[data-premium] .vk-pz-krone { display: block; position: absolute; inset-inline-start: 46px; top: calc(50% - 32px); width: 36px; height: 29px;
-  transform: translate(-50%, -66%) rotate(-6deg); filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .55)); }
-html[dir="rtl"][data-design~="p5"] .vk[data-premium] .vk-pz-krone { transform: translate(50%, -66%) rotate(6deg); }
-html[data-design~="p5"] .vk[data-premium] .vk-av { box-shadow: 0 0 0 2px #C9A14A, 0 2px 8px rgba(0, 0, 0, .45); }
-html[data-design~="p5"] .pr-karte[data-premium] .vk-pz-krone { display: block; position: absolute; inset-inline-start: -52px; top: calc(50% - 38px); width: 40px; height: 32px;
-  transform: translate(-50%, -50%) rotate(-6deg); filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .55)); }
-html[dir="rtl"][data-design~="p5"] .pr-karte[data-premium] .vk-pz-krone { transform: translate(50%, -50%) rotate(6deg); }
-html[data-design~="p5"] .pr-karte[data-premium] .pr-av { box-shadow: 0 0 0 2px #C9A14A, 0 2px 8px rgba(0, 0, 0, .45); }
-@media (max-width: 520px) {
-  html[data-design~="p5"] .pr-karte[data-premium] .vk-pz-krone { inset-inline-start: -38px; top: calc(50% - 26px); width: 32px; height: 26px;
-    transform: translate(-50%, -66%) rotate(-6deg); }
-  html[dir="rtl"][data-design~="p5"] .pr-karte[data-premium] .vk-pz-krone { transform: translate(50%, -66%) rotate(6deg); }
+  .pr-karte[data-premium] .vk-pz-krone { inset-inline-start: -38px; top: calc(50% - 26px); width: 32px; height: 26px; transform: translate(-50%, -66%) rotate(-6deg); }
+  html[dir="rtl"] .pr-karte[data-premium] .vk-pz-krone { transform: translate(50%, -66%) rotate(6deg); }
 }
 
 /* ---------- Lobby: Gegner gefunden ---------- */

@@ -1,8 +1,8 @@
 // T-023: Bilder fuer Flos Auswahlseite R19-Auswahl/premium-zeichen-r32. Je Geraet (iPhone 13, iPad quer, PC) und Modus (hell,
-// dunkel) und Richtung (heute, p1 bis p5): der Profilkopf "Ich" mit laufendem Abo und darunter die eigene Visitenkarte
+// dunkel) (fest = Richtung p5, Flo 29.11.2026; ohne Design-Schalter): der Profilkopf "Ich" mit laufendem Abo und darunter die eigene Visitenkarte
 // "mittel" (Lobby, Liga). Echte App, angemeldet mit erfundenem Konto, Server gesperrt; nichts geht ins Netz.
 //
-//   node werkzeuge/premium-zeichen-bilder.mjs <zielordner> [--nur=p4]   (--nur: nur diese Richtungen, die anderen Bilder bleiben)
+//   node werkzeuge/premium-zeichen-bilder.mjs <zielordner>   (Bilder fest-<geraet>-<modus>-ich/-karte.png)
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -21,8 +21,7 @@ const GERAETE = {
   'ipad-quer': { viewport: { width: 1180, height: 820 }, deviceScaleFactor: 2 },
   pc: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 },
 };
-const NUR = (process.argv.find((a) => a.startsWith('--nur=')) || '').slice(6).split(',').filter(Boolean);
-const RICHTUNGEN = ['heute', 'p1', 'p2', 'p3', 'p4', 'p5'].filter((r) => !NUR.length || NUR.includes(r));
+const RICHTUNGEN = ['fest'];
 
 const server = spawn(process.execPath, ['tests/testserver.mjs', String(PORT), '--bind', '127.0.0.1'], { cwd: WURZEL, stdio: 'ignore' });
 await new Promise((r) => setTimeout(r, 1200));
@@ -50,7 +49,7 @@ try {
           localStorage.setItem('schach-arena:v1:hinweis-installieren', '1');
         }, { modus });
         const s = await k.newPage();
-        await s.goto(`http://127.0.0.1:${PORT}/index.html?test${r === 'heute' ? '' : '&design=' + r}#ich`);
+        await s.goto(`http://127.0.0.1:${PORT}/index.html?test#ich`);
         await s.waitForSelector('.pr-karte', { timeout: 30000 });
         await s.waitForFunction(() => [...document.querySelectorAll('img')].every((i) => i.complete), null, { timeout: 10000 }).catch(() => {});
         await s.waitForTimeout(500);

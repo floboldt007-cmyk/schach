@@ -23,7 +23,7 @@ import { profilWahl } from '../profil.js';
 import { KARTE_MOTIVE, KARTE_RAHMEN } from '../karte.js';
 import { stufeInfo, saisonAbzeichen, saisonTitel } from '../pakete/liga/kronen.js';
 import '../pakete/sammlung/karte-texte.js';
-import { emblem, kroneAllein } from './premium-emblem.js';
+import { kroneAllein } from './premium-emblem.js';
 import { premiumStand } from '../abo.js';
 
 const K = (k, w) => t('p-karte.' + k, w);
@@ -127,11 +127,12 @@ export function fremdeKarte(daten) {
   return k || karteVomServer(daten);
 }
 
-// T-023: das Premium-Zeichen als HTML, fuer die Visitenkarte und den Profilkopf "Ich" (js/pakete/sammlung/profil.js). Alle drei
-// Formen der Design-Probe in EINEM Element (role img, Name "Premium"); sichtbar macht css/visitenkarte.css genau eine davon.
+// T-023: das Premium-Zeichen als HTML, fuer die Visitenkarte und den Profilkopf "Ich" (js/pakete/sammlung/profil.js). Flo
+// 29.11.2026 (Richtung p5): die Krone sitzt auf dem Profilbild, hinter dem Namen steht das Wort Premium. Ein Element (role img,
+// Name "Premium"), das Wort selbst stumm; Lage und Aussehen in css/visitenkarte.css.
 export function premiumZeichen() {
-  return `<span class="vk-premium" role="img" aria-label="${esc(K('karte.premium'))}"><span class="vk-pz-siegel">${emblem()}</span>`
-    + `<span class="vk-pz-krone">${kroneAllein()}</span><span class="vk-pz-wort" aria-hidden="true">${esc(K('karte.premium'))}</span></span>`;
+  return `<span class="vk-premium" role="img" aria-label="${esc(K('karte.premium'))}"><span class="vk-pz-krone">${kroneAllein()}</span>`
+    + `<span class="vk-pz-wort" aria-hidden="true">${esc(K('karte.premium'))}</span></span>`;
 }
 // T-023: laufendes Abo oder Dauerlizenz des angemeldeten Kontos (js/abo.js premiumStand, ohne Netz aus dem Zwischenspeicher
 // bis gueltigBis); ohne Abo ist das Zeichen weg (Flo 24.11.2026 14:18)
@@ -161,9 +162,8 @@ export function visitenkarte(karte = {}, { groesse = 'mittel' } = {}) {
   const ki = k.ki ? `<span class="vk-ki" title="${esc(K('karte.kiGegner'))}">${esc(K('karte.ki'))}</span>` : '';
   const name = `<b class="vk-name">${esc(k.name)}</b>`;
   const bild = `<span class="vk-banner" aria-hidden="true" style="background-image:url('${bannerUrl(banner)}')"></span>`;
-  // T-023 Premium-Zeichen ("Krone am Namen"): nur wenn der Aufrufer premium: true setzt, das tut nur eigeneKarte(). Welche
-  // Form zu sehen ist, waehlt allein das CSS ueber html[data-design~="p1|p2|p3"]; ohne Schalter bleibt es unsichtbar (Auswahl
-  // R19-Auswahl/premium-zeichen-r32, Flo waehlt). Ein Element mit allen drei Formen, damit es je Karte genau ein Zeichen gibt.
+  // T-023 Premium-Zeichen ("Krone am Namen"): nur wenn der Aufrufer premium: true setzt, das tut nur eigeneKarte(), und nie
+  // im Streifen der Partie. Krone auf dem Profilbild plus das Wort hinter dem Namen (Flo 29.11.2026, Auswahl p5).
   const premium = k.premium === true && groesse !== 'streifen';
   if (premium) el.dataset.premium = '';
   const zeichen = premium ? premiumZeichen() : '';

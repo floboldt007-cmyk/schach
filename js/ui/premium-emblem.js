@@ -1,5 +1,5 @@
-// Das Premium-Wappen an EINER Stelle (T-023, 28.11.2026): die Premium-Seite (js/ui/premium.js, Flos Massstab "peak") und das
-// Premium-Zeichen an der eigenen Visitenkarte (js/ui/visitenkarte.js) zeichnen dieselbe Krone. Farben setzt das CSS per Klasse
+// Das Premium-Wappen an EINER Stelle (T-023, 28.11.2026): die Premium-Seite (js/ui/premium.js, Flos Massstab "peak", emblem) und
+// das Premium-Zeichen an der eigenen Visitenkarte (js/ui/visitenkarte.js, kroneAllein) zeichnen dieselbe Krone. Farben setzt das CSS per Klasse
 // (css/premium.css fuer die Seite, css/visitenkarte.css fuer die Karte).
 //
 //   emblem()      Krone auf einer Scheibe mit Strahlenkranz und drei Funkeln (viewBox 0 0 120 120)

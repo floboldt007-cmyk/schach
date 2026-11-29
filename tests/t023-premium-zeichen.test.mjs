@@ -1,18 +1,16 @@
-// T-023 (Flo 24.11.2026, G2/G5): Premium-Zeichen an der EIGENEN Visitenkarte, "Krone am Namen" der Premium-Seite.
-// Drei Richtungen als Design-Probe (p1 Siegel, p2 Goldkante, p3 Krone am Bild), sichtbar nur mit ?test&design=pN, bis Flo
-// auf der Auswahlseite R19-Auswahl/premium-zeichen-r32 waehlt. Ohne Schalter sieht die Karte aus wie vorher.
+// T-023 (Flo 24.11.2026, G2/G5): Premium-Zeichen an der EIGENEN Visitenkarte und im Profilkopf "Ich", "Krone am Namen" der
+// Premium-Seite. Flo 29.11.2026 waehlt Richtung p5 (Auswahl R19-Auswahl/premium-zeichen-r32): Krone mit Goldring auf dem
+// Profilbild, dazu das Wort PREMIUM hinter dem Namen. Fest eingebaut, ohne Design-Schalter.
 // Flo 24.11. 14:18: ohne laufendes Abo ist das Zeichen weg; die Dauerlizenz (gueltig_bis weit hinten) behaelt es.
 //
 // Prueft im Browser (Chromium, tests/screens.html):
-//   1. ohne premium: in keiner Richtung ein Zeichen
-//   2. premium ohne Design-Schalter: Zeichen im DOM, aber unsichtbar und nicht vorgelesen (App wie heute)
-//   3. p1, p2, p3, p4 mit premium: genau ein sichtbares Zeichen je Karte, Name "Premium" fuer Vorleser, gross und mittel
-//      p4 (Flo 29.11.: p1 und p3 zusammen): Siegel oben rechts in der Karte UND Krone mittig auf dem Profilbild, beide sichtbar
-//      p5 (Flo 29.11.: "p3, aber da soll noch Premium stehen"): Krone auf dem Profilbild UND das Wort hinter dem Namen, das Wort
-//      auch neben dem laengsten Namen (20 Zeichen) einzeilig und ganz sichtbar (Karte 360 px, Ich 390 px)
-//   4. fremde Karte (karteVomServer mit premium: true vom Server) zeigt nie ein Zeichen
-//   5. eigeneKarte() uebernimmt premiumStand(): laufendes Abo ja, abgelaufen nein, anderes Konto nein, Dauerlizenz ja
-//   6. keine Seitenfehler
+//   1. ohne premium: kein Zeichen (auch nicht mit einem fremden Design-Schalter)
+//   2. premium: genau ein sichtbares Zeichen je Karte, Name "Premium" fuer Vorleser, gross und mittel, auch mit fremdem
+//      Design-Schalter; Krone mittig auf dem Profilbild, kein Siegel, das Wort auch neben dem laengsten Namen (20 Zeichen)
+//      einzeilig und ganz sichtbar (Karte 360 px, Ich 1280 und 390 px)
+//   3. Streifen der Partie und fremde Karte (karteVomServer mit premium: true vom Server) zeigen nie ein Zeichen
+//   4. eigeneKarte() uebernimmt premiumStand(): laufendes Abo ja, abgelaufen nein, anderes Konto nein, Dauerlizenz ja
+//   5. keine Seitenfehler
 //
 //   node tests/t023-premium-zeichen.test.mjs
 import { spawn } from 'node:child_process';
@@ -81,7 +79,7 @@ try {
     const aus = { dom: zeichen.length, sichtbar: sichtbar.length, name: sichtbar[0] ? sichtbar[0].getAttribute('aria-label') : null,
       rolle: sichtbar[0] ? sichtbar[0].getAttribute('role') : null, attr: el.hasAttribute('data-premium'),
       siegel: teil('.vk-pz-siegel'), krone: teil('.vk-pz-krone'), karte: { oben: kr.y, rechts: kr.right, x: kr.x + kr.width / 2 },
-      av: ar ? { x: ar.x + ar.width / 2, oben: ar.y } : null, kRechts: kr.right,
+      av: ar ? { x: ar.x + ar.width / 2, oben: ar.y } : null, kRechts: kr.right, ring: av ? getComputedStyle(av).boxShadow : "",
       wort: (() => { const w = el.querySelector('.vk-pz-wort'); if (!w || getComputedStyle(w).display === 'none') return null;
         const q = w.getBoundingClientRect(); return q.width > 4 ? { rechts: q.right, hoehe: q.height } : null; })() };
     el.remove();
@@ -89,50 +87,36 @@ try {
   }, { design: '', premium: false, groesse: 'gross', fremd: false, name: '', ...opt });
 
   // 1. ohne premium
-  for (const design of ['', 'p1', 'p2', 'p3', 'p4', 'p5']) {
+  for (const design of ['', 'brett-warm']) {
     const m = await miss({ design, premium: false });
     pruefe(`ohne Premium${design ? ' (' + design + ')' : ''}: kein Zeichen`, m.dom === 0 && !m.attr, JSON.stringify(m));
   }
-  // 2. premium ohne Schalter: App wie heute
-  for (const groesse of ['gross', 'mittel']) {
-    const m = await miss({ design: '', premium: true, groesse });
-    pruefe(`Premium ohne Design-Schalter (${groesse}): nichts sichtbar, App wie heute`, m.sichtbar === 0, JSON.stringify(m));
-  }
-  const fremdesDesign = await miss({ design: 'brett-warm', premium: true });
-  pruefe('Premium mit fremdem Design-Schalter (brett-warm): nichts sichtbar', fremdesDesign.sichtbar === 0, JSON.stringify(fremdesDesign));
-  // 3. die drei Richtungen
-  for (const design of ['p1', 'p2', 'p3', 'p4', 'p5']) {
+  // 2. premium: das Zeichen ohne Schalter, auch neben einem fremden Design-Schalter
+  for (const design of ['', 'brett-warm']) {
     for (const groesse of ['gross', 'mittel']) {
       const m = await miss({ design, premium: true, groesse });
-      pruefe(`${design} ${groesse}: genau ein sichtbares Zeichen, Vorleser hoeren "Premium"`,
+      const wo = `${groesse}${design ? ' (' + design + ')' : ''}`;
+      pruefe(`Premium ${wo}: genau ein sichtbares Zeichen, Vorleser hoeren "Premium"`,
         m.sichtbar === 1 && m.name === 'Premium' && m.rolle === 'img' && m.attr, JSON.stringify(m));
-      if (design === 'p4') {
-        pruefe(`p4 ${groesse}: Siegel oben rechts in der Karte`, !!m.siegel && m.siegel.x > m.karte.x && m.siegel.rechts <= m.karte.rechts
-          && m.siegel.oben >= m.karte.oben && m.siegel.oben <= m.karte.oben + 12, JSON.stringify(m));
-        pruefe(`p4 ${groesse}: Krone mittig oben auf dem Profilbild`, !!m.krone && !!m.av && Math.abs(m.krone.x - m.av.x) <= 8
-          && m.krone.unten >= m.av.oben - 2 && m.krone.unten <= m.av.oben + 22, JSON.stringify(m));
-      }
-      if (design === 'p5') {
-        pruefe(`p5 ${groesse}: Krone mittig oben auf dem Profilbild`, !!m.krone && !!m.av && Math.abs(m.krone.x - m.av.x) <= 8
-          && m.krone.unten >= m.av.oben - 2 && m.krone.unten <= m.av.oben + 22, JSON.stringify(m));
-        pruefe(`p5 ${groesse}: kein Siegel`, !m.siegel, JSON.stringify(m));
-        for (const name of ['Flo', 'WWWWWWWWWWWWWWWWWWWW']) {
-          const w = name === 'Flo' ? m : await miss({ design, premium: true, groesse, name });
-          pruefe(`p5 ${groesse} Name ${name.length} Zeichen: Wort PREMIUM einzeilig und ganz in der Karte`, !!w.wort && w.wort.hoehe <= 22
-            && w.wort.rechts <= w.kRechts - 4, JSON.stringify(w));
-        }
+      pruefe(`Premium ${wo}: Krone mittig oben auf dem Profilbild`, !!m.krone && !!m.av && Math.abs(m.krone.x - m.av.x) <= 8
+        && m.krone.unten >= m.av.oben - 2 && m.krone.unten <= m.av.oben + 22, JSON.stringify(m));
+      pruefe(`Premium ${wo}: kein Siegel`, !m.siegel, JSON.stringify(m));
+      pruefe(`Premium ${wo}: Goldring um das Profilbild`, (m.ring || "").includes("201, 161, 74"), JSON.stringify(m));
+      if (design) continue;
+      for (const name of ['Flo', 'WWWWWWWWWWWWWWWWWWWW']) {
+        const w = name === 'Flo' ? m : await miss({ premium: true, groesse, name });
+        pruefe(`Premium ${groesse} Name ${name.length} Zeichen: Wort PREMIUM einzeilig und ganz in der Karte`, !!w.wort && w.wort.hoehe <= 22
+          && w.wort.rechts <= w.kRechts - 4, JSON.stringify(w));
       }
     }
-    const s = await miss({ design, premium: true, groesse: 'streifen' });
-    pruefe(`${design} streifen (Partie): kein Zeichen, die Partie zeigt den Namen selbst`, s.sichtbar === 0, JSON.stringify(s));
   }
-  // 4. fremde Karte
-  for (const design of ['p1', 'p2', 'p3', 'p4', 'p5']) {
-    const m = await miss({ design, fremd: true });
-    pruefe(`${design}: fremde Karte vom Server zeigt nie ein Zeichen`, m.dom === 0, JSON.stringify(m));
-  }
+  // 3. Streifen und fremde Karte
+  const streifen = await miss({ premium: true, groesse: 'streifen' });
+  pruefe('Premium streifen (Partie): kein Zeichen, die Partie zeigt den Namen selbst', streifen.sichtbar === 0 && streifen.dom === 0, JSON.stringify(streifen));
+  const fremd = await miss({ fremd: true });
+  pruefe('fremde Karte vom Server zeigt nie ein Zeichen', fremd.dom === 0, JSON.stringify(fremd));
 
-  // 5. eigeneKarte() liest premiumStand()
+  // 4. eigeneKarte() liest premiumStand()
   const stand = (s) => seite.evaluate(async (s) => {
     const jetzt = Date.now();
     localStorage.setItem('schach-arena:konto:sitzung', JSON.stringify({ access_token: 'x.e30.y', expires_at: Math.floor(jetzt / 1000) + 3600,
@@ -153,7 +137,7 @@ try {
 
   pruefe('keine Seitenfehler', !fehler.length, fehler.join(' | '));
 
-  // 6. Profilkopf "Ich" (G5): echte App, angemeldet mit laufendem Abo; Server gesperrt (kein Netz noetig, Stand aus dem Speicher)
+  // 5. Profilkopf "Ich" (G5): echte App, angemeldet mit laufendem Abo; Server gesperrt (kein Netz noetig, Stand aus dem Speicher)
   const ich = async ({ design, premium, breite, name = '' }) => {
     const k = await browser.newContext({ viewport: { width: breite, height: 900 }, colorScheme: 'dark', serviceWorkers: 'block' });
     await k.route('**/*.supabase.co/**', (r) => r.abort());
@@ -191,40 +175,28 @@ try {
         kopfOben: kopf.querySelector('.pr-kopf').getBoundingClientRect().y, siegel: teil('.vk-pz-siegel'), krone: teil('.vk-pz-krone'),
         wort: (() => { const w = kopf.querySelector('.vk-pz-wort'); if (!w || getComputedStyle(w).display === 'none') return null; const q = w.getBoundingClientRect();
           return q.width > 4 ? { rechts: q.right, hoehe: q.height } : null; })(), kopfRechts: kopf.querySelector('.pr-kopf').getBoundingClientRect().right,
-        anzeige: kopf.querySelector('.pr-name-zeile b').textContent };
+        anzeige: kopf.querySelector('.pr-name-zeile b').textContent, ring: getComputedStyle(kopf.querySelector('.pr-av')).boxShadow };
     });
     await k.close();
     return { ...m, fehler: fe };
   };
   for (const breite of [1280, 390]) {
-    const ohne = await ich({ design: '', premium: true, breite });
-    pruefe(`Ich ${breite}px: Premium ohne Schalter, nichts sichtbar`, ohne.attr && ohne.sichtbar === 0, JSON.stringify(ohne));
-    const keinAbo = await ich({ design: 'p1', premium: false, breite });
-    pruefe(`Ich ${breite}px: p1 ohne Abo kein Zeichen`, !keinAbo.attr && keinAbo.sichtbar === 0, JSON.stringify(keinAbo));
-    for (const design of ['p1', 'p2', 'p3', 'p4', 'p5']) {
+    const keinAbo = await ich({ design: '', premium: false, breite });
+    pruefe(`Ich ${breite}px: ohne Abo kein Zeichen`, !keinAbo.attr && keinAbo.sichtbar === 0 && !keinAbo.ring.includes("201, 161, 74") && !keinAbo.fehler.length, JSON.stringify(keinAbo));
+    for (const design of ['', 'brett-warm']) {
       const m = await ich({ design, premium: true, breite });
-      pruefe(`Ich ${breite}px ${design}: genau ein Zeichen "Premium", keine Seitenfehler`, m.sichtbar === 1 && m.name === 'Premium' && !m.fehler.length, JSON.stringify(m));
-      if (design === 'p3' && m.z) {
-        pruefe(`Ich ${breite}px p3: Krone sitzt mittig oben auf dem Profilbild`, Math.abs(m.z.x - m.av.x) <= 8 && m.z.unten >= m.av.oben - 2 && m.z.unten <= m.av.oben + 22,
-          JSON.stringify(m));
-        pruefe(`Ich ${breite}px p3: Krone ganz im Kopf, oben nicht abgeschnitten`, m.z.oben >= m.kopfOben, JSON.stringify(m));
-      }
-      if (design === 'p4') {
-        pruefe(`Ich ${breite}px p4: Siegel hinter dem Namen sichtbar`, !!m.siegel, JSON.stringify(m));
-        pruefe(`Ich ${breite}px p4: Krone mittig oben auf dem Profilbild`, !!m.krone && Math.abs(m.krone.x - m.av.x) <= 8
-          && m.krone.unten >= m.av.oben - 2 && m.krone.unten <= m.av.oben + 22, JSON.stringify(m));
-        pruefe(`Ich ${breite}px p4: Krone ganz im Kopf, oben nicht abgeschnitten`, !!m.krone && m.krone.oben >= m.kopfOben, JSON.stringify(m));
-      }
-      if (design === 'p5') {
-        pruefe(`Ich ${breite}px p5: Krone mittig oben auf dem Profilbild`, !!m.krone && Math.abs(m.krone.x - m.av.x) <= 8
-          && m.krone.unten >= m.av.oben - 2 && m.krone.unten <= m.av.oben + 22, JSON.stringify(m));
-        pruefe(`Ich ${breite}px p5: Krone ganz im Kopf, oben nicht abgeschnitten`, !!m.krone && m.krone.oben >= m.kopfOben, JSON.stringify(m));
-        pruefe(`Ich ${breite}px p5: kein Siegel`, !m.siegel, JSON.stringify(m));
-        for (const name of ['', 'WWWWWWWWWWWWWWWWWWWW']) {
-          const w = name ? await ich({ design, premium: true, breite, name }) : m;
-          pruefe(`Ich ${breite}px p5 Name ${w.anzeige.length} Zeichen: Wort PREMIUM einzeilig und ganz im Kopf`, !!w.wort && w.wort.hoehe <= 22
-            && w.wort.rechts <= w.kopfRechts - 4 && (!name || w.anzeige === name) && !w.fehler.length, JSON.stringify(w));
-        }
+      const wo = `Ich ${breite}px${design ? ' (' + design + ')' : ''}`;
+      pruefe(`${wo}: genau ein Zeichen "Premium", keine Seitenfehler`, m.attr && m.sichtbar === 1 && m.name === 'Premium' && !m.fehler.length, JSON.stringify(m));
+      pruefe(`${wo}: Krone mittig oben auf dem Profilbild`, !!m.krone && Math.abs(m.krone.x - m.av.x) <= 8
+        && m.krone.unten >= m.av.oben - 2 && m.krone.unten <= m.av.oben + 22, JSON.stringify(m));
+      pruefe(`${wo}: Krone ganz im Kopf, oben nicht abgeschnitten`, !!m.krone && m.krone.oben >= m.kopfOben, JSON.stringify(m));
+      pruefe(`${wo}: kein Siegel`, !m.siegel, JSON.stringify(m));
+      pruefe(`${wo}: Goldring um das Profilbild`, (m.ring || "").includes("201, 161, 74"), JSON.stringify(m));
+      if (design) continue;
+      for (const name of ['', 'WWWWWWWWWWWWWWWWWWWW']) {
+        const w = name ? await ich({ design, premium: true, breite, name }) : m;
+        pruefe(`Ich ${breite}px Name ${w.anzeige.length} Zeichen: Wort PREMIUM einzeilig und ganz im Kopf`, !!w.wort && w.wort.hoehe <= 22
+          && w.wort.rechts <= w.kopfRechts - 4 && (!name || w.anzeige === name) && !w.fehler.length, JSON.stringify(w));
       }
     }
   }

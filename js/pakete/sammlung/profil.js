@@ -376,7 +376,7 @@ export function profilKarte({ app } = {}) {
   // contents), am PC legt css/pakete/sammlung.css sie rechts in das Banner der Karte.
   const leer = vitrine.every((e) => !e);
   const plaetze = leer ? vitrine.slice(0, 1) : vitrine;
-  // T-023 (G5 "im Profil ein Premium-Symbol"): Zeichen hinter dem Namen, sichtbar nur mit Design-Schalter p1 bis p3 (css/visitenkarte.css)
+  // T-023 (G5 "im Profil ein Premium-Symbol"): Krone auf dem Profilbild und das Wort Premium hinter dem Namen (css/visitenkarte.css)
   const premium = eigenesPremium();
   if (premium) k.dataset.premium = '';
   k.innerHTML = `<div class="pr-kopf"><span class="pr-banner" aria-hidden="true" style="background-image:url('${bannerUrl(banner)}')"></span>
