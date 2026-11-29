@@ -1297,8 +1297,10 @@ function ersterStart() {
 // und dauerte unter WebKit (Ende nach etwa 30 s) auf Fast 3G bis 28,5 s statt 25 s (tests/sw-erstbesuch.test.mjs, PR #314).
 // Ruhe heisst: SW_RUHE_MS lang keine fertig geladene Datei (PerformanceObserver 'resource'); spaetestens SW_DECKEL_MS nach
 // load. Mit Worker (Wiederbesuch, Update) sofort wie bisher: der Update-Weg bleibt unveraendert. Das gilt auch, wenn schon
-// eine Registrierung besteht, die Seite aber keinen Controller hat (hartes Neuladen, Shift+F5): dort sieht reg.update sofort
-// nach einer neuen Version, statt bis zu SW_DECKEL_MS zu warten.
+// eine Registrierung besteht, die Seite aber keinen Controller hat (hartes Neuladen, Shift+F5): dort meldet die App sofort
+// an statt erst nach Netz-Ruhe. Die Update-Pruefung macht dabei nicht registriereSW (reg.update laeuft nur bei
+// visibilitychange, hoechstens alle 5 min), sondern der Browser selbst nach der Navigation (Chromium etwa 0,9 s nach
+// load, gemessen im Kaltreview 29.11., alter und neuer Weg gleich). Ob das unter WebKit etwas bringt, ist ungeprueft.
 const SW_RUHE_MS = 1500;
 const SW_DECKEL_MS = 10000;
 function registriereSWBeiRuhe() {
