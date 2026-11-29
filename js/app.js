@@ -141,6 +141,12 @@ function wendeEinstellungenAn(e) {
   // Labor-Bretter nur fuer den Erfinder (js/labor.js); andere sehen still das Standardbrett
   html.dataset.brett = brettWahl(e.brett);
   if (DESIGN_PROBE) html.dataset.design = DESIGN_PROBE;
+  // T-076 Probe Menue + Liga + Wischen (m1 bis m3): Stil und Modul nur mit diesem Schalter, sonst laedt hiervon nichts
+  if (/(^| )m[1-3]( |$)/.test(DESIGN_PROBE) && !document.getElementById('probe-r32')) {
+    const l = document.createElement('link'); l.id = 'probe-r32'; l.rel = 'stylesheet'; l.href = 'css/proben/r32-menue-liga.css';
+    document.head.append(l);
+    import('./proben/r32-menue-liga.js').catch((f) => console.error(f));
+  }
   // Oberflaeche der seltenen Labor-Bretter (js/brett-flaechen.js, nur dann geladen)
   brettFlaeche(html, html.dataset.brett);
   html.dataset.koordinaten = e.koordinaten ? 'an' : 'aus';
