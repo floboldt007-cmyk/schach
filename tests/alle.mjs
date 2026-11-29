@@ -136,6 +136,7 @@ const SUITEN = [
   { name: 'siegblatt-tastatur', datei: 'siegblatt-tastatur.test.mjs', args: [], was: 'Sieg-Blatt per Tastatur: Fokus-Halt, Escape' },
   { name: 'scroll-zurueck', datei: 'scroll-zurueck.test.mjs', args: [], was: 'Scrollposition nach Zurueck, neuer Aufruf und Neuladen oben (Browser)' },
   { name: 'sw-cache', datei: 'sw-cache.test.mjs', args: [], was: 'Versionswechsel: alter Cache kommt nicht wieder' },
+  { name: 'sw-anmeldung', datei: 'sw-anmeldung.test.mjs', args: [], was: 'SW-Anmeldung: Erstbesuch erst bei Netz-Ruhe, mit Worker sofort (Update-Weg nie verzoegert)' },
   // R23-erstbesuch (fc-06:00, 20.11.2026): install legt nur den KERN ab, der Rest kommt in Haeppchen; WebKit beendet install nach etwa 30 s
   { name: 'sw-erstbesuch', datei: 'sw-erstbesuch.test.mjs', args: [], exklusiv: 'Zeitgrenze der Installation', was: 'Erstbesuch Slow 4G (Chromium): Worker aktiv, Kern im Cache, Nachladen setzt fort' },
   { name: 'sw-erstbesuch-webkit', datei: 'sw-erstbesuch.test.mjs', args: [], env: { BROWSER: 'webkit', NETZ: 'fast3g' }, exklusiv: 'Zeitgrenze der Installation', was: 'Erstbesuch Fast 3G (WebKit): Installation unter 28 s, danach offline' },
