@@ -280,6 +280,7 @@ try {
     const ani = await s.$$eval('.pr-vitrine .pr-orden:not(.leer) .pr-orden-bild', (xs) => xs.map((x) => getComputedStyle(x, '::after').animationName));
     pruefe('Vitrine: sanfter Glanz laeuft bei erlaubter Bewegung', ani.length === 2 && ani.every((a) => a && a !== 'none'), ani);
     // die Banner im Blatt bleiben in ihrer Kachel (das Bild schneidet ab)
+    await s.evaluate(() => document.querySelector('.sa-reiter [data-bereiche~="banner"]')?.click());   // seit R32: Reiter Profil
     await s.locator('.sa-platz[data-bereich="banner"]').first().click();
     await s.waitForSelector('.sheet-karte .sa-bereich[data-bereich="banner"]', { timeout: 10000 });
     await warte(400);

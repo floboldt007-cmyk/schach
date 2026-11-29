@@ -156,6 +156,8 @@ try {
     s.on('pageerror', (e) => seitenfehler.push(`sammlung ${geraet}: ${e.message}`));
     try {
       await oeffneSammlung(s);
+      // seit R32 stehen die Plaetze unter fuenf Reitern: erst den Reiter mit dem Bereich waehlen
+      await s.evaluate(() => document.querySelector('.sa-reiter [data-bereiche~="emotes"]')?.click());
       await s.locator('.sa-platz[data-bereich="emotes"], .sa-gross[data-bereich="emotes"]').first().click();
       await s.waitForSelector('.sa-blatt .sa-bereich[data-bereich="emotes"]:not([hidden])', { timeout: 10000 });
       await warte(600);
