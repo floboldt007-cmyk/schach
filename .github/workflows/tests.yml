@@ -160,6 +160,8 @@ jobs:
         run: node tests/server-paket2-loeschen.test.mjs
       - name: Eigene Online-Elo pruefen (vorbereitet, nicht eingespielt; nur die eigene, null ohne Elo, Rueckweg, Gegenprobe)
         run: node tests/server-online-elo.test.mjs
+      - name: Realtime fuer Online-Partien pruefen (T-033, vorbereitet, nicht eingespielt; nur Publication, wiederholbar, Rueckweg)
+        run: node tests/server-online-realtime.test.mjs
       - name: CI-Vorpruefung pruefen (wer die Kette ueberspringen darf, Fehlerrichtung testen)
         run: node tests/ci-vorpruefung.test.mjs
 

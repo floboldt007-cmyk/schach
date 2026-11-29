@@ -493,6 +493,162 @@ anmelden();
   delete globalThis.document;
 }
 
+// ---------- T-033: Realtime-Klingel (js/online-realtime.js, Attrappe tests/realtime-attrappe.mjs, kein Netz) ----------
+// Flo 28.11.2026 ("noch zu langsam"), Entscheid "Klingel + Abruf": eine Meldung loest sofort eine normale Abfrage aus.
+{
+  const { setzeRealtimeSocket, verbindeRealtime, realtimeMoeglich, realtimeUrl } = await import('../js/online-realtime.js');
+  const { realtimeAttrappe } = await import('./realtime-attrappe.mjs');
+  anmelden(); fetchKaputt = null; antworten.length = 0;
+  let hoerer = null;
+  let verborgen = false;
+  globalThis.document = { get hidden() { return verborgen; }, addEventListener(t, f) { hoerer = f; }, removeEventListener() { hoerer = null; } };
+  const ID3 = '2d3e4f5a-0b1f-4a2e-8c3d-5a6b7c8d9e0f';
+  const laeuft = { ...partie, id: ID3, weiss: 'u1', schwarz: 'u2', status: 'laeuft', am_zug: 'b' };
+  const zaehle = () => calls.filter((c) => c.url.includes(ID3)).length;
+  const neu = (sek) => ({ ...laeuft, am_zug: 'w', zuege: 'e2e4', aktualisiert_am: `2026-10-22T10:00:${String(sek).padStart(2, '0')}.000000+00:00` });
+
+  pruefe('Realtime: Schalter aus (Vorgabe) -> realtimeMoeglich() false', !realtimeMoeglich());
+  {
+    const rt = realtimeAttrappe();
+    setzeRealtimeSocket(rt.Socket, { an: false });
+    const b = beobachte(ID3, { alle: 200, kurz: 20, seit: laeuft.aktualisiert_am, partie: laeuft });
+    await warte(80); b.stop();
+    pruefe('Realtime: Schalter aus -> kein Socket, heutiger Takt', rt.verbindungen.length === 0);
+  }
+
+  // gesunder Kanal
+  const rt = realtimeAttrappe();
+  setzeRealtimeSocket(rt.Socket);
+  pruefe('Realtime: Schalter an + Socket -> realtimeMoeglich() true', realtimeMoeglich());
+  const aend = [];
+  const n0 = zaehle();
+  const b = beobachte(ID3, { alle: 200, kurz: 20, seit: laeuft.aktualisiert_am, partie: laeuft, beiAenderung: (p) => aend.push(p) });
+  await warte(60);
+  const ws = rt.verbindungen[0];
+  const join = ws?.gesendet.find((m) => m.event === 'phx_join');
+  pruefe('Realtime: genau ein Socket an die Realtime-Adresse mit oeffentlichem Schluessel und vsn 1.0.0',
+    rt.verbindungen.length === 1 && ws.url === realtimeUrl() && ws.url.startsWith(SUPABASE_URL.replace(/^http/, 'ws') + '/realtime/v1/websocket?apikey=')
+    && ws.url.includes(encodeURIComponent(SUPABASE_KEY)) && /vsn=1\.0\.0$/.test(ws.url), ws?.url);
+  pruefe('Realtime: Beitritt nur fuer diese Partie, nur UPDATE, mit dem Benutzer-Token',
+    join?.topic === `realtime:partie-${ID3}` && JSON.stringify(join.payload.config.postgres_changes) === JSON.stringify([{ event: 'UPDATE', schema: 'public', table: 'partien_online', filter: `id=eq.${ID3}` }])
+    && join.payload.access_token === sitzung().access_token && join.payload.config.private === false, JSON.stringify(join));
+  const nachBereit = zaehle() - n0;
+  pruefe('Realtime: nach "bereit" eine Abfrage zum Schliessen der Luecke (Start + Luecke, nicht mehr)', nachBereit === 2, nachBereit);
+  const n1 = zaehle(); await warte(450); const ruhig = zaehle() - n1;
+  pruefe('Realtime: gesunder Kanal, Gegner am Zug -> nur der ruhige Takt (hoechstens 3 Abfragen in 450 ms statt ~20)', ruhig <= 3, ruhig);
+  antworten.push({ status: 200, body: [neu(5)] });
+  const n2 = zaehle(); const t2 = Date.now();
+  rt.aendere(neu(5));
+  await warte(40);
+  pruefe('Realtime: Meldung -> sofort genau eine Abfrage, Zug kommt per REST an', zaehle() - n2 === 1 && aend.length === 1 && aend[0].aktualisiert_am === neu(5).aktualisiert_am && Date.now() - t2 < 200, `${zaehle() - n2} ${aend.length}`);
+  pruefe('Realtime: Abfrage nach der Meldung filtert ab dem bekannten Stand', calls.at(-1).url.includes('aktualisiert_am=gt.' + encodeURIComponent(laeuft.aktualisiert_am)));
+  // Meldung waehrend einer laufenden Abfrage geht nicht verloren
+  b.kenne({ ...neu(5), am_zug: 'b', aktualisiert_am: '2026-10-22T10:00:06.000000+00:00' });
+  antworten.push({ status: 200, body: [], warte: 60 }, { status: 200, body: [neu(7)] });
+  rt.aendere(neu(6));
+  await warte(20);
+  rt.aendere(neu(7)); // kommt, waehrend die erste Abfrage noch laeuft
+  await warte(110);
+  pruefe('Realtime: Meldung waehrend laufender Abfrage -> gleich danach noch eine Abfrage, kein Zug verloren', aend.length === 2 && aend[1].aktualisiert_am === neu(7).aktualisiert_am, aend.length);
+  // Token-Erneuerung wird an den Kanal weitergegeben
+  const altToken = sitzung().access_token;
+  anmelden({ token: tokenFuer('u1') + 'neu' });
+  rt.aendere(neu(8)); await warte(40);
+  const tok = ws.gesendet.filter((m) => m.event === 'access_token');
+  pruefe('Realtime: neues Token geht als access_token an den Kanal', tok.length === 1 && tok[0].payload.access_token === sitzung().access_token && tok[0].payload.access_token !== altToken, JSON.stringify(tok));
+  // Abbruch: sofort fragen, kurzer Takt, Wiederaufbau
+  b.kenne({ ...neu(8), am_zug: 'b', aktualisiert_am: '2026-10-22T10:00:09.000000+00:00' });
+  const n3 = zaehle();
+  rt.kappe();
+  await warte(15);
+  const sofortNach = zaehle() - n3;
+  await warte(200);
+  const kurzNach = zaehle() - n3;
+  pruefe('Realtime: Kanal weg -> sofort eine Abfrage und wieder der kurze Takt', sofortNach >= 1 && kurzNach >= 6, `${sofortNach} ${kurzNach}`);
+  await warte(1000);
+  pruefe('Realtime: nach dem Abbruch nach etwa 1 s ein neuer Kanal', rt.verbindungen.length === 2 && rt.verbindungen[1].gesendet.some((m) => m.event === 'phx_join'), rt.verbindungen.length);
+  // verborgene Seite: Kanal zu; sichtbar: neuer Kanal
+  verborgen = true; hoerer?.();
+  await warte(20);
+  pruefe('Realtime: verborgene Seite schliesst den Kanal', rt.verbindungen.every((s) => s.readyState === 3));
+  verborgen = false; hoerer?.();
+  await warte(60);
+  pruefe('Realtime: zurueck sichtbar -> neuer Kanal', rt.verbindungen.length === 3 && rt.verbindungen[2].readyState === 1, rt.verbindungen.length);
+  b.stop();
+  await warte(20);
+  const n4 = zaehle(); rt.aendere(neu(20)); await warte(60);
+  pruefe('Realtime: stop() schliesst den Kanal, danach keine Abfrage mehr', rt.verbindungen.every((s) => s.readyState === 3) && zaehle() === n4
+    && rt.verbindungen[2].gesendet.some((m) => m.event === 'phx_leave'));
+
+  // Beitritt abgelehnt / Herzschlag ohne Antwort / Socket scheitert -> 'weg', nie haengen
+  for (const [name, verhalten] of [['Beitritt abgelehnt', { joinFehler: true }], ['Herzschlag ohne Antwort', { herzStumm: true }], ['Socket scheitert', { oeffnenScheitert: true }]]) {
+    const r = realtimeAttrappe({ verhalten });
+    setzeRealtimeSocket(r.Socket);
+    const z = [];
+    const k = verbindeRealtime({ id: ID3, token: 't', herzMs: 20, fristMs: 30, beiZustand: (x) => z.push(x) });
+    await warte(120);
+    pruefe(`Realtime: ${name} -> Zustand weg, Socket zu`, z.at(-1) === 'weg' && k.zustand() === 'weg' && r.verbindungen.every((s) => s.readyState === 3), z.join(','));
+  }
+  {
+    const r = realtimeAttrappe({ verhalten: { ohneSystem: true } });
+    setzeRealtimeSocket(r.Socket);
+    const z = [];
+    const k = verbindeRealtime({ id: ID3, token: 't', herzMs: 20, fristMs: 30, beiZustand: (x) => z.push(x) });
+    await warte(120);
+    pruefe('Realtime: Beitritt ok ohne system-Meldung -> lebt (Herzschlag beantwortet), aber nie "bereit" (Takt bleibt kurz)', z.length === 0 && k.zustand() === 'verbindet' && r.verbindungen[0].gesendet.filter((m) => m.event === 'heartbeat').length >= 3, z.join(','));
+    k.schliesse();
+    await warte(10);
+    pruefe('Realtime: schliesse() ohne Rueckruf', z.length === 0 && k.zustand() === 'zu');
+  }
+  // T-033 Nacharbeit (Kaltreview db, 29.11.2026): Kanal bestaetigt das Abo, liefert aber nichts (Publication fehlt, per
+  // online-realtime-zurueck.sql entfernt, Lese-Policy greift nicht). Die Kontrolle im ruhigen Takt findet den Zug ohne
+  // Meldung: Kanal taub, kurzer Takt bis zur naechsten echten Meldung.
+  {
+    const verhalten = { verschlucke: true };
+    const r = realtimeAttrappe({ verhalten });
+    setzeRealtimeSocket(r.Socket);
+    antworten.length = 0;
+    const aendT = [];
+    // Start-Abfrage leer, die Abfrage nach "bereit" findet einen Stand von VOR dem Abo: der schliesst nur die Luecke
+    antworten.push({ status: 200, body: [] }, { status: 200, body: [{ ...laeuft, aktualisiert_am: '2026-10-22T10:00:29.000000+00:00' }] });
+    const bt = beobachte(ID3, { alle: 200, kurz: 20, seit: laeuft.aktualisiert_am, partie: laeuft, beiAenderung: (p) => aendT.push(p) });
+    await warte(60);
+    const nL = zaehle(); await warte(450); const nachLuecke = zaehle() - nL;
+    pruefe('Realtime taub: Stand aus der Luecke vor "bereit" macht den Kanal nicht taub (ruhiger Takt, hoechstens 3 in 450 ms)',
+      aendT.length === 1 && nachLuecke <= 3, `${aendT.length} ${nachLuecke}`);
+    antworten.push({ status: 200, body: [neu(30)] });
+    const tZ = Date.now();
+    r.aendere(neu(30)); // verschluckt: keine Meldung
+    for (let i = 0; i < 40 && aendT.length < 2; i++) await warte(10);
+    const dauer = Date.now() - tZ;
+    pruefe('Realtime taub: Gegner zieht, keine Meldung -> Zug kommt spaetestens nach einer ruhigen Runde (200 ms) an', aendT.length === 2 && dauer <= 260, `${aendT.length} ${dauer} ms`);
+    bt.kenne({ ...neu(30), am_zug: 'b', aktualisiert_am: '2026-10-22T10:00:30.500000+00:00' });
+    const nT = zaehle(); await warte(200); const taub = zaehle() - nT;
+    pruefe('Realtime taub: danach kurzer Takt, solange der Gegner am Zug ist (mindestens 6 in 200 ms)', taub >= 6, taub);
+    verhalten.verschlucke = false;
+    antworten.push({ status: 200, body: [neu(32)] });
+    r.aendere(neu(32));
+    await warte(40);
+    bt.kenne({ ...neu(32), am_zug: 'b', aktualisiert_am: '2026-10-22T10:00:32.500000+00:00' });
+    const nE = zaehle(); await warte(450); const wieder = zaehle() - nE;
+    pruefe('Realtime taub: echte Meldung ueber den Kanal -> wieder der ruhige Takt (hoechstens 3 in 450 ms)', aendT.length === 3 && wieder <= 3, `${aendT.length} ${wieder}`);
+    bt.stop();
+    antworten.length = 0;
+  }
+  {
+    const r = realtimeAttrappe();
+    setzeRealtimeSocket(r.Socket);
+    const n5 = zaehle();
+    const bb = beobachte(ID3, { alle: 200, kurz: 20, seit: laeuft.aktualisiert_am, partie: laeuft, realtime: false });
+    await warte(100); bb.stop();
+    pruefe('Realtime: beobachte(..., { realtime: false }) -> kein Kanal, heutiger kurzer Takt', r.verbindungen.length === 0 && zaehle() - n5 >= 4, zaehle() - n5);
+  }
+  setzeRealtimeSocket(null);
+  pruefe('Realtime: setzeRealtimeSocket(null) -> zurueck auf den Schalter (aus)', !realtimeMoeglich());
+  antworten.length = 0;
+  delete globalThis.document;
+}
+
 // ---------- Einladungslink ----------
 {
   pruefe('einladungsLink: Basis plus #online/CODE', einladungsLink('abc234', 'https://floboldt007-cmyk.github.io/schach/') === 'https://floboldt007-cmyk.github.io/schach/#online/ABC234');
@@ -586,13 +742,19 @@ anmelden();
     && /const SCREENS = \[[^\]]*'online'/.test(quelle('js/app.js')) && /online: 'Online'/.test(quelle('js/app.js')));
   const eigene = quelle('js/online.js');
   // R19 (15.11.2026): dazu die Serveruhr (js/serverzeit.js), ein Blatt ohne eigene Importe
-  pruefe('online.js importiert nur Konfiguration, Konto, Sprache und Serveruhr, nie app.js, partie.js oder arena.js', [...eigene.matchAll(/from '([^']+)'/g)].map((x) => x[1]).sort().join(',') === './konto-config.js,./konto.js,./serverzeit.js,./sprache.js'
+  // T-033 (28.11.2026): dazu die Realtime-Klingel (js/online-realtime.js), die selbst nur die Konfiguration importiert
+  pruefe('online.js importiert nur Konfiguration, Konto, Sprache, Serveruhr und Realtime-Klingel, nie app.js, partie.js oder arena.js', [...eigene.matchAll(/from '([^']+)'/g)].map((x) => x[1]).sort().join(',') === './konto-config.js,./konto.js,./online-realtime.js,./serverzeit.js,./sprache.js'
+    && [...quelle('js/online-realtime.js').matchAll(/from '([^']+)'/g)].map((x) => x[1]).join(',') === './konto-config.js'
     && [...eigene.matchAll(/import '([^']+)'/g)].map((x) => x[1]).join(',') === './sprachen/online.js'
     && !/^\s*import\b/m.test(quelle('js/serverzeit.js')));
   pruefe('online.js: kein setInterval, keine Supabase-Bibliothek, kein geheimer Schluessel', !/setInterval|@supabase|service_role|eyJ[A-Za-z0-9_-]{20,}/.test(eigene));
   pruefe('online.js: Zuege nur ueber die Edge Function, rpc/online_zug kommt nicht mehr vor', !/['"`]online_zug['"`]/.test(eigene) && !/rpc\('online_zug'/.test(eigene)
     && /export const ZUG_PFAD = '\/functions\/v1\/online-zug';/.test(eigene));
   pruefe('sw.js: js/online.js im Offline-Cache', /'js\/online\.js'/.test(quelle('sw.js')));
+  pruefe('online-realtime.js: keine Supabase-Bibliothek, kein geheimer Schluessel, nur der oeffentliche Schluessel aus der Konfiguration',
+    !/@supabase|service_role|eyJ[A-Za-z0-9_-]{20,}|sb_secret/.test(quelle('js/online-realtime.js')) && /SUPABASE_KEY/.test(quelle('js/online-realtime.js')));
+  pruefe('sw.js: js/online-realtime.js im Offline-Cache', /'js\/online-realtime\.js'/.test(quelle('sw.js')));
+  pruefe('konto-config.js: Realtime bleibt AUS, bis die SQL eingespielt ist (T-033)', /export const ONLINE_REALTIME = false;/.test(quelle('js/konto-config.js')));
   const alle = quelle('tests/alle.mjs');
   pruefe('tests/alle.mjs: Suite online direkt nach konto', alle.indexOf("name: 'online'") > alle.indexOf("name: 'konto'") && alle.indexOf("name: 'online'") < alle.indexOf("name: 'storage'") && /datei: 'online\.test\.mjs'/.test(alle));
 }

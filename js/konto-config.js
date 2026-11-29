@@ -9,6 +9,11 @@ export const SUPABASE_KEY = 'sb_publishable_JburTaho_Nnhx7ow4FtK_g_dGlSyw3W';
 export const FUNKTION_REGION = 'eu-central-1';
 export const mitRegion = (pfad) => `${pfad}?forceFunctionRegion=${FUNKTION_REGION}`;
 
+// Online-Zuege per Supabase Realtime (T-033, 28.11.2026; js/online-realtime.js). AUS, bis supabase/online-realtime-schema.sql
+// eingespielt ist: ohne die Publication kaemen keine Meldungen, die Abfrage liefe aber im ruhigen 2-s-Takt, Zuege kaemen
+// also LANGSAMER an als heute. Erst nach dem Einspielen (supabase/ANLEITUNG.md, Abschnitt Realtime) auf true stellen.
+export const ONLINE_REALTIME = false;
+
 // Anmeldewege in der Konto-Gruppe (Flo 31.10.2026: "mit Mail oder Google oder Apple"). Apple erst einschalten, wenn
 // "Sign in with Apple" im Supabase-Dashboard eingerichtet ist (Apple-Entwicklerkonto noetig), sonst fuehrt der Knopf ins
 // Leere. Bewusst eine feste Liste statt einer Abfrage beim Server: ohne Konto fragt die App so nichts zusaetzlich ab.

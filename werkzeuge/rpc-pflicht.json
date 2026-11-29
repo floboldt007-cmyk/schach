@@ -52,6 +52,10 @@
     "online-elo-schema.sql": {
       "pflicht": "jetzt"
     },
+    "online-realtime-schema.sql": {
+      "pflicht": "warnung",
+      "pflicht_ab": "T-033 eingespielt (nur Publication supabase_realtime, keine Datenbank-Funktion); danach jetzt"
+    },
     "online-schema.sql": {
       "pflicht": "jetzt"
     },
