@@ -15,6 +15,9 @@ const BASIS = new URL('./', self.location).pathname;   // z. B. /schach/
 
 // Alle Dateien der App, relativ zu sw.js (tests/sw.test.mjs vergleicht mit dem Projektordner)
 const DATEIEN = [
+  'agb-en.html',
+  'agb.html',
+  'widerruf.html',
   'js/pakete/lernen/erste-schritte.js',
   'js/pakete/sammlung/effekt-vorschau.js',
   'js/pakete/sammlung/taten.js',
