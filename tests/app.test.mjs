@@ -1107,11 +1107,14 @@ async function testeNachpruefung(browser) {
     await seite.evaluate(async () => {
       const e = await window.__app.engine('bewertung');
       const orig = e.analyse.bind(e);
-      window.__tiefe = { flach: true, live: {}, nachher: [] };
+      // T-021b: das Nachrechnen der Fehlerstellungen (Knoten NACH_KNOTEN) ist ein eigener, gewollter Durchgang und
+      // zaehlt getrennt (nach); nachher sind nur die Neurechnungen des ersten Durchgangs (Kaltreview 3d zu #344)
+      const { NACH_KNOTEN } = await import('./js/review.js');
+      window.__tiefe = { flach: true, live: {}, nachher: [], nach: [] };
       e.analyse = (fen, o = {}) => {
         const t = window.__tiefe;
         const k = fen.split(' ').slice(0, 4).join(' ');
-        if (!o.movetime) { t.nachher.push(k); return orig(fen, o); }
+        if (!o.movetime) { ((o.nodes || 0) >= NACH_KNOTEN ? t.nach : t.nachher).push(k); return orig(fen, o); }
         // T-021: mit Grund; eine Suche, die der Knoten-Deckel beendet hat, ist vollwertig, auch unter Tiefe 14
         return orig(fen, t.flach ? { ...o, depth: 4 } : o).then((a) => { if (a && !a.abgebrochen && !a.ende) t.live[k] = { d: a.depth, grund: a.grund }; return a; });
       };
@@ -1121,16 +1124,20 @@ async function testeNachpruefung(browser) {
       // schon gerechnet und es gaebe keine Live-Suche zu pruefen)
       await seite.evaluate((f) => { window.__tiefe.flach = f; window.__tiefe.live = {}; window.__app.vorab.clear(); }, flach);
       await schaeferBisMatt(seite, h);
-      await seite.evaluate(() => { window.__tiefe.nachher = []; });
+      await seite.evaluate(() => { window.__tiefe.nachher = []; window.__tiefe.nach = []; });
       await h.zugTippen('h5f7');
       await seite.waitForSelector('.ergebnis-overlay.gefuellt:not(.vorlaeufig)', { timeout: 60000 });
       const r = await seite.evaluate(() => {
         const t = window.__tiefe;
         const vorab = [...window.__app.vorab.entries()].map(([k, a]) => [k, a.depth, a.ende || null, a.grund || null]);
         const id = JSON.parse(localStorage.getItem('schach-arena:v1:partien'))[0].id;
-        return { live: t.live, nachher: [...new Set(t.nachher)], vorab, review: localStorage.getItem('schach-arena:v1:review:' + id) != null };
+        return { live: t.live, nachher: [...new Set(t.nachher)], nachherRoh: t.nachher.length, nach: t.nach, vorab, review: localStorage.getItem('schach-arena:v1:review:' + id) != null };
       });
       const flachLive = Object.entries(r.live).filter(([, x]) => x.d < 14 && x.grund !== 'knoten').map(([k]) => k).sort();
+      // keine Doppelrechnung: jede Stellung hoechstens einmal je Durchgang, nachgerechnet nur Stellungen der Partie
+      pruefe(`Jede Stellung hoechstens einmal je Durchgang neu gerechnet (${flach ? 'flach' : 'normal'})`,
+        r.nachherRoh === r.nachher.length && new Set(r.nach).size === r.nach.length && r.nach.length <= Object.keys(r.live).length
+        && r.nach.every((k) => k in r.live), JSON.stringify({ nachherRoh: r.nachherRoh, nachher: r.nachher.length, nach: r.nach }));
       if (flach) {
         pruefe('Flache Live-Suchen (Tiefe 4 statt 14) rechnet die Analyse neu', flachLive.length >= 6
           && JSON.stringify(r.nachher.slice().sort()) === JSON.stringify(flachLive), JSON.stringify({ flachLive: flachLive.length, nachher: r.nachher.length }));
