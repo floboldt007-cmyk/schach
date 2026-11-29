@@ -669,6 +669,9 @@ async function testeNebenlaeufig(seite, h, fehler) {
     window.__app.vorab.clear();
     window.__test = { maxWarten: 0, botPause: 30, botZug: () => window.__partie.chess().moves({ verbose: true }).map((m) => m.lan).sort()[0] };
   });
+  // T-021: Zug 1 ist mit Knoten-Deckel nach ~0,3 s bewertet, der Bot antwortet nach ~0,2 s (gemessen 29.11.). Ohne Bremse
+  // haengt "noch am Rechnen" am Rechnertempo und kippte in der CI. Die Bremse macht die Lage sicher, danach wieder aus.
+  await bremse(seite, 2000);
   await h.starte({ botId: 'benno', farbe: 'w' });
   await h.warteFlo();
   await h.zugTippen('e2e4');
@@ -676,6 +679,7 @@ async function testeNebenlaeufig(seite, h, fehler) {
   const offen = await seite.evaluate(() => window.__partie.z.live[0].status);
   await h.zugTippen('d2d4');
   pruefe('Flo zieht, während noch bewertet wird', (await h.zuege())[2] === 'd2d4' && offen === 'rechnet', `Status Zug 1: ${offen}`);
+  await bremse(seite, 0);
   await seite.waitForFunction(() => window.__partie.z.liveKlassen[0] && window.__partie.z.liveKlassen[2], null, { timeout: 30000 });
   const r = await seite.evaluate(() => ({ k0: window.__partie.z.liveKlassen[0], u0: window.__partie.z.live[0].erg.uci, u2: window.__partie.z.live[2].erg.uci }));
   pruefe('Ergebnis landet beim richtigen Zug', r.k0 === 'buch' && r.u0 === 'e2e4' && r.u2 === 'd2d4', JSON.stringify(r));
