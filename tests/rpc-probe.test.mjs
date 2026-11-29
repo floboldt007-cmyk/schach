@@ -37,7 +37,9 @@ pruefeT('Sammel-revoke sperrt jede Funktion der Liste (auch die zweite und dritt
 pruefeT('grant an anon hebt die Sperre auf (wird nicht befragt)', !gesperrt.has('offen'));
 
 // 2. Deutung der Antworten
-pruefeT('401 + 42501 = da', deute(401, '42501') === 'da');
+pruefeT('401 + 42501 + Rechtefehler von Postgres = da', deute(401, '42501', 'permission denied for function freunde') === 'da');
+pruefeT('401 + 42501 aus der Funktion selbst (anon darf ausfuehren) = offen', deute(401, '42501', 'Nicht angemeldet') === 'offen');
+pruefeT('401 + 42501 ohne Meldetext = unklar, nie da', deute(401, '42501') === 'unklar' && deute(401, '42501', '') === 'unklar');
 pruefeT('404 + PGRST202 = fehlt', deute(404, 'PGRST202') === 'fehlt');
 pruefeT('200 = anon darf ausfuehren (Rechte live nicht eingespielt)', deute(200, '') === 'offen');
 pruefeT('400 (Umwandlung scheitert vor der Rechtepruefung) = unklar, kein Sicherheitsbefund', deute(400, '22P02') === 'unklar');
@@ -58,7 +60,7 @@ const server = createServer((req, res) => {
   const soll = vorhanden.get(name);
   if (u.searchParams.get('partie') === 'x') { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ code: '22P02' })); return; }
   let st = 404, body = { code: 'PGRST202', message: 'Could not find the function' };
-  if (soll === 'offen') { st = 200; body = null; } else if (soll !== undefined && soll === param) { st = 401; body = { code: '42501', message: 'permission denied for function ' + name }; }
+  if (soll === 'offen') { st = 200; body = null; } else if (soll === 'selbst') { st = 401; body = { code: '42501', message: 'Nicht angemeldet' }; } else if (soll !== undefined && soll === param) { st = 401; body = { code: '42501', message: 'permission denied for function ' + name }; }
   res.writeHead(st, { 'Content-Type': 'application/json' }); res.end(body ? JSON.stringify(body) : '');
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -85,6 +87,13 @@ pruefeT('Warnungs-Datei fehlt: ok bleibt, Warnung im Bericht', e.ok && e.warnung
 
 e = await lauf({ alpha: 'partie,zug', beta: 'offen', gamma: 'n', neu: 'p' });
 pruefeT('live offene Rechte sind ein Fehler (Sicherheit), auch bei Warnungs-Datei', !e.ok && e.offen.includes('a-schema.sql: beta()'), bericht(e));
+
+// Codex-Bericht T-016 Befund 3: anon hat versehentlich EXECUTE, die Funktion laeuft und wirft selbst 42501 ('Nicht
+// angemeldet', wie freunde() in supabase/freunde-schema.sql). Gleicher Status, gleicher Code, anderer Meldetext.
+e = await lauf({ alpha: 'partie,zug', beta: 'selbst', gamma: 'n', neu: 'selbst' });
+pruefeT('Funktion wirft selbst 42501 (anon darf ausfuehren): offen, nicht da, nicht ok, auch bei Warnungs-Datei',
+  !e.ok && e.offen.includes('a-schema.sql: beta()') && e.offen.includes('b-schema.sql: neu(p)')
+  && e.funktionen.filter((f) => f.name === 'beta' || f.name === 'neu').every((f) => f.stand === 'offen'), bericht(e));
 
 e = await lauf({ alpha: 'partie,zug', beta: '', gamma: 'n', neu: 'p' }, { pflicht: { 'a-schema.sql': { rolle: 'pflicht', ab: '' } } });
 pruefeT('Schema-Datei ohne Eintrag in der Pflicht-Liste ist ein Fehler', !e.ok && e.nichtEingeordnet.includes('b-schema.sql'));
