@@ -1,0 +1,132 @@
+/* T-076 Design-Probe Menue + Liga + Wischen (29.11.2026). Nur geladen mit ?test&design=m1|m2|m3 (js/app.js), Symbole,
+   Wappen und das Wischen kommen aus js/proben/r32-menue-liga.js. Vorbilder: Design-Buch Vorbilder/Spiele-Bilder 2026-11-29
+   (nur Aufbau und Stil, keine Formen). Farben aus dem Design-Buch: Metall #F3DEA2 / #C9A14A / #8A6A26, Schrift auf Gold #1C1B19. */
+
+/* ===================== gemeinsam: Wischen ===================== */
+html[data-design~="m1"] .sheet-griff, html[data-design~="m2"] .sheet-griff, html[data-design~="m3"] .sheet-griff {
+  display: block; width: 44px; height: 5px; margin: -4px auto 12px; border-radius: 3px; background: var(--text-2); opacity: .45;
+  cursor: grab; padding-block: 8px; background-clip: content-box; box-sizing: content-box; }
+:is(html[data-design~="m1"], html[data-design~="m2"], html[data-design~="m3"]) .sheet-karte.r32-zieht { transition: none; cursor: grabbing; user-select: none; }
+/* Flo 29.11.: Wischen statt Schliessen-Knopf. Die reinen Schliessen-Knoepfe bleiben fuer Tastatur und Vorleser im Dokument
+   (Escape schliesst ohnehin) und werden erst beim Tastatur-Fokus sichtbar */
+:is(html[data-design~="m1"], html[data-design~="m2"], html[data-design~="m3"])
+  :is(.se-schliessen, .fk-schliessen, .em-zu, .tl-wahl-zu, .sm-tafel-zu, :is(.lg-mini-blatt, .ss-ligen-blatt) .sheet-knoepfe > *):not(:focus-visible) {
+  position: absolute !important; width: 1px !important; height: 1px !important; min-height: 0 !important; padding: 0 !important;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0 !important; }
+
+/* ===================== m1 Plastik: Faecher, goldener Block, Symbol ragt heraus ===================== */
+html[data-design~="m1"] .reiter-leiste { padding: 0; gap: 0; border-radius: 20px; overflow: visible;
+  background: linear-gradient(#323642, #1E2027); -webkit-backdrop-filter: none; backdrop-filter: none;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .12), inset 0 -3px 0 rgba(0, 0, 0, .35); }
+html[data-design~="m1"] .reiter-leiste .reiter { border-radius: 0; color: #C9CED6; font-size: 0; gap: 0; }
+html[data-design~="m1"] .reiter-leiste .reiter + .reiter { box-shadow: inset 1px 0 0 rgba(255, 255, 255, .07), -1px 0 0 rgba(0, 0, 0, .35); }
+html[data-design~="m1"] .reiter-leiste .reiter .sy { width: 38px; height: 38px; filter: drop-shadow(0 2px 0 rgba(0, 0, 0, .35)); }
+html[data-design~="m1"] .reiter-leiste .reiter.an .sy { transform: translateY(-17px) scale(1.32); }
+html[data-design~="m1"] .reiter-leiste .reiter.an { color: #1C1B19; font-size: 12.5px; font-family: var(--display); font-weight: 800; justify-content: flex-end;
+  padding-bottom: 7px; }
+html[data-design~="m1"] .reiter-leiste .reiter.an .sy { position: absolute; top: 9px; }
+html[data-design~="m1"] .reiter-leiste .reiter-pille { top: 0; bottom: 0; border-radius: 0;
+  background: linear-gradient(#F3DEA2, #C9A14A 70%, #A9832F); box-shadow: inset 0 2px 0 rgba(255, 255, 255, .55), inset 0 -3px 0 rgba(138, 106, 38, .7); }
+html[data-design~="m1"] .reiter-leiste .reiter:first-of-type ~ .reiter-pille { border-radius: 0; }
+html[data-design~="m1"] .reiter-leiste[data-lage="seite"] { padding: 22px 0; border-radius: 22px; }
+html[data-design~="m1"] .reiter-leiste[data-lage="seite"] .reiter-marke { color: #F3DEA2; padding-inline: 20px; }
+html[data-design~="m1"] .reiter-leiste[data-lage="seite"] .reiter { height: 62px; font-size: 15px; padding: 0 20px; font-family: var(--display); font-weight: 700; }
+html[data-design~="m1"] .reiter-leiste[data-lage="seite"] .reiter + .reiter { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07), 0 -1px 0 rgba(0, 0, 0, .35); }
+html[data-design~="m1"] .reiter-leiste[data-lage="seite"] .reiter.an { justify-content: flex-start; padding-bottom: 0; font-size: 15px; }
+html[data-design~="m1"] .reiter-leiste[data-lage="seite"] .reiter.an .sy { position: static; transform: scale(1.18) rotate(-6deg); }
+html[data-design~="m1"] .reiter-leiste[data-lage="seite"] .reiter-pille { left: 0; right: 0; }
+
+/* Liga m1: Saison-Fenster, Wappen gross in der Mitte auf Karo, Name auf einem Schild, Zeilen als einzelne Platten */
+html[data-design~="m1"] .lg-gr-buehne { grid-template-columns: 1fr; justify-items: center; text-align: center; gap: 10px; padding: 22px 16px 18px;
+  background: repeating-conic-gradient(rgba(255, 255, 255, .035) 0 25%, transparent 0 50%) 0 0 / 28px 28px, linear-gradient(#262A35, #1A1C23);
+  color: #EEF2FA; border-radius: 22px; box-shadow: inset 0 0 0 2px rgba(201, 161, 74, .55), inset 0 2px 0 rgba(255, 255, 255, .1), 0 8px 22px rgba(0, 0, 0, .3); }
+html[data-design~="m1"] .lg-gr-wappen { width: 116px; filter: drop-shadow(0 6px 8px rgba(0, 0, 0, .45)); }
+html[data-design~="m1"] .lg-gr-titel h2 { display: inline-block; padding: 6px 22px; border-radius: 12px; font-size: 24px;
+  background: linear-gradient(#3A3F4D, #2A2E39); box-shadow: inset 0 0 0 1.5px #C9A14A, inset 0 2px 0 rgba(255, 255, 255, .1); color: #FBF3DF; }
+html[data-design~="m1"] .lg-gr-titel p { color: #DCC07A; opacity: 1; margin-top: 8px; }
+html[data-design~="m1"] .lg-gr-fuss { justify-content: center; }
+html[data-design~="m1"] .lg-gr-naechste { color: #C9CED6; }
+html[data-design~="m1"] .lg-gr-liste { background: none; box-shadow: none; overflow: visible; gap: 0; }
+html[data-design~="m1"] .lg-gr-abschnitt + .lg-gr-abschnitt { border-top: 0; }
+html[data-design~="m1"] .lg-gr-abschnitt ol { display: grid; gap: 6px; }
+html[data-design~="m1"] .lg-gr-zeile { border-radius: 14px; background: var(--flaeche); overflow: hidden;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, .08), inset 0 -3px 0 rgba(0, 0, 0, .18), var(--kante); }
+html[data-design~="m1"] .lg-gr-zeile + .lg-gr-zeile { border-top: 0; }
+html[data-design~="m1"] .lg-gr-zeile.ich { background: color-mix(in srgb, #C9A14A 22%, var(--flaeche)); box-shadow: inset 0 0 0 2px #C9A14A, inset 0 2px 0 rgba(255, 255, 255, .12); }
+html[data-design~="m1"] .lg-gr-zeile .lg-gr-platz { justify-self: center; display: grid; place-items: center; width: 30px; height: 30px; padding: 0;
+  border-radius: 9px; font-size: 16px; color: var(--text); background: none; }
+html[data-design~="m1"] .lg-gr-zeile:is([data-platz="1"], [data-platz="2"], [data-platz="3"]) .lg-gr-platz { color: #1C1B19;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, .6), inset 0 -2px 0 rgba(0, 0, 0, .25), 0 0 0 1.5px rgba(0, 0, 0, .55); }
+html[data-design~="m1"] .lg-gr-zeile[data-platz="1"] .lg-gr-platz { background: linear-gradient(#F7E7B4, #D9B154); }
+html[data-design~="m1"] .lg-gr-zeile[data-platz="2"] .lg-gr-platz { background: linear-gradient(#F2F5FA, #B4BDCB); }
+html[data-design~="m1"] .lg-gr-zeile[data-platz="3"] .lg-gr-platz { background: linear-gradient(#F0C49A, #C48E5E); }
+html[data-design~="m1"] .lg-gr-kronen { padding: 4px 10px; border-radius: 10px; background: color-mix(in srgb, var(--text) 9%, transparent); }
+
+/* ===================== m2 Emaille: Anstecknadeln, jede Seite ihre Farbe ===================== */
+html[data-design~="m2"] .reiter-leiste .reiter .sy { width: 30px; height: 30px; filter: grayscale(.9) brightness(.9); opacity: .75;
+  transition: transform var(--d-m) var(--feder), filter var(--d-s) var(--sanft), opacity var(--d-s) var(--sanft); }
+html[data-design~="m2"] .reiter-leiste .reiter.an .sy { filter: none; opacity: 1; transform: scale(1.22) translateY(-2px);
+  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, .35)); }
+html[data-design~="m2"] .reiter-leiste .reiter.an { color: var(--gold-text); }
+html[data-design~="m2"] .reiter-leiste .reiter-pille { background: none; }
+html[data-design~="m2"] .reiter-leiste .reiter-pille::after { content: ''; position: absolute; left: 50%; bottom: -3px; width: 18px; height: 3px;
+  margin-left: -9px; border-radius: 2px; background: #C9A14A; }
+html[data-design~="m2"] .reiter-leiste[data-lage="seite"] .reiter-pille { background: var(--metall-weich); }
+html[data-design~="m2"] .reiter-leiste[data-lage="seite"] .reiter-pille::after { left: 0; top: 12px; bottom: 12px; width: 3px; height: auto; margin: 0; }
+
+/* Liga m2: Ehrentafel, Wappen links als Nadel, die drei Besten mit Metallkante, Zahlen gross wie auf einer Tafel */
+html[data-design~="m2"] .lg-gr-buehne { grid-template-columns: auto minmax(0, 1fr); gap: 4px 18px; padding: 18px 20px; border-radius: 20px;
+  background: var(--flaeche); color: var(--text); box-shadow: var(--kante), var(--s1); }
+html[data-design~="m2"] .lg-gr-wappen { width: 84px; }
+html[data-design~="m2"] .lg-gr-titel h2 { font-size: 28px; }
+html[data-design~="m2"] .lg-gr-titel p { color: var(--gold-text); opacity: 1; }
+html[data-design~="m2"] .lg-gr-zeile { min-height: 58px; }
+html[data-design~="m2"] .lg-gr-zeile:is([data-platz="1"], [data-platz="2"], [data-platz="3"])::before { content: ''; position: absolute; inset: 0 auto 0 0;
+  width: 5px; z-index: 1; }
+html[data-design~="m2"] .lg-gr-zeile[data-platz="1"]::before { background: linear-gradient(#F3DEA2, #C9A14A); }
+html[data-design~="m2"] .lg-gr-zeile[data-platz="2"]::before { background: linear-gradient(#F2F5FA, #AEB8C7); }
+html[data-design~="m2"] .lg-gr-zeile[data-platz="3"]::before { background: linear-gradient(#EDB27A, #B8733A); }
+html[data-design~="m2"] .lg-gr-zeile .lg-gr-platz { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 50%;
+  font-size: 14px; background: none; color: var(--text-2); }
+html[data-design~="m2"] .lg-gr-zeile:is([data-platz="1"], [data-platz="2"], [data-platz="3"]) .lg-gr-platz { color: #1C1B19; box-shadow: 0 0 0 2px rgba(0, 0, 0, .25); }
+html[data-design~="m2"] .lg-gr-zeile[data-platz="1"] .lg-gr-platz { background: radial-gradient(circle at 35% 30%, #F7E7B4, #C9A14A); }
+html[data-design~="m2"] .lg-gr-zeile[data-platz="2"] .lg-gr-platz { background: radial-gradient(circle at 35% 30%, #FFFFFF, #AEB8C7); }
+html[data-design~="m2"] .lg-gr-zeile[data-platz="3"] .lg-gr-platz { background: radial-gradient(circle at 35% 30%, #F4C9A0, #B8733A); }
+html[data-design~="m2"] .lg-gr-kronen { font-size: 19px; }
+html[data-design~="m2"] .lg-gr-zeile.ich { background: var(--metall-weich); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, #C9A14A 70%, transparent); }
+
+/* ===================== m3 Juwel: Steine in Fassungen auf einer goldenen Schiene ===================== */
+html[data-design~="m3"] .reiter-leiste { background: linear-gradient(#1F222A, #15171C); -webkit-backdrop-filter: none; backdrop-filter: none;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, .35), inset 0 0 0 1.5px rgba(201, 161, 74, .7), inset 0 3px 0 rgba(243, 222, 162, .25); }
+html[data-design~="m3"] .reiter-leiste .reiter { color: #AEB8C7; }
+html[data-design~="m3"] .reiter-leiste .reiter .sy { width: 30px; height: 30px; padding: 4px; border-radius: 50%; box-sizing: content-box;
+  background: radial-gradient(circle, #0D0E12 55%, #2A2D36 72%, #8A6A26 74%, #3A2E14 80%, transparent 82%); opacity: .8;
+  transition: transform var(--d-m) var(--feder), opacity var(--d-s) var(--sanft); }
+html[data-design~="m3"] .reiter-leiste .reiter.an .sy { opacity: 1; transform: translateY(-5px) scale(1.12);
+  filter: drop-shadow(0 6px 6px rgba(201, 161, 74, .45)); }
+html[data-design~="m3"] .reiter-leiste .reiter.an { color: #F3DEA2; }
+html[data-design~="m3"] .reiter-leiste .reiter-pille { background: radial-gradient(60% 80% at 50% 100%, rgba(201, 161, 74, .3), transparent 70%); }
+
+/* Liga m3: grosses Juwel mit Lichtkranz, Raenge als geschliffene Sechsecke */
+html[data-design~="m3"] .lg-gr-buehne { grid-template-columns: 1fr; justify-items: center; text-align: center; padding: 24px 16px 18px; border-radius: 24px;
+  background: radial-gradient(60% 55% at 50% 30%, rgba(201, 161, 74, .28), transparent 70%), linear-gradient(#1F222A, #15171C); color: #EEF2FA;
+  box-shadow: inset 0 0 0 1.5px rgba(201, 161, 74, .6), 0 8px 22px rgba(0, 0, 0, .3); }
+html[data-design~="m3"] .lg-gr-wappen { width: 124px; filter: drop-shadow(0 0 18px rgba(201, 161, 74, .35)); }
+html[data-design~="m3"] .lg-gr-titel h2 { font-size: 26px; letter-spacing: .01em; }
+html[data-design~="m3"] .lg-gr-titel p { color: #DCC07A; opacity: 1; }
+html[data-design~="m3"] .lg-gr-fuss { justify-content: center; }
+html[data-design~="m3"] .lg-gr-naechste { color: #C9CED6; }
+html[data-design~="m3"] .lg-gr-zeile .lg-gr-platz { display: grid; place-items: center; width: 30px; height: 32px; padding: 0; border-radius: 0; font-size: 14px;
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: color-mix(in srgb, var(--text) 12%, transparent); color: var(--text); }
+html[data-design~="m3"] .lg-gr-zeile[data-platz="1"] .lg-gr-platz { background: linear-gradient(135deg, #F7E7B4 0 45%, #C9A14A 45% 100%); color: #1C1B19; }
+html[data-design~="m3"] .lg-gr-zeile[data-platz="2"] .lg-gr-platz { background: linear-gradient(135deg, #FFFFFF 0 45%, #AEB8C7 45% 100%); color: #1C1B19; }
+html[data-design~="m3"] .lg-gr-zeile[data-platz="3"] .lg-gr-platz { background: linear-gradient(135deg, #F4C9A0 0 45%, #B8733A 45% 100%); color: #1C1B19; }
+html[data-design~="m3"] .lg-gr-zeile.ich { background: var(--metall-weich); box-shadow: inset 3px 0 0 #C9A14A; }
+:is(html[data-design~="m1"], html[data-design~="m2"], html[data-design~="m3"]) :is(.lg-mini-blatt, .ss-ligen-blatt) .sheet-knoepfe { margin-top: 0; }
+/* Flo 26.11. zur Liga: "Muenzen am Rand ... billig". Der Lohn-Knopf je Zeile faellt in allen drei Richtungen weg; was ein Platz
+   bringt, steht weiter in den Regeln unter der Liste */
+:is(html[data-design~="m1"], html[data-design~="m2"], html[data-design~="m3"]) .lg-gr-lohn { display: none; }
+:is(html[data-design~="m1"], html[data-design~="m2"], html[data-design~="m3"]) .lg-gr-zeile { grid-template-columns: 34px minmax(0, 1fr) auto; }
+/* Seitenleiste (iPad quer, PC): Abstand Symbol zu Name in m1, Marke auf dem dunklen Grund von m3 in Metall-Hell */
+html[data-design~="m1"] .reiter-leiste[data-lage="seite"] .reiter { gap: 14px; }
+html[data-design~="m3"] .reiter-leiste[data-lage="seite"] .reiter-marke { color: #F3DEA2; }

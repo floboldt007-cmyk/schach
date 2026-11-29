@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 120" width="100" height="120" aria-hidden="true">
+<defs><linearGradient id="fassung" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F3DEA2"/><stop offset=".55" stop-color="#C9A14A"/><stop offset="1" stop-color="#7E5F20"/></linearGradient></defs>
+<path d="M50 12 L91.28 25.439999999999998 V62.4 C91.28 88.8 69.2 102.24000000000001 50 108 C30.799999999999997 102.24000000000001 8.719999999999999 88.8 8.719999999999999 62.4 V25.439999999999998 Z" fill="url(#fassung)" stroke="#7E5F20" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M50 19 L85.25999999999999 30.48 V62.05 C85.25999999999999 84.6 66.4 96.08 50 101 C33.599999999999994 96.08 14.740000000000002 84.6 14.740000000000002 62.05 V30.48 Z" fill="#1F5F4A"/>
+<path d="M50 19 L85.25999999999999 30.48 V62.05 C85.25999999999999 84.6 66.4 96.08 50 101 C33.599999999999994 96.08 14.740000000000002 84.6 14.740000000000002 62.05 V30.48 Z" fill="none" stroke="#000" stroke-opacity=".25" stroke-width="2"/>
+<path d="M50 22 L82.68 32.64 V61.9 C82.68 82.8 65.2 93.44 50 98 C34.8 93.44 17.32 82.8 17.32 61.9 V32.64 Z" fill="none" stroke="url(#fassung)" stroke-width="1.6" opacity=".9"/>
+<g transform="translate(50 62) scale(.72) translate(-50 -64)" fill="#FBF6EA"><path d="M36 46h6v6h5v-6h6v6h5v-6h6v12l-4 3v15l4 8H36l4-8V61l-4-3z"/><rect x="35" y="86" width="30" height="6" rx="3"/></g>
+
+</svg>
