@@ -255,30 +255,36 @@ begin
   end if;
 
   -- 9b. Rueckbuchung offen entzieht Premium; gewonnen stellt den vorigen Stand wieder her.
-  r := public.abo_stripe_ereignis('evt_b9', 'charge.dispute.created', t0 + interval '100 seconds', 'cus_B1', 'sub_B1',
+  r := public.abo_stripe_ereignis('evt_b9', 'charge.dispute.created', t0 + interval '100 seconds', 'cus_B1', null,
     null, 'strittig', t0 + interval '100 seconds', null);
   select * into a from public.abos where user_id = 'b2222222-2222-4222-8222-222222222222';
   if r <> 'neu' or a.status <> 'strittig' or public.ist_premium_von(a.user_id) then
     raise exception 'FEHLER: offene Rueckbuchung hat Premium nicht entzogen (%, %)', r, row_to_json(a);
   end if;
-  r := public.abo_stripe_ereignis('evt_b10', 'charge.dispute.closed', t0 + interval '101 seconds', 'cus_B1', 'sub_B1',
+  r := public.abo_stripe_ereignis('evt_b10', 'charge.dispute.closed', t0 + interval '101 seconds', 'cus_B1', null,
     null, 'wiederherstellen', t0 + interval '101 seconds', null);
   select * into a from public.abos where user_id = 'b2222222-2222-4222-8222-222222222222';
   if r <> 'neu' or a.status <> 'aktiv' or a.gueltig_bis <> t0 + interval '60 days' or not public.ist_premium_von(a.user_id) then
     raise exception 'FEHLER: gewonnene Rueckbuchung hat den Stand nicht wiederhergestellt (%, %)', r, row_to_json(a);
   end if;
   -- Eine volle Erstattung beendet Premium sofort. Eine neue Zahlung aktiviert es fuer den Streit-Test wieder.
-  r := public.abo_stripe_ereignis('evt_b11', 'charge.refunded', t0 + interval '102 seconds', 'cus_B1', 'sub_B1',
+  r := public.abo_stripe_ereignis('evt_b11', 'charge.refunded', t0 + interval '102 seconds', 'cus_B1', null,
     null, 'abgelaufen', t0 + interval '102 seconds', null);
   if r <> 'neu' or public.ist_premium_von('b2222222-2222-4222-8222-222222222222') then
     raise exception 'FEHLER: volle Erstattung hat Premium nicht beendet (%)', r;
   end if;
+  -- Kaltreview #334: echte Erstattungen kommen ohne Abo-ID (oben, Zuordnung ueber den Kunden). Nennt ein Ereignis doch
+  -- ein ANDERES Abo desselben Kunden, nimmt es nichts.
+  if public.abo_stripe_ereignis('evt_b11x', 'charge.refunded', t0 + interval '102 seconds', 'cus_B1', 'sub_ANDERS',
+      null, 'abgelaufen', t0 + interval '102 seconds', null) <> 'fremdes_abo' then
+    raise exception 'FEHLER: Erstattung eines fremden Abos wurde angewendet';
+  end if;
   perform public.abo_stripe_ereignis('evt_b12', 'invoice.paid', t0 + interval '103 seconds', 'cus_B1', 'sub_B1',
     null, 'aktiv', t0 + interval '60 days', null);
   -- Verlorener Streit beendet Premium. Doppelte und verspaetete Ereignisse aendern den Stand nicht.
-  perform public.abo_stripe_ereignis('evt_b13', 'charge.dispute.created', t0 + interval '104 seconds', 'cus_B1', 'sub_B1',
+  perform public.abo_stripe_ereignis('evt_b13', 'charge.dispute.created', t0 + interval '104 seconds', 'cus_B1', null,
     null, 'strittig', t0 + interval '104 seconds', null);
-  r := public.abo_stripe_ereignis('evt_b14', 'charge.dispute.closed', t0 + interval '105 seconds', 'cus_B1', 'sub_B1',
+  r := public.abo_stripe_ereignis('evt_b14', 'charge.dispute.closed', t0 + interval '105 seconds', 'cus_B1', null,
     null, 'abgelaufen', t0 + interval '105 seconds', null);
   if r <> 'neu' or public.ist_premium_von('b2222222-2222-4222-8222-222222222222') then
     raise exception 'FEHLER: verlorene Rueckbuchung hat Premium nicht beendet (%)', r;

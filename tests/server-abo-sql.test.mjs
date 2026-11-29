@@ -226,5 +226,20 @@ rollback;`);
   pruefe('nach den Tests keine Testzeilen uebrig (alles zurueckgerollt)', !r.fehler && r.letzte === '{"abos":0,"nutzer":0}', r.fehler || r.letzte);
 }
 
+{
+  // Kaltreview #334 Punkt 7: Rueckweg fuer Kuendigen und Widerrufen. 312k zuerst, dann abo-beenden; danach ist alles weg,
+  // die Abo-Tabellen bleiben, und ein erneutes Einspielen klappt wieder (Hin- und Rueckweg mehrfach gehbar).
+  const z1 = await lauf(db, lies('supabase/abo-kuendigung-312k-zurueck.sql'));
+  const z2 = await lauf(db, lies('supabase/abo-beenden-zurueck.sql'));
+  const weg = await lauf(db, "select to_regclass('public.abo_vorgaenge') is null and to_regclass('public.abo_kuendigungs_links') is null"
+    + " and to_regprocedure('public.abo_link_anlegen(text, text, timestamptz)') is null and to_regclass('public.abos') is not null as ok;");
+  const neu1 = await lauf(db, lies('supabase/abo-beenden-schema.sql'));
+  const neu2 = await lauf(db, lies('supabase/abo-kuendigung-312k-schema.sql'));
+  const test = await lauf(db, lies('supabase/abo-beenden-rls-test.sql'));
+  pruefe('Rueckweg abo-beenden: 312k-zurueck und beenden-zurueck laufen, Tabellen und Funktionen weg, abos bleibt, Neu-Einspielen + RLS-Test gruen',
+    !z1.fehler && !z2.fehler && weg.letzte === '{"ok":true}' && !neu1.fehler && !neu2.fehler && !test.fehler,
+    z1.fehler || z2.fehler || weg.letzte || neu1.fehler || neu2.fehler || test.fehler);
+}
+
 console.log(`\n${ok}/${gesamt} bestanden`);
 process.exit(ok === gesamt ? 0 : 1);

@@ -211,9 +211,10 @@ const abo = (o = {}) => ({ id: 'sub_Probe1', object: 'subscription', customer: '
   pruefe('Rueckbuchung offen, gewonnen und verloren werden getrennt abgebildet', offen.daten.status === 'strittig'
     && gewonnen.daten.status === 'wiederherstellen' && verloren.daten.status === 'abgelaufen'
     && [offen, gewonnen, verloren].every((x) => x.daten.abo_id === 'sub_Probe1'));
-  pruefe('Rueckbuchung ohne sicheren Abo-Bezug wird abgelehnt', auswerten(ereignis('charge.dispute.created', {
-    id: 'dp_2', object: 'dispute', charge: charge({ metadata: {} }),
-  })).ignoriert === 'kein_abo');
+  // Vorher: ohne Abo-ID 'kein_abo'. Das traf JEDES echte Ereignis (Kaltreview #334): jetzt ordnet der Kunde zu
+  const ohneAbo = auswerten(ereignis('charge.dispute.created', { id: 'dp_2', object: 'dispute', charge: charge({ metadata: {} }) }));
+  pruefe('Rueckbuchung ohne Abo-ID: ueber den Kunden zugeordnet (abo_id leer)', ohneAbo.daten && ohneAbo.daten.status === 'strittig'
+    && ohneAbo.daten.kunde_id === 'cus_Probe1' && ohneAbo.daten.abo_id === null, ohneAbo);
   pruefe('fremder oder ungueltiger Kunde wird abgelehnt', auswerten(ereignis('charge.refunded', charge({ customer: 'cus fremd' }))).ignoriert === 'kein_kunde');
 }
 pruefe('kaputte Ereignisse -> ignoriert',
@@ -341,6 +342,65 @@ const json = (r) => JSON.parse(r.koerper);
     pruefe('index.ts gibt Status, Kopf und Koerper von verarbeite() weiter (Node ohne TS: nur statisch)',
       /new Response\(ergebnis\.koerper, \{ status: ergebnis\.status, headers: ergebnis\.kopf \}\)/.test(ts));
   }
+}
+
+// ---------------------------------------------------------------------------
+// Kaltreview #334 Punkt 1 (29.11.2026): Ereignisse in der Form der Stripe-Doku, NICHT erweitert. Die Charge traegt
+// customer, aber keine Abo-ID (invoice nur als ID, ab API 2025-03-31 gar nicht) und leere Metadaten; ein Dispute
+// nennt die Charge nur als ID.
+// ---------------------------------------------------------------------------
+{
+  const roh = (o = {}) => ({ id: 'ch_Roh1', object: 'charge', amount: 399, amount_refunded: 399, refunded: true,
+    customer: 'cus_Probe1', payment_intent: 'pi_Roh1', metadata: {}, ...o });
+  const alt = auswerten(ereignis('charge.refunded', roh({ invoice: 'in_Roh1' })), ['price_Trainer1']);
+  const neu = auswerten(ereignis('charge.refunded', roh()), ['price_Trainer1']);
+  pruefe('Befund 3 echt: volle Erstattung (alte API, invoice als ID) nimmt Premium', alt.daten && alt.daten.status === 'abgelaufen'
+    && alt.daten.kunde_id === 'cus_Probe1' && alt.daten.abo_id === null, alt);
+  pruefe('Befund 3 echt: volle Erstattung (API basil, ohne invoice) nimmt Premium', neu.daten && neu.daten.status === 'abgelaufen', neu);
+  pruefe('Werkstatt-Einmalkauf (Gast, ohne customer): Erstattung beruehrt kein Abo',
+    auswerten(ereignis('charge.refunded', roh({ customer: null })), ['price_Trainer1']).ignoriert === 'kein_kunde');
+
+  const UMG = { STRIPE_WEBHOOK_SECRET: GEHEIM, SUPABASE_URL: 'https://probe.supabase.example', SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_probe',
+    ABO_STRIPE_PREIS: 'price_Trainer1', ABO_STRIPE_RK: 'rk_test_Probe1' };
+  const streit = (status) => ({ id: 'dp_Roh1', object: 'dispute', amount: 399, charge: 'ch_Roh1', payment_intent: 'pi_Roh1', status, metadata: {} });
+  const lauf = async (e, umg, stripeAntwort) => {
+    const aufrufe = [];
+    const f = async (url, opt) => {
+      aufrufe.push({ url, ...opt });
+      if (url.startsWith('https://api.stripe.com/')) {
+        if (stripeAntwort instanceof Error) throw stripeAntwort;
+        return { ok: stripeAntwort.ok !== false, status: stripeAntwort.status || 200, async json() { return stripeAntwort.koerper; } };
+      }
+      return { ok: true, status: 200, async json() { return 'neu'; } };
+    };
+    const k = JSON.stringify(e);
+    const r = await verarbeite({ methode: 'POST', koerper: k, signatur: signiere(k, T0, GEHEIM) }, umg, { fetch: f, jetzt: T0 });
+    return { r, aufrufe, rpc: aufrufe.filter((a) => a.url.includes('/rpc/abo_stripe_ereignis')) };
+  };
+  const ok = { koerper: roh({ refunded: false, amount_refunded: 0 }) };
+  const offen = await lauf(ereignis('charge.dispute.created', streit('needs_response')), UMG, ok);
+  const verloren = await lauf(ereignis('charge.dispute.closed', streit('lost')), UMG, ok);
+  const stripeRuf = offen.aufrufe.find((a) => a.url.startsWith('https://api.stripe.com/'));
+  pruefe('Befund 3 echt: Rueckbuchung (Charge als ID) laedt die Charge mit dem Kassen-Schluessel und verbucht strittig',
+    offen.r.status === 200 && offen.rpc.length === 1 && JSON.parse(offen.rpc[0].body).status === 'strittig'
+    && JSON.parse(offen.rpc[0].body).kunde_id === 'cus_Probe1' && stripeRuf && stripeRuf.url === 'https://api.stripe.com/v1/charges/ch_Roh1'
+    && stripeRuf.method === 'GET' && stripeRuf.headers.Authorization === 'Bearer rk_test_Probe1', { s: offen.r.status, k: offen.r.koerper });
+  pruefe('Befund 3 echt: verlorene Rueckbuchung (Charge als ID) nimmt Premium',
+    verloren.r.status === 200 && verloren.rpc.length === 1 && JSON.parse(verloren.rpc[0].body).status === 'abgelaufen', verloren.r);
+  const ohneRk = await lauf(ereignis('charge.dispute.created', streit('needs_response')), { ...UMG, ABO_STRIPE_RK: '' }, ok);
+  const weg = await lauf(ereignis('charge.dispute.created', streit('needs_response')), UMG, new Error('netz'));
+  const fehler = await lauf(ereignis('charge.dispute.created', streit('needs_response')), UMG, { ok: false, status: 401, koerper: {} });
+  const falsch = await lauf(ereignis('charge.dispute.created', streit('needs_response')), UMG, { koerper: roh({ id: 'ch_Anders' }) });
+  pruefe('Rueckbuchung: ohne Schluessel 500, Stripe weg/abgelehnt/falsche Charge 502, nie Datenbank (Stripe wiederholt)',
+    ohneRk.r.status === 500 && JSON.parse(ohneRk.r.koerper).grund === 'stripe_schluessel' && weg.r.status === 502
+    && fehler.r.status === 502 && falsch.r.status === 502 && [ohneRk, weg, fehler, falsch].every((x) => x.rpc.length === 0),
+    [ohneRk.r.status, weg.r.status, fehler.r.status, falsch.r.status]);
+  const gast = await lauf(ereignis('charge.dispute.created', streit('needs_response')), UMG, { koerper: roh({ customer: null }) });
+  pruefe('Rueckbuchung eines Gast-Kaufs (Werkstatt): ignoriert kein_kunde, keine Datenbank',
+    gast.r.status === 200 && JSON.parse(gast.r.koerper).ignoriert === 'kein_kunde' && gast.rpc.length === 0, gast.r);
+  const erst = await lauf(ereignis('charge.refunded', roh()), UMG, ok);
+  pruefe('Erstattung braucht keinen Stripe-Aufruf (customer steht in der Charge)',
+    erst.r.status === 200 && erst.rpc.length === 1 && !erst.aufrufe.some((a) => a.url.startsWith('https://api.stripe.com/')), erst.r);
 }
 
 // ---------------------------------------------------------------------------
