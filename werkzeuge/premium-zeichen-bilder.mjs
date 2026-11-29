@@ -1,8 +1,8 @@
 // T-023: Bilder fuer Flos Auswahlseite R19-Auswahl/premium-zeichen-r32. Je Geraet (iPhone 13, iPad quer, PC) und Modus (hell,
-// dunkel) und Richtung (heute, p1, p2, p3): der Profilkopf "Ich" mit laufendem Abo und darunter die eigene Visitenkarte
+// dunkel) und Richtung (heute, p1 bis p4): der Profilkopf "Ich" mit laufendem Abo und darunter die eigene Visitenkarte
 // "mittel" (Lobby, Liga). Echte App, angemeldet mit erfundenem Konto, Server gesperrt; nichts geht ins Netz.
 //
-//   node werkzeuge/premium-zeichen-bilder.mjs <zielordner>
+//   node werkzeuge/premium-zeichen-bilder.mjs <zielordner> [--nur=p4]   (--nur: nur diese Richtungen, die anderen Bilder bleiben)
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +11,7 @@ import path from 'node:path';
 
 const require = createRequire(import.meta.url);
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const ZIEL = path.resolve(process.argv[2] || path.join(WURZEL, 'premium-zeichen-bilder'));
+const ZIEL = path.resolve(process.argv.slice(2).find((a) => !a.startsWith('--')) || path.join(WURZEL, 'premium-zeichen-bilder'));
 mkdirSync(ZIEL, { recursive: true });
 const PORT = Number(process.env.PORT) || 8822;
 const pw = require(process.env.PLAYWRIGHT_PFAD || 'playwright');
@@ -21,7 +21,8 @@ const GERAETE = {
   'ipad-quer': { viewport: { width: 1180, height: 820 }, deviceScaleFactor: 2 },
   pc: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 },
 };
-const RICHTUNGEN = ['heute', 'p1', 'p2', 'p3'];
+const NUR = (process.argv.find((a) => a.startsWith('--nur=')) || '').slice(6).split(',').filter(Boolean);
+const RICHTUNGEN = ['heute', 'p1', 'p2', 'p3', 'p4'].filter((r) => !NUR.length || NUR.includes(r));
 
 const server = spawn(process.execPath, ['tests/testserver.mjs', String(PORT), '--bind', '127.0.0.1'], { cwd: WURZEL, stdio: 'ignore' });
 await new Promise((r) => setTimeout(r, 1200));
