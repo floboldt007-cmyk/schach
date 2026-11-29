@@ -39,6 +39,8 @@ let ligaVerzug = 0;
 let erfinder = false, sonderVerzug = 0;
 // R2: Tageskontingent der Live-Bewertung (online_live_bewertung_frei/nutzen), Antwort wie supabase/zwei-ligen-schema.sql
 let liveFrei = { frei: true, rest: 1, unbegrenzt: false };
+// T-022: so viele Abfragen von online_live_bewertung_frei scheitern noch (404 wie eine fehlende Funktion)
+let liveFehlt = 0;
 const partien = new Map(), calls = [], fehler = [], unerwartet = [], karteFragen = [], karteKaputt = new Set(), karteSonder = new Map();
 // wie der Trigger setze_aktualisiert_am (now()): echte Zeit, streng steigend (Serveruhr fuer js/serverzeit.js, R19)
 const aktualisieren = p => { stamp = Math.max(Date.now(), stamp + 1); p.aktualisiert_am = new Date(stamp).toISOString(); return p; };
@@ -72,6 +74,8 @@ try {
       if (sonderVerzug) await new Promise(r => setTimeout(r, sonderVerzug));
       return antwort(erfinder ? [{ stueck_id: 'erfinder-titel' }, { stueck_id: 'erfinder-figuren-blaupause' }] : []);
     }
+    // Kauf-Besitz (R32, js/ausruestung.js): die App fragt jedes angemeldete Konto einmal; hier nichts gekauft
+    if (url.pathname === '/rest/v1/besitz') return antwort([]);
     if (url.pathname === '/rest/v1/profile') return antwort([{ user_id: 'u1', benutzername: 'Spieler_1' }]);
     if (url.pathname === '/rest/v1/partien_online') {
       if (url.searchParams.has('status')) return antwort([...partien.values()].filter(p => p.status === 'beendet'));
@@ -87,6 +91,8 @@ try {
     if (rpc === 'online_suche_ende') return antwort((neuesSql || altBeleg) && body.ki === true ? { ki_ref: '0b6c1e2d-3a4b-4c8d-9e0a-1b2c3d4e5f60' } : {});
     if (rpc === 'kronen_mein_stand') return ligaDa ? antwort({ stufe: 7, kronen: 140, platz: 3, ziel: 120, n: 30, woche: '2026-11-02' })
       : route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ code: 'PGRST202', message: 'Could not find the function' }) });
+    if (rpc === 'online_live_bewertung_frei' && liveFehlt > 0) { liveFehlt--;
+      return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ code: 'PGRST202', message: 'Could not find the function' }) }); }
     if (rpc === 'online_live_bewertung_frei') return antwort(liveFrei);
     if (rpc === 'bestaetigte_namen') return antwort([]); // R27 Haken fremder Namen (js/konto.js): hier ohne bestaetigten Namen
     if (rpc === 'online_live_bewertung_nutzen') return antwort(liveFrei.frei ? { ok: true, frei: true, rest: 0, unbegrenzt: liveFrei.unbegrenzt, gebucht: !liveFrei.unbegrenzt }
@@ -637,6 +643,10 @@ try {
     await seite.setViewportSize({ width: 375, height: 667 });
     ligaVerzug = 700;
     await seite.evaluate(() => window.__app.gehe('heim'));
+    // T-070: erst wenn die Startseite wirklich steht. Der Wechsel ist asynchron; bis dahin steht noch die fertige Online-Karte
+    // des Schritts davor im DOM, und das Warten auf "bereit" unten waere sofort erfuellt (CI 26./27.11.2026, Laeufe 45889363946
+    // und 45906523012: Liga-Platzhalter noch da)
+    await seite.waitForFunction(() => document.documentElement.dataset.screen === 'heim' && !document.querySelector('.on-art'));
     await seite.evaluate(() => {
       window.__cls = 0; window.__clsQuellen = [];
       window.__clsBeob = new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) {
@@ -652,6 +662,32 @@ try {
     pruefe('iPhone SE: nach der Pruefung Suchknopf frei, Liga-Platzhalter ersetzt',await seite.evaluate(() =>
       [...document.querySelectorAll('[data-online="suchen"]')].every((b) => !b.disabled)
       && !document.querySelector('.on-liga').hasAttribute('data-laedt')));
+  }
+  // T-070: die Liga-Antwort kommt NACH "Meine Partien". Bis R31 gab das Ende von "Meine Partien" (aktion -> sperre) jeden Knopf
+  // frei, auch "Partie suchen", obwohl die Liga-Pruefung noch lief; wer dann tippte, startete eine Suche, und die spaete
+  // Liga-Antwort setzte die Karte auf "bereit" zurueck: Suche unsichtbar, Uhr stand, "Sofort gegen den Bot" weg (CI-Wackler
+  // online-ui 84/87). Jetzt: Suchknopf gesperrt bis zur Pruefung, danach laeuft eine Suche sichtbar weiter.
+  {
+    ligaVerzug = 1500;
+    await seite.evaluate(() => { window.__onlineBotMs = 60000; window.__app.gehe('heim'); });
+    await seite.waitForFunction(() => document.documentElement.dataset.screen === 'heim' && !document.querySelector('.on-art'));
+    await seite.evaluate(() => window.__app.gehe('online'));
+    // "Meine Partien" ist fertig (aktion hat "Duell suchen" wieder freigegeben), die Liga laedt noch
+    await seite.waitForFunction(() => document.querySelector('[data-online="duell"]')?.disabled === false);
+    const frueh = await seite.evaluate(() => ({ laedt: !!document.querySelector('.on-liga[data-laedt]'),
+      suchenGesperrt: document.querySelector('[data-online="suchen"]').disabled, zustand: document.querySelector('.on-art[data-art="partie"]').dataset.zustand || '' }));
+    pruefe('Liga-Antwort nach Meine Partien: solange die Liga laedt, ist "Partie suchen" gesperrt', frueh.laedt && frueh.suchenGesperrt, frueh);
+    await seite.waitForFunction(() => document.querySelector('.on-art[data-art="partie"]')?.dataset.zustand === 'bereit');
+    ligaVerzug = 0;
+    await knopf('suchen').click();
+    await seite.waitForTimeout(1300);
+    const laeuft = await seite.evaluate(() => ({ zustand: document.querySelector('.on-art[data-art="partie"]').dataset.zustand,
+      sichtbar: !document.querySelector('.on-suche').hidden, rest: document.querySelector('.on-rest').textContent,
+      kiJetzt: document.querySelector('[data-online="ki-jetzt"]').getClientRects().length > 0 }));
+    pruefe('Liga-Antwort nach Meine Partien: die Suche danach bleibt sichtbar, die Uhr laeuft, "Sofort gegen den Bot" ist da',
+      laeuft.zustand === 'sucht' && laeuft.sichtbar && /^Noch 5[89] s/.test(laeuft.rest) && laeuft.kiJetzt, laeuft);
+    await knopf('suche-stopp').click();
+    await seite.waitForFunction(() => document.querySelector('.on-art[data-art="partie"]')?.dataset.zustand === 'bereit');
   }
   // Gegnersuche Partie (Konzept 3 A), altes SQL: Ring mit Restzeit, "Jetzt gegen KI" startet ohne Server eine Uebungspartie
   await seite.evaluate(() => { window.__onlineBotMs = 60000; });
@@ -845,6 +881,50 @@ try {
   const freund = partie(), vorFreund = calls.length; await oeffne(freund);
   await tippe('e2e4'); await symbol('e4').waitFor();
   pruefe('Freundespartie: live wie in der Bot-Partie, ohne Kontingent-Abfrage und ohne Hinweis', liveRufe(vorFreund).length === 0 && await liveText() === '');
+  // T-022: antwortet der Server nicht (Funktion fehlt, Netz), war die Zeile leer und die Partie blieb ohne Bewertung.
+  // Jetzt ein Hinweis und genau ein neuer Versuch je Partie beim naechsten Stand (danach wie gewohnt)
+  liveFrei = { frei: true, rest: 1, unbegrenzt: false }; liveFehlt = 1;
+  const weg1 = partie({ gewertet: true }), vorWeg1 = calls.length; await oeffne(weg1);
+  await seite.waitForFunction(() => /nicht erreichbar/.test(document.querySelector('.on-live')?.textContent || ''), null, { timeout: 5000 }).catch(() => {});
+  pruefe('Server fehlt: Hinweis "nicht erreichbar" statt leerer Zeile', /nicht erreichbar/.test(await liveText()), { text: await liveText(), rufe: liveRufe(vorWeg1) });
+  zug(weg1, 'e2e4'); await seite.waitForFunction(() => window.__online.chess().history().length === 1);
+  await seite.waitForFunction(() => /heute noch/.test(document.querySelector('.on-live')?.textContent || ''), null, { timeout: 5000 }).catch(() => {});
+  pruefe('Nach dem Fehler: ein neuer Versuch beim naechsten Stand, Hinweis "heute noch 1 Partie frei"',
+    /heute noch 1 Partie frei/.test(await liveText()) && liveRufe(vorWeg1).join() === `frei:${weg1.id},frei:${weg1.id}`, { text: await liveText(), rufe: liveRufe(vorWeg1) });
+  liveFehlt = 99;
+  const weg2 = partie({ gewertet: true }), vorWeg2 = calls.length; await oeffne(weg2);
+  await seite.waitForFunction(() => /nicht erreichbar/.test(document.querySelector('.on-live')?.textContent || ''), null, { timeout: 5000 }).catch(() => {});
+  zug(weg2, 'e2e4'); await seite.waitForFunction(() => window.__online.chess().history().length === 1);
+  zug(weg2, 'e7e5'); await seite.waitForFunction(() => window.__online.chess().history().length === 2);
+  await seite.waitForTimeout(400);
+  pruefe('Server bleibt weg: hoechstens zwei Abfragen je Partie, Hinweis bleibt', liveRufe(vorWeg2).length === 2 && /nicht erreichbar/.test(await liveText()),
+    { text: await liveText(), rufe: liveRufe(vorWeg2) });
+  liveFehlt = 0;
+  // T-022 Kaltreview H: laedt das Modul live-eigene.js nicht (catch in starteLive), gilt derselbe Weg der Gruende wie in
+  // erstelle(): Einstellung aus und Freundespartie bleiben ohne Hinweis; nur die gewertete Partie mit Einstellung an meldet
+  // "nicht erreichbar" (Gegenprobe, dass der Ladefehler wirklich greift). Neu laden, damit das Modul nicht im Speicher liegt;
+  // die Sperre haengt am Kontext und Service Worker samt Cache gehen vorher weg, sonst kaeme das Modul aus dem SW-Cache
+  const modulWeg = r => r.abort('failed');
+  await kontext.route('**/js/pakete/online/live-eigene.js*', modulWeg);
+  const ohneModul = async (einst, p) => {
+    await seite.evaluate(async e => {
+      sessionStorage.setItem('test:einstellungen', JSON.stringify(e));
+      for (const r of await navigator.serviceWorker?.getRegistrations?.() || []) await r.unregister();
+      for (const k of await caches.keys()) await caches.delete(k);
+    }, einst);
+    // mit reload: ein goto nur mit anderem Anker laedt nicht neu (Modul bliebe im Speicher, Einstellung ungelesen)
+    await seite.goto(start + '#online'); await seite.reload(); await seite.waitForFunction(() => window.__app);
+    await oeffne(p); await seite.waitForTimeout(600);
+    return liveText();
+  };
+  const modulAus = await ohneModul({ liveBewertung: false }, partie({ gewertet: true }));
+  const modulFreund = await ohneModul({}, partie());
+  const modulAn = await ohneModul({}, partie({ gewertet: true }));
+  pruefe('Modul laedt nicht, Einstellung aus: Zeile bleibt leer', modulAus === '', modulAus);
+  pruefe('Modul laedt nicht, Freundespartie: Zeile bleibt leer wie vorher', modulFreund === '', modulFreund);
+  pruefe('Modul laedt nicht, gewertet und Einstellung an: Hinweis "nicht erreichbar"', /nicht erreichbar/.test(modulAn), modulAn);
+  await kontext.unroute('**/js/pakete/online/live-eigene.js*', modulWeg);
+  await seite.evaluate(() => sessionStorage.removeItem('test:einstellungen'));
   // R2: die Probe sah beim Fortsetzen ein Brett ohne Zuege. Gemessen war es ein Tipp auf das 0 px breite Brett beim
   // Screen-Wechsel (Zug kam nie an); diese Pruefung haelt fest, dass das erste sichtbare Bild schon alle Figuren zeigt
   await seite.evaluate(() => sessionStorage.setItem('test:einstellungen', JSON.stringify({ bewegung: 'normal' })));

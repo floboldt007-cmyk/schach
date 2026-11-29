@@ -85,6 +85,28 @@ for (const [was, o] of [['laeufe NaN (abc)', { laeufe: NaN }], ['laeufe 2.5', { 
   const m = await wirft(() => vergleichsLauf({ wurzelA: 'x', wurzelB: 'y', aus: 'z', ...o }));
   pruefe('B1: Vergleich lehnt ' + was + ' ab', /^--(laeufe|runden):/.test(m), m);
 }
+// Codex-Bericht T-016 Befund 1: ein verfehltes Messziel (miss liefert ok: false) machte den Vergleich trotzdem gruen
+{
+  const { mkdtempSync, readFileSync, rmSync } = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const ordner = mkdtempSync(path.join(os.tmpdir(), 'tempo-vergleich-'));
+  const bericht = (fehler) => ({ pc: { zusammen: [{ name: 'Partie starten', fertig: fehler ? null : 300, fehler: fehler ? 'Ziel nicht erreicht' : '' }], last: [] } });
+  const messeMit = (fehltBei) => async ({ aus }) => { const f = fehltBei(path.basename(aus)); return { ok: !f, bericht: bericht(f) }; };
+  try {
+    const gut = await vergleichsLauf({ wurzelA: 'a', wurzelB: 'b', aus: ordner, laeufe: 2, runden: 1, geraete: ['pc'], messe: messeMit(() => false) });
+    pruefe('Befund 1: alle Messziele erreicht = ok', gut?.ok === true && gut.verfehlt.length === 0 && gut.laeufe.A.length === 2, JSON.stringify(gut?.verfehlt));
+    const schlecht = await vergleichsLauf({ wurzelA: 'a', wurzelB: 'b', aus: ordner, laeufe: 2, runden: 1, geraete: ['pc'], messe: messeMit((n) => n.startsWith('B')) });
+    pruefe('Befund 1: Ziel in B verfehlt = nicht ok, Schritt je Lauf genannt', schlecht?.ok === false
+      && JSON.stringify(schlecht.verfehlt) === JSON.stringify(['B-1 pc: Partie starten', 'B-2 pc: Partie starten']), JSON.stringify(schlecht?.verfehlt));
+    pruefe('Befund 1: vergleich.md nennt die verfehlten Ziele', /Messziele verfehlt.*B-1 pc: Partie starten/.test(readFileSync(path.join(ordner, 'vergleich.md'), 'utf8')));
+  } catch (e) {
+    pruefe('Befund 1: Vergleich mit nachgebauter Messung laeuft', false, e.message);
+  } finally { rmSync(ordner, { recursive: true, force: true }); } // INTENTIONAL-DESTRUCTIVE: nur der eigene Wegwerf-Ordner aus mkdtemp
+  const quelle = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'werkzeuge', 'tempo-messung.mjs'), 'utf8');
+  pruefe('Befund 1: der Vergleich auf der Kommandozeile setzt den Ausgang aus ok (verfehlt = 1)', /const v = await vergleichsLauf\([\s\S]{0,300}process\.exitCode = v\.ok \? 0 : 1/.test(quelle));
+}
 const mr = await wirft(() => miss({ wurzel: 'x', aus: 'z', runden: NaN }));
 pruefe('B1: Einzelmessung lehnt runden NaN ab', /^--runden:/.test(mr), mr);
 

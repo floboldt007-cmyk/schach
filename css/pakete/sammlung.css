@@ -369,7 +369,10 @@ html[data-bewegung="aus"] .er-krone { animation: none; }
    den Hinweis "Mit Konto" (shop-entwurf.js gastKarte, fable-check 19.11. Nr 6), darum der Zeiger wie bei den anderen Karten */
 .shf-karte[data-gast] { cursor: pointer; box-shadow: inset 0 0 0 2px var(--text-2); }
 .shf-karte[data-gast] .shf-name { color: var(--text-2); }
-.shf-bild { position: relative; display: grid; place-items: center; aspect-ratio: 1; border-radius: 12px; overflow: hidden;
+/* align-self: start (T-031, 27.11.2026): sieht gleich aus, die Zeile ist "auto" und richtet sich nach dem Bild selbst. Gestreckt
+   (Vorgabe) legte Chrome jedes Bild mit aspect-ratio in den verschachtelten Grids ein zweites Mal aus: das erste Layout des
+   Shop-Blatts kostete so rund 100 ms am PC, mit start rund 7 ms (Probe tests/shop-tempo.test.mjs) */
+.shf-bild { position: relative; display: grid; place-items: center; align-self: start; aspect-ratio: 1; border-radius: 12px; overflow: hidden;
   background: radial-gradient(circle at 50% 32%, color-mix(in srgb, var(--shf-farbe) 34%, #fff), color-mix(in srgb, var(--shf-farbe) 80%, #000)); }
 .shf-karte[data-folgt] .shf-bild { background: var(--flaeche-2); color: var(--text-2); }
 .shf-bild > svg:not(.shf-brettbild) { width: 72%; height: auto; }
@@ -458,3 +461,38 @@ html[data-bewegung="aus"] .pr-orden:not(.leer) .pr-orden-bild::after { animation
 /* R19 Profil Ich: Gegner-Portraets als Profilbild (frei mit dem ersten Sieg gegen den Bot); gesperrt grau, die Zeile nennt den Bot */
 .pr-portraet-bild { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; }
 .pr-portraet:disabled .pr-portraet-bild { filter: grayscale(1) brightness(.6); }
+
+/* R32 (28.11.2026): fuenf Reiter ueber den Plaetzen (Flo 22.11.: Brett, Effekte, Klang, Profil, Emotes) */
+.sa-reiter { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 4px; margin: 0 -4px; scroll-snap-type: x proximity; }
+.sa-reiter::-webkit-scrollbar { display: none; }
+.sa-reiter-knopf { flex: 1 1 0; display: grid; justify-items: center; gap: 2px; min-height: 44px; min-width: 0; padding: 8px 6px; scroll-snap-align: start;
+  border: 1px solid var(--linie); border-radius: 999px; background: var(--flaeche); color: var(--text); font: inherit; font-weight: var(--gw-stark); font-size: 14px; cursor: pointer; }
+.sa-reiter-knopf .zahl { font-size: 11px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.sa-reiter-knopf[aria-selected="true"] { background: var(--akzent); border-color: var(--akzent); color: var(--auf-akzent); }
+.sa-reiter-knopf[aria-selected="true"] .zahl { color: inherit; }
+.sa-reiter-knopf:hover:not([aria-selected="true"]) { border-color: var(--akzent); }
+.sa-reiter-knopf:focus-visible { outline: var(--fokus); outline-offset: 2px; }
+.sa-platz-gruppe[hidden] { display: none !important; }
+
+/* Shop-Stueck ohne Besitz: ausgegraut sichtbar, Schloss in der Ecke, Knopf "Im Shop" */
+.sa-teil[data-shop] .sa-bild { background: var(--grund-2, var(--flaeche-2)); }
+.sa-grau { display: grid; place-items: center; filter: saturate(.3); opacity: .6; }
+/* die Regeln fuer gesperrte Teile (30 px, Silhouette) gelten hier nicht: das Stueck bleibt in voller Groesse erkennbar */
+.sa-teil[data-shop] .sa-bild .sa-grau > svg, .sa-teil[data-shop] .sa-bild .sa-grau .sa-effekt-bild { width: 64px; height: 64px; }
+.sa-teil[data-shop] .sa-bild .sa-grau .sa-effekt-bild > svg { width: 100%; height: 100%; }
+.sa-teil[data-shop] .sa-bild > svg.sa-schloss { position: absolute; right: 6px; bottom: 6px; width: 24px; height: 24px; padding: 4px; border-radius: 50%;
+  background: var(--flaeche); color: var(--text-2); box-shadow: var(--s1); }
+.sa-teil[data-shop] .sa-bild::after { content: none; }
+.sa-unten { position: relative; z-index: 2; display: flex; flex-wrap: wrap; gap: 6px; }
+.sa-mini { min-height: 32px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--linie); background: var(--flaeche-2); color: var(--text);
+  font: inherit; font-size: 13px; font-weight: var(--gw-stark); cursor: pointer; }
+.sa-mini:hover { border-color: var(--akzent); }
+.sa-mini:focus-visible { outline: var(--fokus); outline-offset: 2px; }
+.sa-zum-shop { border-color: var(--akzent); color: var(--akzent-text); }
+.sa-effekt-bild { display: grid; place-items: center; width: 64px; height: 64px; }
+.sa-effekt-bild > svg { width: 100%; height: 100%; }
+
+/* "Ansehen": Brett mit Effekt-Ebene darueber, darunter "Nochmal" */
+.sa-ansehen-buehne { position: relative; width: 100%; }
+.sa-ansehen-ebene { position: absolute; inset: 0; z-index: 5; overflow: hidden; pointer-events: none; }
+.sa-nochmal { min-height: 44px; padding: 10px 22px; }

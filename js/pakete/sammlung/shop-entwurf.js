@@ -168,6 +168,8 @@ function gastKarte(k, s) {
 }
 
 // Vorschau je Art: Brett, Figur und Effekt auf dem echten Brett (js/board.js), Klang zum Anhoeren, Emote gross, Finisher still
+// Seit R32 auch "Ansehen" in der Sammlung (js/pakete/sammlung/ansehen.js): zeigeVorschau(s, { bereich })
+export async function zeigeVorschau(s, opt = {}) { return vorschau(s, { bereich: opt.bereich || null }); }
 async function vorschau(s, { bereich }) {
   const ort = document.createElement('div');
   ort.className = 'shf-vorschau';

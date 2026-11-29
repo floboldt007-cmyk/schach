@@ -17,6 +17,7 @@ const O = (k, w) => t('online.' + k, w);
 import { Brett, zielKarte } from '../board.js';
 import { icon } from './icons.js';
 import { figurenPfad, satzPfad } from '../figurensatz.js';
+import { kopfBretter, vorratName, eigenerSiegEffekt } from '../ausruestung.js';
 import { meldeEffekte, effekteDerPartie, gegnerEffekteAn } from '../gegner-effekte.js';
 import { spieleZugEffekt, eigenerZugEffekt } from '../zug-effekt.js';
 import { sanAnzeige, materialBilanz } from '../review.js';
@@ -71,8 +72,8 @@ const WARTEND_ABFRAGE_MS = 30 * 1000;
 // js/ui/partie.js (.partie > .inhalt > .brettzone + .seite, Spielerleisten, .spielknoepfe), damit css/partie.css Brett,
 // Leisten, Uhren und Knoepfe gleich setzt. Auf dem Handy rechnet layout() unten die Brettgroesse wie dort.
 const BRETT_MIN = 280;
-// Brettwahl im Kopf (R7, wie BRETTER in js/ui/partie.js, dort nicht exportiert): id, helles und dunkles Feld des Musters
-const BRETTER = Object.freeze([['nacht', '#e4e8f6', '#7c87b6'], ['gruen', '#eeeed2', '#769656'], ['holz', '#f0d9b5', '#b58863']]);
+// Brettwahl im Kopf (R7, wie in js/ui/partie.js): seit R32 aus der einen Liste (js/ausruestung.js kopfBretter)
+const brettKopf = (an) => kopfBretter(an).map((s) => [s.id, s.hell, s.dunkel, vorratName(s)]);
 const WERT = { q: 9, r: 5, b: 3, n: 3, p: 1 };
 const STREIFEN_AB = 760; // wie js/ui/partie.js
 const UHR_SYMBOL = '<svg class="ico uhr-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
@@ -135,7 +136,7 @@ export function zeige(root, params, app) {
   let introGelaufen = false, introUhr = null, neuerGeprueft = null, layoutRo = null, layoutBild = 0;
   // R19: wann diese Ansicht den jetzigen letzter_zug_am zuerst sah (Schranke fuer die Erstzug-Frist)
   let ersteSicht = { stand: null, am: 0 };
-  let live = null, liveFuer = null;
+  let live = null, liveFuer = null, liveFehlt = null, liveNochmal = null;
   // R7 Ergebnisblatt: blattFuer = Partie, fuer die das Blatt gebaut ist; kronenVor/kronenNach = kronen_mein_stand waehrend
   // der laufenden Partie und nach dem gesehenen Ende (nur gewertet; daraus die Aenderung, sonst keine Kronen-Zeile)
   let blattFuer = null, kronenFuer = null, kronenVor = null, kronenNach = null;
@@ -164,6 +165,10 @@ export function zeige(root, params, app) {
   function sperre() {
     if (weg) return;
     for (const el of inhalt.querySelectorAll('button, input, select')) el.disabled = busy || blockiert;
+    // T-070: "Partie suchen" gibt nur pruefeSuche frei (Zustand 'bereit'). Sonst gab das Ende von "Meine Partien" den Knopf
+    // frei, waehrend die Liga-Pruefung noch lief, und deren spaete Antwort versteckte eine schon laufende Suche
+    const such = sucheKarte()?.querySelector('[data-online="suchen"]');
+    if (such) such.disabled = busy || blockiert || sucheKarte().dataset.zustand !== 'bereit';
     const angebot = inhalt.querySelector('[data-online="angeboten"]');
     if (angebot) angebot.disabled = true;
     netzStand();
@@ -476,6 +481,8 @@ export function zeige(root, params, app) {
     try { const d = await holeStand(); if (weg) return; zeigeLiga(d); } catch (e) { liga = false; }
     const lp = await laufend;
     if (weg) return;
+    // T-070: laeuft inzwischen eine Suche, gehoert die Karte ihr (sonst verschwaende sie, und `suche` liefe unsichtbar weiter)
+    if (suche) return;
     if (lp) {
       sucheZustand('laufend', O(online.binAmZug(lp) ? 'laufend.du' : 'laufend.gegner'));
       sucheKarte().querySelector('[data-online="fortsetzen"]').dataset.partie = lp.id;
@@ -695,7 +702,7 @@ export function zeige(root, params, app) {
     const gewaehlt = app.einstellungen().brett;
     // hinter die (leeren) Chips: die schieben mit margin-left: auto alles Folgende an den rechten Rand
     kopfEl.querySelector('.kopf-chips').insertAdjacentHTML('afterend', `<div class="brettwahl" role="radiogroup" aria-label="${esc(t('partie.kopf.brettfarbe'))}">`
-      + BRETTER.map(([id, h, d]) => `<button class="dr" type="button" role="radio" data-brett="${id}" aria-label="${esc(t('partie.kopf.brett', { name: t('partie.brett.' + id) }))}" `
+      + brettKopf(gewaehlt).map(([id, h, d, n]) => `<button class="dr" type="button" role="radio" data-brett="${id}" aria-label="${esc(t('partie.kopf.brett', { name: n || t('partie.brett.' + id) }))}" `
         + `aria-checked="${gewaehlt === id}"><i style="--h:${h};--d:${d}"><b></b><b></b><b></b><b></b></i></button>`).join('') + '</div>');
     zeigeKopfTitel();
   }
@@ -818,8 +825,26 @@ export function zeige(root, params, app) {
     const test = app.test && typeof window.__onlineLiveEngine === 'function' ? { engine: window.__onlineLiveEngine } : {};
     import('../pakete/online/live-eigene.js')
       .then(({ erstelle }) => erstelle({ modus: p.gewertet ? 'ranked' : 'freund', partieId: id, meineFarbe: online.meineFarbe(p), app, ...test }))
-      .then((l) => { if (weg || !p || p.id !== id) { l.stop(); return; } live = l; zeigeLiveHinweis(); })
-      .catch(() => { /* ohne Modul keine Live-Bewertung, die Partie laeuft weiter */ });
+      .then((l) => {
+        if (weg || !p || p.id !== id) { l.stop(); return; }
+        live = l;
+        if (l.grund === 'server') liveFehler(id); else { liveFehlt = null; zeigeLiveHinweis(); }
+      })
+      // ohne Modul keine Live-Bewertung, die Partie laeuft weiter. Gemeldet wird nur, wo erstelle() den Server gefragt
+      // haette (gewertet, Einstellung an); Einstellung aus und Freundespartie bleiben wie dort ohne Hinweis (Kaltreview H)
+      .catch(() => {
+        if (weg || !p || p.id !== id) return;
+        live = null;
+        if (p.gewertet && app.einstellungen().liveBewertung !== false) liveFehler(id);
+      });
+  }
+  // T-022: Server nicht erreichbar (Funktion fehlt, Netz) oder Modul nicht geladen: Hinweis statt leerer Zeile und genau
+  // EIN neuer Versuch je Partie beim naechsten Stand (starteLive laeuft bei jedem Stand, ohne Deckel waere das eine
+  // Abfrage je Zug); bleibt der Server weg, bleibt es beim Hinweis
+  function liveFehler(id) {
+    liveFehlt = id;
+    if (liveNochmal !== id) { liveNochmal = id; liveFuer = null; }
+    zeigeLiveHinweis();
   }
   // Hinweis nur ohne Premium: "heute noch 1 frei" vor dem ersten Zug, danach "diese Partie ist deine freie",
   // aufgebraucht "morgen wieder". rest 0 bei freiem Stand heisst: diese Partie ist heute schon gebucht (Neuladen).
@@ -827,7 +852,10 @@ export function zeige(root, params, app) {
     const el = inhalt.querySelector('.on-live');
     if (!el) return;
     const k = live && live.kontingent;
-    const text = !k || k.unbegrenzt || !p || p.status !== 'laeuft' ? ''
+    // Buchung beim ersten Zug gescheitert (grund server) zaehlt wie ein Start ohne Server
+    const fehlt = !!p && (liveFehlt === p.id || (live && live.grund === 'server'));
+    const text = !p || p.status !== 'laeuft' ? '' : fehlt ? O('live.fehlt')
+      : !k || k.unbegrenzt ? ''
       : live.grund === 'kontingent' ? O('live.genutzt')
         : !live.an ? '' : k.gebucht || k.rest === 0 ? O('live.diese') : k.rest != null ? O('live.frei', { n: k.rest }) : '';
     el.textContent = text;
@@ -968,16 +996,42 @@ export function zeige(root, params, app) {
     if (widerspruch || !endePasst(p, chess)) return;
     try { klang.ende(p.ergebnis === '1/2-1/2' ? null : (p.ergebnis === '1-0' ? 'w' : 'b') === online.meineFarbe(p)); } catch (e) { /* still */ }
     const sieger = p.ergebnis === '1-0' ? 'w' : 'b';
+    feierCtrl = null;
     if (p.grund === 'matt' && sieger === online.meineFarbe(p)) finisher();
     // R26: gewinnt der Gegner per Matt, sein Finisher (vom Server belegt), nie bei Schalter aus oder weniger Bewegung
     else if (p.grund === 'matt' && fremdAn() && gegnerFx[sieger]?.finisher && gegnerFx[sieger].finisher !== 'aus') finisher(gegnerFx[sieger].finisher);
+    // R32 (Flo 28.11.2026): eigener Sieg (auch ohne Matt): der Sieg-Effekt NACH dem Finisher, nie beide zugleich; ein Tipp
+    // ueberspringt die Feier und damit auch ihn
+    if (p.ergebnis !== '1/2-1/2' && sieger === online.meineFarbe(p)) {
+      const nach = feier || Promise.resolve(), c = feierCtrl;
+      nach.then(() => { if (!weg && !(c && c.signal.aborted)) siegFx(sieger === 'w' ? 'b' : 'w'); });
+    }
+  }
+  // Sieg-Effekt aus der Sammlung (js/sieg-effekt.js); die Lichtsaeule steht auf dem Koenig des Verlierers
+  // erst nach dem Sieg geladen, nicht im Kern des ersten Besuchs (sw-erstbesuch: jede Kern-Datei kostet Zeit)
+  function siegFx(verlierer) {
+    const ebene = inhalt.querySelector('.on-effekte');
+    // ohne Wahl kein Abruf (ohne Netz kurz nach dem Erstbesuch scheiterte er sonst, tests/offline-ladeprobe.test.mjs)
+    const id = eigenerSiegEffekt(app.einstellungen());
+    if (!ebene || !brett || id === 'aus') return;
+    import('../sieg-effekt.js').then(({ spieleSiegEffekt }) => siegFxSpielen(spieleSiegEffekt, ebene, id, verlierer)).catch(() => {});
+  }
+  function siegFxSpielen(spieleSiegEffekt, ebene, id, verlierer) {
+    let koenigFeld = null;
+    for (const reihe of chess.board()) for (const f of reihe) if (f && f.type === 'k' && f.color === verlierer) koenigFeld = f.square;
+    const feld = (f) => {
+      if (typeof f !== 'string' || !/^[a-h][1-8]$/.test(f)) return null;
+      const d = f.charCodeAt(0) - 97, r = Number(f[1]) - 1;
+      return brett.ausrichtung === 'w' ? { x: d, y: 7 - r } : { x: 7 - d, y: r };
+    };
+    spieleSiegEffekt({ ebene, feld, id, koenigFeld }).catch(() => {});
   }
   // Matt-Finisher wie in der Bot-Partie (Ort partie:matt, js/pakete/finisher): nur beim eigenen Matt, das diese Ansicht
   // selbst erlebt hat (klingt oben); ein Tipp oder das Verlassen beendet ihn. Die Buehne ist nur, was der Finisher braucht:
   // das Feld in Brett-Lage (wie partie.js spalteZeile) und die Effekt-Ebene ueber den Feldern (Kaltreview 6b 17.11.2026).
   // feier: solange ein Finisher laeuft, wartet das Ergebnisblatt darauf (baueBlatt), hoechstens BRETT_FEIER.dauerMs, ein Tipp
   // beendet beides sofort; wie die Bot-Partie (partie.js: erst der Finisher, dann das Blatt; Kaltreview de 17.11.2026)
-  let mattOrt = null, feier = null;
+  let mattOrt = null, feier = null, feierCtrl = null;
   function finisher(fremd) {
     const effekte = inhalt.querySelector('.on-effekte');
     if (!effekte || !brett) return;
@@ -991,6 +1045,7 @@ export function zeige(root, params, app) {
       return brett.ausrichtung === 'w' ? { x: d, y: 7 - r } : { x: 7 - d, y: r };
     } });
     const ctrl = new AbortController();
+    feierCtrl = ctrl;
     s.addEventListener('pointerdown', () => ctrl.abort(), { capture: true, once: true });
     const reduziert = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || tempo() === 0;
     mattOrt?.verlasse();

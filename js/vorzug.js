@@ -4,8 +4,10 @@
 //
 //   VORZUG_MAX                       hoechstens 5 vorgemerkte Zuege; ein sechster springt leise zurueck
 //   vorzugZiele(figurAuf, farbe)     Zielkarte { von: [nach, ...] } auf der GEDACHTEN Stellung (das Brett zeigt die
-//       vorgemerkten Zuege schon ausgefuehrt): jede eigene Figur darf auf jedes Feld ihrer Gangart, das nicht von einer
-//       eigenen Figur besetzt ist. Ob der Zug spaeter gilt, entscheidet erst die echte Stellung (naechsterVorzug).
+//       vorgemerkten Zuege schon ausgefuehrt): jede eigene Figur darf auf jedes Feld ihrer Gangart, AUCH auf ein Feld mit
+//       einer eigenen Figur (T-075, Flo 29.11.2026: Wiederschlagen - der Gegner schlaegt dort, der Vorzug schlaegt zurueck).
+//       Langschrittige Figuren halten an der ersten Figur, Bauern schlagen nur schraeg. Ob der Zug spaeter gilt, entscheidet
+//       erst die echte Stellung (naechsterVorzug): schlaegt der Gegner nicht, faellt der Vorzug leise weg.
 //   merkeVorzug(kette, von, nach, umwandlung) -> true | false (voll)
 //   naechsterVorzug(kette, chess) -> null (leer) | { zug } (in chess ausgefuehrt) | { verworfen: uci } (der erste ist
 //       heraus; die uebrigen leert der Aufrufer)
@@ -16,7 +18,7 @@ export function vorzugZiele(figurAuf, farbe) {
   const karte = {};
   const code = (f) => figurAuf(f);
   const feld = (x, y) => x >= 0 && x < 8 && y >= 1 && y <= 8 ? String.fromCharCode(97 + x) + y : null;
-  const fuege = (liste, x, y) => { const f = feld(x, y); if (f && (!code(f) || code(f)[0] !== farbe)) liste.push(f); return f; };
+  const fuege = (liste, x, y) => { const f = feld(x, y); if (f) liste.push(f); return f; };
   for (let y = 1; y <= 8; y++) for (let x = 0; x < 8; x++) {
     const von = feld(x, y); const fig = code(von);
     if (!fig || fig[0] !== farbe) continue;
@@ -40,9 +42,8 @@ export function vorzugZiele(figurAuf, farbe) {
       const richtungen = fig[1] === 'B' ? diagonal : fig[1] === 'R' ? gerade : gerade.concat(diagonal);
       for (const [dx, dy] of richtungen) for (let n = 1; n < 8; n++) {
         const ziel = feld(x + dx * n, y + dy * n); if (!ziel) break;
-        const dort = code(ziel);
-        if (!dort || dort[0] !== farbe) liste.push(ziel);
-        if (dort) break;
+        liste.push(ziel);
+        if (code(ziel)) break;
       }
     }
     if (liste.length) karte[von] = [...new Set(liste)];

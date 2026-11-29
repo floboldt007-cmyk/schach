@@ -205,6 +205,8 @@ export async function abmelden({ frist = 5000 } = {}) {
 function meldeLokalAb() {
   epoche++;
   try { lager().removeItem(SITZUNG_SCHLUESSEL); lager().removeItem(ABGEGLICHEN_SCHLUESSEL); lager().removeItem(NAME_SCHLUESSEL); } catch (e) { /* egal */ }
+  // Kauf-Besitz (R32, js/ausruestung.js BESITZ_SCHLUESSEL; kein Import, sonst Kreis): geteiltes Geraet, Kaltreview 28.11.
+  try { lager().removeItem('schach-arena:konto:kaufbesitz'); } catch (e) { /* egal */ }
 }
 export function istAbgeglichen(s = sitzung()) {
   try { return !!s && !!userId(s) && lager().getItem(ABGEGLICHEN_SCHLUESSEL) === userId(s); } catch (e) { return false; }

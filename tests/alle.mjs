@@ -32,6 +32,7 @@ if (!Number.isInteger(PARALLEL) || PARALLEL < 1 || (teilArg && !TEIL)
 
 const SUITEN = [
   { name: 'zeitwaechter', datei: 'zeitwaechter.test.mjs', args: [], was: 'Zeitgrenzen, Fehler und Prozess-Aufraeumen' },
+  { name: 'falsche-uhr', datei: 'falsche-uhr.test.mjs', args: [], was: 'Werkzeug falsche Uhr: wirkt in Node und Seite genau einmal, unlesbare FAKE_ZEIT bricht laut ab (Browser)' },
   { name: 'testserver', datei: 'testserver.test.mjs', args: [], was: 'Gemeinsamer Test-Server der Browser-Suiten: MIME-Typen, 404/301/304, Last ohne Verweigerung' },
   { name: 'konto', datei: 'konto.test.mjs', args: [], was: 'Konto, Anmeldung und Cloud-Spielstand' },
   { name: 'konto-link', datei: 'konto-link.test.mjs', args: [], exklusiv: 'Browser-Zeitfenster (Dialoge, Uhr)', was: 'Anmelde-Link: Rückkehr, Abgleich-Riegel, zwei Tabs (Browser)' },
@@ -138,6 +139,7 @@ const SUITEN = [
   { name: 'siegblatt-tastatur', datei: 'siegblatt-tastatur.test.mjs', args: [], was: 'Sieg-Blatt per Tastatur: Fokus-Halt, Escape' },
   { name: 'scroll-zurueck', datei: 'scroll-zurueck.test.mjs', args: [], was: 'Scrollposition nach Zurueck, neuer Aufruf und Neuladen oben (Browser)' },
   { name: 'sw-cache', datei: 'sw-cache.test.mjs', args: [], was: 'Versionswechsel: alter Cache kommt nicht wieder' },
+  { name: 'sw-anmeldung', datei: 'sw-anmeldung.test.mjs', args: [], was: 'SW-Anmeldung: Erstbesuch erst bei Netz-Ruhe, mit Worker sofort (Update-Weg nie verzoegert)' },
   // R23-erstbesuch (fc-06:00, 20.11.2026): install legt nur den KERN ab, der Rest kommt in Haeppchen; WebKit beendet install nach etwa 30 s
   { name: 'sw-erstbesuch', datei: 'sw-erstbesuch.test.mjs', args: [], exklusiv: 'Zeitgrenze der Installation', was: 'Erstbesuch Slow 4G (Chromium): Worker aktiv, Kern im Cache, Nachladen setzt fort' },
   { name: 'sw-erstbesuch-webkit', datei: 'sw-erstbesuch.test.mjs', args: [], env: { BROWSER: 'webkit', NETZ: 'fast3g' }, exklusiv: 'Zeitgrenze der Installation', was: 'Erstbesuch Fast 3G (WebKit): Installation unter 28 s, danach offline' },
@@ -241,6 +243,9 @@ const SUITEN = [
   { name: 'r27-gegner-gold', datei: 'r27-gegner-gold.test.mjs', args: [], was: 'Feinschliff R27: Gegner-Karte der Startseite in Metallgold, ein goldener Knopf, Metallgold-Tokens, Probe-Schalter ?test&design= und brett-warm (Browser)' },
   { name: 'r27-konto-trennung', datei: 'r27-konto-trennung.test.mjs', args: [], was: 'Konto-Trennung R27: neues Konto bekommt nie fremden Stand, Park je Konto, Abmelden lädt vorher hoch, Erfinder-Rahmen nur mit Besitz, Schutzschichten einzeln' },
   { name: 'r27-konto-tausch-matrix', datei: 'r27-konto-tausch-matrix.test.mjs', args: [], was: 'Konto-Tausch R27: Abbruch an jedem Schreibschritt (5 Starts, mit und ohne alten Park), nichts verloren, nichts fremd hochgeladen, keine Schleife' },
+  { name: 'r32-ausruestung', datei: 'r32-ausruestung.test.mjs', args: [], was: 'R32 T-020: eine Liste ausruestbarer Stuecke (Vorrat, Editionen), produkt_id-Pin, Kauf-Besitz je Konto, keine drei Brettlisten mehr' },
+  { name: 'r32-sammlung-reiter', datei: 'r32-sammlung-reiter.test.mjs', args: [], was: 'R32 T-019/T-020: Sammlung mit fuenf Reitern, Shop-Stuecke grau mit Schloss und "Im Shop", Ansehen, gekaufter Besitz frei (PC + iPhone 13)' },
+  { name: 'r32-sieg-effekt', datei: 'r32-sieg-effekt.test.mjs', args: [], was: 'R32 T-019 Etappe B: Sieg-Effekt nach dem Finisher, nie zugleich, nicht bei weniger Bewegung, ohne Besitz oder nach einem Tipp (Browser)' },
   { name: 'functions-probe', datei: 'functions-probe.test.mjs', args: [], was: 'Werkzeug functions-probe: fehlende Edge Functions auf dem Server erkennen (nachgebauter Server, Pflicht-Liste passt zum Repo)' },
   { name: 'rpc-probe', datei: 'rpc-probe.test.mjs', args: [], was: 'Werkzeug rpc-probe: Datenbank-Funktionen, die live fehlen oder veraltete Parameter haben (nachgebauter PostgREST, Pflicht-Liste passt zum Repo)' },
   { name: 'r19-analyse-neu', datei: 'r19-analyse-neu.test.mjs', args: [], was: 'Feinschliff R19: Analyse neu (Schluesselmomente als Karten oben, Symbole gross, Verlauf ohne Kleintext, Ergebnis-Karte, Tempo, Auto-Abspielen) (Browser)' },
@@ -251,7 +256,10 @@ const SUITEN = [
   { name: 'r26-gegner-effekte', datei: 'r26-gegner-effekte.test.mjs', args: [], was: 'Feinschliff R26: Effekte vom Gegner online (Figurensatz je Farbe, Zug-Animation, Finisher des Siegers), nur vom Server belegt, Schalter aus, unbekannte Kennungen, weniger Bewegung, Funktion fehlt' },
   { name: 'r20-erste-schritte', datei: 'r20-erste-schritte.test.mjs', args: [], was: 'Feinschliff R20: Kurs Erste Schritte fuer Anfaenger (Stufe A): Sterne sammeln mit Umwandlungs-Falle, gut anfangen, Einstieg ueber "Nein", 10 Funken je Aufgabe' },
   { name: 'r27-tempo-fix', datei: 'r27-tempo-fix.test.mjs', args: [], was: 'R27 Tempo: Ergebnisblatt-Knoepfe sofort, staffel kurz und gedeckelt, Kopf nur beim ersten Bildschirm, Bewegung aus ohne Animation, Vorrat der Eroeffnungen nur in Ruhe (ohne Browser)' },
+  { name: 'r32-bewegung-regel', datei: 'r32-bewegung-regel.test.mjs', args: [], was: 'R32 Bewegungsregel: --bew-*-Tokens = BEW, Dialog/Meldung/Analyse ohne feste Dauer und ohne Ueberschwingen, Bildschirm blendet ein, Abspielen gleitet' },
+  { name: 'r32-abspielen-takt', datei: 'r32-abspielen-takt.test.mjs', args: [], was: 'R32 Analyse abspielen: Abzeichen erst nach der Figur, auch am Halt (Schluesselmoment, letzter Zug); weniger Bewegung steht sofort (Browser)' },
   { name: 'r27-blatt-tempo', datei: 'r27-blatt-tempo.test.mjs', args: [], was: 'R27 Tempo: Blatt ohne Wartezeit, im ersten Bild trifft kein Tipp und keine Taste etwas hinter dem Blatt, auch keinen eigenen Tasten-Handler (Browser)' },
+  { name: 'shop-tempo', datei: 'shop-tempo.test.mjs', args: [], was: 'T-031: Kartenbilder im Shop-Blatt auf align-self start, erstes Layout mindestens 3x schneller als mit normal (relativ, lastfest), Klick-Zeit nur Messwert (Browser)' },
   { name: 'r27-tempo-befunde', datei: 'r27-tempo-befunde.test.mjs', args: [], was: 'R27 Tempo, Codex-Befunde: Shop-Vorschau schnell schliessen fuehrt zurueck in den Shop, Vorrat der Eroeffnungen nur auf der ruhigen Bots-Seite (Browser)' },
   { name: 'r25-leistung', datei: 'r25-leistung.test.mjs', args: [], was: 'Feinschliff R25 Leistung: Fokus und Messen beim Oeffnen im naechsten Bild, Pille nach dem Drehen, schnelles Enter oder Leerzeichen im ersten Bild gibt nicht auf (Browser)' },
   { name: 'tempo-messung', datei: 'tempo-messung.test.mjs', args: [], was: 'Werkzeug tempo-messung: Auswertung (Median, Urteil, Rangliste, Last-Probe), ohne Browser' },
@@ -267,6 +275,7 @@ const SUITEN = [
   { name: 'r26-erfinder-figur', datei: 'r26-erfinder-figur.test.mjs', args: [], was: 'R26 Befund 9f: Erfinder-Profilfigur bleibt Koenig bis zur Server-Antwort, Bauer erst bei belegtem Nicht-Besitz (Node)' },
   { name: 'r26-erfinder-figur-app', datei: 'r26-erfinder-figur-app.test.mjs', args: [], was: 'R26 Befund 9f im Browser: frisches Geraet, verzoegerte Antwort, eigenes Bild in der Partie nie der Bauer (Browser)' },
   { name: 'r26-erfinder-rahmen-app', datei: 'r26-erfinder-rahmen-app.test.mjs', args: [], was: 'R26 eigener Rahmen in jedem Startbild (Bot, Duell-Intro, Online, Raetsel-Duell), auch auf frischem Geraet (Browser)' },
+  { name: 'r32-erfinder-status', datei: 'r32-erfinder-status.test.mjs', args: [], was: 'R32 T-018: Version und Erfinder-Status unten in den Einstellungen, nach der Server-Antwort neu gemalt' },
 ];
 
 // Sekunden aus einem seriellen --schnell-Lauf vom 29.10.2026. Unbekannte/neue Suiten
