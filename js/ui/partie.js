@@ -2057,7 +2057,7 @@ export function zeige(root, params, app) {
       review = await analysierePartie(e, z.zuege, {
         tiefe: tiefe(), multipv: 2, startFen: startFen || undefined, spielerFarbe: farbe,
         elo: { [botFarbe]: botElo }, vorab: app.vorab, vorabMinTiefe: tiefe(), vorabMerken: true, signal: endeCtrl.signal,
-        beiFortschritt: (f, n) => overlay && overlay.fortschritt(n ? f / n : 1),
+        beiFortschritt: (f, n, info) => overlay && overlay.fortschritt(info && typeof info.anteil === 'number' ? info.anteil : (n ? f / n : 1)),
       });
     } catch (err) {
       if (weg) return null;

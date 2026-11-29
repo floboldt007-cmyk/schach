@@ -56,7 +56,7 @@ pruefe('NACH_KNOTEN liegt ueber ANALYSE_KNOTEN', Number.isInteger(NACH_KNOTEN) &
     tiefe: 14, multipv: 2,
     beiZug: (z, i) => erst.push({ i, klasse: z.klasse }),
     beiKorrektur: (z, i) => korr.push({ i, klasse: z.klasse }),
-    beiFortschritt: (f, g) => fortschritt.push([f, g]),
+    beiFortschritt: (f, g, info) => fortschritt.push([f, g, info]),
   });
   const schlechtErst = erst.filter((x) => SCHLECHT.has(x.klasse)).map((x) => x.i);
   const erwartet = new Set(schlechtErst.flatMap((i) => [i, i + 1]));
@@ -73,8 +73,16 @@ pruefe('NACH_KNOTEN liegt ueber ANALYSE_KNOTEN', Number.isInteger(NACH_KNOTEN) &
   pruefe('beiKorrektur nur fuer wirklich geaenderte Zuege', erst.filter((x, i) => x.klasse !== r.zuege[i].klasse).length === korr.length);
   pruefe('Bewertungskurve nimmt die tiefe Suche', r.bewertungen[3].cp === 20, r.bewertungen[3]);
   const letzte = fortschritt[fortschritt.length - 1];
-  pruefe('Fortschritt endet bei fertig = gesamt = Stellungen + Nachrechnungen', letzte[0] === letzte[1] && letzte[1] === FENS.length + erwartet.size, letzte);
-  pruefe('Fortschritt laeuft nie rueckwaerts', fortschritt.every((x, i) => i === 0 || x[0] >= fortschritt[i - 1][0]), fortschritt);
+  // Kaltreview #335 (3d): der Balken sprang nach dem ersten Durchgang von 100 % zurueck (7/7 -> 7/9). Geprueft wird der
+  // ANTEIL, den die Anzeigen zeigen (info.anteil), nicht nur die Zaehler.
+  const anteile = fortschritt.map((x) => x[2] && x[2].anteil);
+  pruefe('Fortschritt: jede Meldung traegt einen Anteil 0..1', anteile.every((a) => typeof a === 'number' && a >= 0 && a <= 1), fortschritt);
+  pruefe('Fortschritt: der Anteil laeuft nie rueckwaerts (auch nicht beim Wechsel in den zweiten Durchgang)', anteile.every((a, i) => i === 0 || a >= anteile[i - 1]), anteile);
+  pruefe('Fortschritt: der Anteil endet bei 1', anteile[anteile.length - 1] === 1, anteile);
+  pruefe('Fortschritt: der erste Durchgang bleibt unter 100 %, solange nachgerechnet wird', fortschritt.filter((x) => x[2].phase === 'erst').every((x) => x[2].anteil < 1), fortschritt);
+  pruefe('Fortschritt: der zweite Durchgang meldet phase "nach" und zaehlt die Nachrechnungen (fertig = gesamt = Zahl am Ende)',
+    letzte[2].phase === 'nach' && letzte[0] === letzte[1] && letzte[1] === erwartet.size, letzte);
+  pruefe('Fortschritt: die Zaehler laufen innerhalb einer Phase nie rueckwaerts', fortschritt.every((x, i) => i === 0 || x[2].phase !== fortschritt[i - 1][2].phase || x[0] >= fortschritt[i - 1][0]), fortschritt);
 }
 
 // ---------- Vorab: tiefe Suchen werden gemerkt und wiederverwendet ----------
@@ -125,8 +133,15 @@ pruefe('NACH_KNOTEN liegt ueber ANALYSE_KNOTEN', Number.isInteger(NACH_KNOTEN) &
 // ---------- Partie ohne schlechte Zuege: kein zweiter Durchgang ----------
 {
   const e = new FlachFalsch([]);
-  await analysierePartie(e, ZUEGE, { tiefe: 14, multipv: 2 });
+  const an = [];
+  await analysierePartie(e, ZUEGE, { tiefe: 14, multipv: 2, beiFortschritt: (f, g, i) => an.push(i && i.anteil) });
   pruefe('ohne schlechten Zug keine Nachrechnung', e.aufrufe.length === FENS.length, e.aufrufe.length);
+  pruefe('ohne schlechten Zug endet der Anteil trotzdem bei 1, ohne Ruecksprung', an[an.length - 1] === 1 && an.every((a, i) => i === 0 || a >= an[i - 1]), an);
+}
+{
+  const an = [];
+  await analysierePartie(new FlachFalsch(), ZUEGE, { tiefe: 14, multipv: 2, nachKnoten: 0, beiFortschritt: (f, g, i) => an.push([f, g, i && i.anteil]) });
+  pruefe('nachKnoten 0: der Anteil ist fertig/gesamt (der erste Durchgang fuellt den ganzen Balken)', an.every(([f, g, a]) => a === f / g), an);
 }
 
 // ---------- Anzeige: die Analyse-Seite tauscht das Symbol des nachgerechneten Zugs an seiner Stelle ----------

@@ -1062,6 +1062,7 @@ export const ANALYSE_KNOTEN = 100000;
 export const NACH_KNOTEN = 180000;
 const NACH_TIEFE = 30;   // nur Obergrenze: die Suche endet am Knoten-Deckel
 const NACH_GENUG_TIEFE = 16;
+const ERST_ANTEIL = 0.9;  // Anteil des Fortschrittsbalkens fuer den ersten Durchgang, wenn nachgerechnet werden kann
 
 // Suchgrenzen fuer engine.analyse; knoten 0 = ohne Deckel (nur Tiefe)
 function suchGrenzen(tiefe, multipv, knoten) {
@@ -1114,10 +1115,19 @@ export async function analysierePartie(engine, zuege, opts = {}) {
   if (opts.stueckeln) await pause();
   const er = ausStart ? eroeffnung(daten.map((x) => x.zug.san)) : { name: null, buch: [], namen: [] };
 
-  // Alle Stellungen nacheinander bewerten
-  const melde = (fertig, gesamt = fens.length) => {
+  // T-021b: zweiter Durchgang nur mit Deckel (ohne Deckel rechnet die erste Suche schon bis zur Tiefe)
+  const nachKnoten = knoten > 0 ? (opts.nachKnoten ?? NACH_KNOTEN) : 0;
+  const nachGrenzen = { depth: Math.max(tiefe, NACH_TIEFE), multipv, nodes: nachKnoten };
+  // Fortschritt: beiFortschritt(fertig, gesamt, { phase, anteil }). Die Zaehler gelten je Phase ('erst' = Stellungen,
+  // 'nach' = Nachrechnungen); anteil (0..1) ist das, was eine Anzeige als Balken zeigt, und laeuft nie rueckwaerts: mit
+  // zweitem Durchgang fuellt der erste ERST_ANTEIL, das Nachrechnen den Rest (Kaltreview #335: vorher sprang der Balken
+  // nach dem ersten Durchgang von 100 % zurueck, weil der zweite gesamt vergroesserte).
+  const erstAnteil = nachKnoten > knoten ? ERST_ANTEIL : 1;
+  const melde = (fertig, gesamt = fens.length, phase = 'erst') => {
     if (!beiFortschritt) return;
-    try { beiFortschritt(fertig, gesamt); } catch (e) { /* Anzeige-Fehler ignorieren */ }
+    const t = gesamt > 0 ? fertig / gesamt : 1;
+    const anteil = phase === 'erst' ? erstAnteil * t : erstAnteil + (1 - erstAnteil) * t;
+    try { beiFortschritt(fertig, gesamt, { phase, anteil }); } catch (e) { /* Anzeige-Fehler ignorieren */ }
   };
   const abbruch = () => {
     const f = new Error('Analyse abgebrochen');
@@ -1148,9 +1158,6 @@ export async function analysierePartie(engine, zuege, opts = {}) {
       try { beiZug(eintrag, i, daten.length); } catch (e) { /* Anzeige-Fehler ignorieren */ }
     }
   };
-  // T-021b: zweiter Durchgang nur mit Deckel (ohne Deckel rechnet die erste Suche schon bis zur Tiefe)
-  const nachKnoten = knoten > 0 ? (opts.nachKnoten ?? NACH_KNOTEN) : 0;
-  const nachGrenzen = { depth: Math.max(tiefe, NACH_TIEFE), multipv, nodes: nachKnoten };
   // schon tief genug: mit mindestens so vielen Knoten gedeckelt, oder eine Suche, die selbst Tiefe NACH_GENUG_TIEFE
   // erreicht hat (gruendlicher als der Deckel, der in der Messung bei Tiefe 13 bis 15 endete)
   const istTief = (a) => a && ((a.grund === 'knoten' && a.knotenGrenze >= nachKnoten) || (a.depth ?? 0) >= NACH_GENUG_TIEFE);
@@ -1180,16 +1187,15 @@ export async function analysierePartie(engine, zuege, opts = {}) {
       const nach = new Set();
       eintraege.forEach((z, i) => { if (FEHLERKLASSEN.includes(z.klasse)) { nach.add(i); nach.add(i + 1); } });
       const liste = [...nach].sort((a, b) => a - b).filter((k) => !istTief(analysen[k]) && (neuesBrett(fens[k])?.moves().length ?? 0) > 0);
-      const gesamt = fens.length + liste.length;
-      let fertig = fens.length;
-      if (liste.length) melde(fertig, gesamt);
+      let fertig = 0;
+      melde(0, liste.length, 'nach');
       for (const k of liste) {
         if (signal && signal.aborted) throw abbruch();
         const a = await engine.analyse(fens[k], nachGrenzen);
         if (signal && signal.aborted) throw abbruch();
         analysen[k] = pruefeAnalyse(a, fens[k]);
         if (opts.vorabMerken && opts.vorab && typeof opts.vorab.set === 'function') opts.vorab.set(analyseSchluessel(fens[k]), a);
-        melde(++fertig, gesamt);
+        melde(++fertig, liste.length, 'nach');
       }
       if (liste.length) {
         // neu einordnen (alle Zuege: gegnerKlasse haengt am Vorzug) und nur wirklich geaenderte melden

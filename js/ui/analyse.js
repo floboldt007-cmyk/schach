@@ -425,12 +425,14 @@ export function zeige(root, params = {}, app) {
       el.dataset.klasse = z.klasse;
       el.innerHTML = symbolDeckend(z.klasse);
     };
-    const melde = (fertig, alle) => {
+    // info.anteil (js/review.js) laeuft ueber beide Durchgaenge nie rueckwaerts; die Zaehler gelten je Phase
+    const melde = (fertig, alle, info) => {
       if (beendet) return;
-      const pz = alle ? Math.round((fertig / alle) * 100) : 0;
+      const anteil = info && typeof info.anteil === 'number' ? info.anteil : (alle ? fertig / alle : 0);
+      const pz = Math.round(anteil * 100);
       balken.style.setProperty('--wert', pz + '%');
       balken.setAttribute('aria-valuenow', String(pz));
-      text.textContent = t('analyse.an.laden.stellung', { fertig, alle });
+      text.textContent = t(info && info.phase === 'nach' ? 'analyse.an.laden.nach' : 'analyse.an.laden.stellung', { fertig, alle });
     };
     try {
       const engine = await app.engine('bewertung');
