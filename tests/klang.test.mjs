@@ -703,6 +703,36 @@ async function testeBrowser(browser) {
       const wieder = await spiele(true);
       pruefe('wieder online: die arcade-Datei kommt von selbst, klick spielt arcade', wieder.online && wieder.fremd >= 1
         && wieder.aus.every((x) => x === 'klick:spielt:arcade:datei'), wieder);
+      // Nachpruefung db zu #324: der Datenstrom bricht NACH dem Antwortkopf ab (fetch erfuellt, arrayBuffer verworfen).
+      // Das ist ein Netzfehler wie jeder andere: zurueck klingt aus holz, und das Ereignis online holt die Datei neu.
+      const strom = await neben.seite.evaluate(async () => {
+        const { klang } = await import('./js/sounds.js');
+        const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+        const zuletzt = () => { const e = klang.protokoll().slice(-1)[0] || {}; return `${e.name}:${e.aktion}:${e.paket || '-'}:${e.quelle || '-'}`; };
+        const echt = window.fetch;
+        let kaputt = 0;
+        window.fetch = (adresse, ...rest) => {
+          if (String(adresse).includes('/arcade/zurueck.mp3')) {
+            kaputt++;
+            return Promise.resolve({ ok: true, arrayBuffer: () => Promise.reject(new TypeError('network error')) });
+          }
+          return echt(adresse, ...rest);
+        };
+        const aus = [];
+        try {
+          klang.stille(); klang.spiele('zurueck'); aus.push(zuletzt());
+          await pause(300);
+          klang.stille(); klang.spiele('zurueck'); aus.push(zuletzt());
+        } finally { window.fetch = echt; }
+        const vorFremd = klang.vorrat().fremd;
+        window.dispatchEvent(new Event('online'));
+        for (let i = 0; i < 100 && klang.vorrat().fremd <= vorFremd; i++) await pause(50);
+        klang.stille(); klang.spiele('zurueck'); aus.push(zuletzt());
+        return { aus, kaputt, fremdDanach: klang.vorrat().fremd, vorFremd };
+      });
+      pruefe('Datenstrom bricht ab: zurueck spielt holz, nach online kommt die arcade-Datei und zurueck spielt arcade',
+        strom.kaputt === 1 && strom.aus[0] === 'zurueck:spielt:holz:datei' && strom.aus[1] === 'zurueck:spielt:holz:datei'
+        && strom.aus[2] === 'zurueck:spielt:arcade:datei', strom);
     } finally { await neben.kontext.close(); }
   }
 

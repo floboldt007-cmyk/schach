@@ -556,7 +556,9 @@ function vorladen() {
 const NETZFEHLER = Symbol('netzfehler');
 function holeEine(adresse) {
   if (typeof navigator !== 'undefined' && navigator.onLine === false && typeof caches !== 'undefined') return holeOhneNetz(adresse);
-  return fetch(adresse).then((r) => (r.ok ? r.arrayBuffer() : null), () => NETZFEHLER);
+  // catch hinter dem then: auch ein Abbruch des Datenstroms NACH dem Antwortkopf (r.arrayBuffer() verworfen) ist ein
+  // Netzfehler (Nachpruefung db zu #324), sonst bliebe der verworfene Abruf fuer immer in fremdLaden
+  return fetch(adresse).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => NETZFEHLER);
 }
 const wartetOnline = new Set();   // Schluessel, die beim Ereignis online noch einmal geholt werden
 // nach einem Netzfehler hoechstens alle NEU_VERSUCH_MS ein neuer Abruf, sonst holte jeder Klick die Datei ins Leere
@@ -590,6 +592,11 @@ function ladeEine(p, datei) {
       fremd.set(schl, b);
     }
     return b;
+  }).catch(() => {
+    // jeder andere Fehler (z. B. beim Dekodieren): nie haengen lassen, neuer Versuch fruehestens nach NEU_VERSUCH_MS
+    fremdLaden.delete(schl);
+    netzSperre.set(schl, Date.now() + NEU_VERSUCH_MS);
+    return null;
   });
   fremdLaden.set(schl, pr);
   return pr;
