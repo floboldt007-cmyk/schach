@@ -151,7 +151,22 @@ try {
       }
 
       // 4. Codex-Bericht T-016 Befund 4: Textfeld hinter dem Blatt hat den Fokus, im ersten Bild Buchstabe, Backspace und Entf
-      for (const tasten of [['x'], ['Backspace'], ['Delete'], ['a', 'Backspace', 'Z']]) {
+      // Kaltreview 42 zu #327: auch Text ohne passende Taste (insertText wie Diktat, Wortvorschlag, AltGr-Zeichen; Komposition
+      // einer Eingabehilfe) und ein keydown ohne key (Chrome-Autofill) duerfen das verdeckte Feld nicht aendern bzw. nicht werfen
+      const cdp = await k.newCDPSession(s);
+      const faelle = [['x'], ['Backspace'], ['Delete'], ['a', 'Backspace', 'Z'],
+        { name: 'insertText X', tu: () => s.keyboard.insertText('X') },
+        { name: 'insertText @€ (AltGr)', tu: () => s.keyboard.insertText('@€') },
+        { name: 'Komposition (IME) 日', tu: async () => {
+          await cdp.send('Input.imeSetComposition', { text: 'に', selectionStart: 1, selectionEnd: 1 });
+          await cdp.send('Input.insertText', { text: '日' });
+        } },
+        { name: 'keydown ohne key (Autofill)', ohneFehler: true, tu: () => s.evaluate(() => {
+          document.getElementById('probe-feld').dispatchEvent(new Event('keydown', { bubbles: true, cancelable: true }));
+        }) }];
+      for (const fall of faelle) {
+        const tasten = Array.isArray(fall) ? fall : null;
+        const fehlerVorher = seitenfehler.length;
         await bereite(s);
         await s.evaluate(async () => {
           let f = document.getElementById('probe-feld');
@@ -167,13 +182,35 @@ try {
           window.__blattWert = 'offen';
           sheet({ titel: 'Probe', knoepfe: [{ text: 'Fertig', wert: 'fertig' }], abbrechen: 'abbruch' }).then((w) => { window.__blattWert = w; });
         });
-        for (const taste of tasten) await s.keyboard.press(taste);
+        if (tasten) { for (const taste of tasten) await s.keyboard.press(taste); } else await fall.tu();
         await warte(100);
         const feld = await s.evaluate(() => ({ wert: document.getElementById('probe-feld').value, inert: document.getElementById('app').inert, blatt: !!document.querySelector('.sheet-ort:not(.weg)') }));
-        pruefe(`${geraet}: ${tasten.join('+')} im ersten Bild aendert das verdeckte Textfeld nicht`, feld.wert === 'abc' && feld.blatt && !feld.inert, feld);
+        const name = tasten ? tasten.join('+') : fall.name;
+        pruefe(`${geraet}: ${name} im ersten Bild aendert das verdeckte Textfeld nicht`, feld.wert === 'abc' && feld.blatt && !feld.inert, feld);
+        if (!tasten && fall.ohneFehler) pruefe(`${geraet}: ${name} wirft keinen Seitenfehler`, seitenfehler.length === fehlerVorher, seitenfehler.slice(fehlerVorher));
         await zu(s);
       }
       await s.evaluate(() => { const f = document.getElementById('probe-feld'); if (f) f.blur(); });
+
+      // 5. Tippen IM Blatt geht weiter: Textfeld im Blatt, Tasten, Umlaute und insertText kommen an
+      await bereite(s);
+      await s.evaluate(async () => {
+        const f = document.createElement('input');
+        f.id = 'probe-blatt-feld'; f.type = 'text';
+        const { sheet } = await import('/js/ui/bauteile.js');
+        window.__blattWert = 'offen';
+        sheet({ titel: 'Probe', inhalt: f, knoepfe: [{ text: 'Fertig', wert: 'fertig' }], abbrechen: 'abbruch' }).then((w) => { window.__blattWert = w; });
+        f.focus();
+      });
+      await s.keyboard.type('ab');
+      await s.keyboard.press('Backspace');
+      await s.keyboard.insertText('äßé');
+      await s.evaluate(() => window.lasseBilderLos());
+      await zweiBilder(s);
+      await s.keyboard.insertText('X');
+      const innen = await s.evaluate(() => document.getElementById('probe-blatt-feld')?.value);
+      pruefe(`${geraet}: im Blatt kommen Tasten, Backspace, ä, ß, é und insertText an (vor und nach dem ersten Bild)`, innen === 'aäßéX', innen);
+      await zu(s);
     } finally { await k.close(); }
   }
   pruefe('keine Seitenfehler', !seitenfehler.length, seitenfehler);

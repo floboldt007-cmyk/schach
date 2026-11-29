@@ -243,15 +243,8 @@ export function sheet({ titel = '', text = '', knoepfe = [{ text: 'OK', wert: tr
       // Codex-Kaltreview 22.11. B1: bis zum naechsten Bild ist der Hintergrund noch nicht inert, der Fokus kann dort stehen
       // (Brettfeld). preventDefault haelt nur die Browser-Aktion an; eigene Handler dahinter (js/board.js _feldTaste) bekaemen
       // die Taste trotzdem und waehlten eine Figur. Eine Taste von hinter dem Blatt geht deshalb nicht weiter als bis hier.
-      const dahinter = e.target instanceof Element && e.target !== document.body && e.target !== document.documentElement && !ort.contains(e.target);
-      if (dahinter) e.stopPropagation();
-      // Codex-Bericht T-016 Befund 4: steht der Fokus vor dem naechsten Bild noch in einem Textfeld hinter dem Blatt, aenderten
-      // Buchstabe, Backspace oder Entf dessen verdeckten Inhalt (stopPropagation haelt die Browser-Aktion nicht an). Solche
-      // Tasten wirken hinter dem Blatt nicht; Tab, Escape, Enter und Leertaste behandelt der Rest dieser Falle wie bisher.
-      if (dahinter && !e.ctrlKey && !e.metaKey && !e.altKey && ((e.key.length === 1 && e.key !== ' ') || e.key === 'Backspace' || e.key === 'Delete')) {
-        e.preventDefault();
-        return;
-      }
+      // Text, Backspace und Entf in einem Feld dahinter haelt nicht diese Falle an, sondern eingabe (beforeinput, unten).
+      if (e.target instanceof Element && e.target !== document.body && e.target !== document.documentElement && !ort.contains(e.target)) e.stopPropagation();
       if (e.key === 'Escape') { e.preventDefault(); ende(abbrechen); return; }
       // Enter oder Leertaste vor dem Fokus im naechsten Bild: den Fokus jetzt setzen und die Taste dort wirken lassen, wie
       // vor F3 (sonst faellt die erste Taste ins Leere und die zweite trifft den Knopf, Kaltreview c9 Befund 1, Probe F).
@@ -272,10 +265,36 @@ export function sheet({ titel = '', text = '', knoepfe = [{ text: 'OK', wert: tr
         naechster.focus();
       }
     };
+    // Codex-Bericht T-016 Befund 4 und Kaltreview 42 zu #327: bis zum naechsten Bild ist der Hintergrund nicht inert; steht
+    // der Fokus in einem Textfeld dahinter, aenderten Tasten dessen verdeckten Inhalt. Text kommt nicht nur ueber keydown:
+    // Diktat, Wortvorschlaege und Autokorrektur am iPhone, AltGr-Zeichen und Eingabehilfen (IME) schreiben ohne passende Taste. beforeinput sieht jede dieser Aenderungen, bevor sie
+    // geschieht: solange das Blatt offen ist, aendert nichts hinter ihm seinen Inhalt. Laesst der Browser eine Aenderung nicht
+    // anhalten (Komposition einer Eingabehilfe, in Chromium gemessen: insertCompositionText), merkt sich das Feld seinen Inhalt
+    // vor der ersten solchen Aenderung und bekommt ihn nach jeder Aenderung zurueck; der Fokus wandert ins Blatt.
+    // Grenze: nur Felder mit value (input, textarea); ein contenteditable dahinter gibt es in der App nicht.
+    const vorher = new Map();   // Feld hinter dem Blatt -> [value, selectionStart, selectionEnd]
+    const eingabe = (e) => {
+      if (!(e.target instanceof Element) || ort.contains(e.target)) return;
+      e.preventDefault();
+      if (e.cancelable) return;
+      if (typeof e.target.value === 'string' && !vorher.has(e.target)) vorher.set(e.target, [e.target.value, e.target.selectionStart, e.target.selectionEnd]);
+      if (erster) { fokusAusstehend = false; erster.focus({ preventScroll: true }); }
+    };
+    const zurueck = (e) => {
+      const alt = vorher.get(e.target);
+      if (!alt) return;
+      e.stopImmediatePropagation();
+      e.target.value = alt[0];
+      try { e.target.setSelectionRange(alt[1], alt[2]); } catch (f) { /* Feldart ohne Auswahl */ }
+    };
     function ende(wert, { ohneFokus = false } = {}) {
       if (fertig) return;
       fertig = true;
       document.removeEventListener('keydown', taste, true);
+      document.removeEventListener('beforeinput', eingabe, true);
+      document.removeEventListener('input', zurueck, true);
+      document.removeEventListener('compositionend', zurueck, true);
+      vorher.clear();
       for (const el of stillgelegt) el.inert = false;
       if (offenesSheet && offenesSheet.ort === ort) offenesSheet = null;
       ort.classList.add('weg');
@@ -312,6 +331,9 @@ export function sheet({ titel = '', text = '', knoepfe = [{ text: 'OK', wert: tr
     }
     schleier.addEventListener('pointerdown', () => { ende(abbrechen); schluckeFolgeKlick(); });
     document.addEventListener('keydown', taste, true);
+    document.addEventListener('beforeinput', eingabe, true);
+    document.addEventListener('input', zurueck, true);
+    document.addEventListener('compositionend', zurueck, true);
     // U4 (Flo 09.11.2026): alles hinter dem Blatt stilllegen, damit auch ein Bildschirmleser nicht dahinter springt.
     // Die Meldungen (role=status) bleiben hoerbar; zurueckgesetzt wird nur, was hier stillgelegt wurde.
     // R27 Tempo (Trace iPhone 13, 22.11.2026: 48 ms Stil fuer 955 Elemente vor dem ersten Bild des Shop-Blatts): erst im
