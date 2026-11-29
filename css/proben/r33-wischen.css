@@ -1,0 +1,5 @@
+/* T-076 Probe "Wischen zum Schliessen": nur mit ?test&design=wisch (js/app.js haengt die Datei allein dann ein,
+   js/proben/r33-wischen.js zieht die Blaetter). Waehrend des Ziehens keine Uebergaenge, damit das Blatt dem Finger folgt. */
+html[data-design~="wisch"] .sheet-karte[data-wischen] { touch-action: pan-y; }
+html[data-design~="wisch"] .sheet-karte.r33-zieht { transition: none; cursor: grabbing; user-select: none; -webkit-user-select: none; }
+html[data-design~="wisch"] .sheet-karte[data-wischen] > .sheet-griff { cursor: grab; }

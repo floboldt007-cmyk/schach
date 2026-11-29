@@ -269,6 +269,7 @@ const SUITEN = [
   { name: 'r26-erfinder-figur-app', datei: 'r26-erfinder-figur-app.test.mjs', args: [], was: 'R26 Befund 9f im Browser: frisches Geraet, verzoegerte Antwort, eigenes Bild in der Partie nie der Bauer (Browser)' },
   { name: 'r26-erfinder-rahmen-app', datei: 'r26-erfinder-rahmen-app.test.mjs', args: [], was: 'R26 eigener Rahmen in jedem Startbild (Bot, Duell-Intro, Online, Raetsel-Duell), auch auf frischem Geraet (Browser)' },
   { name: 'r32-erfinder-status', datei: 'r32-erfinder-status.test.mjs', args: [], was: 'R32 T-018: Version und Erfinder-Status unten in den Einstellungen, nach der Server-Antwort neu gemalt' },
+  { name: 'r33-wischen', datei: 'r33-wischen.test.mjs', args: [], was: 'T-076 Probe Wischen zum Schliessen: nur mit ?test&design=wisch, folgt dem Finger, Schwelle und Schwung, Rollen zuerst, weniger Bewegung (Browser)' },
 ];
 
 // Sekunden aus einem seriellen --schnell-Lauf vom 29.10.2026. Unbekannte/neue Suiten

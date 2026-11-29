@@ -141,6 +141,12 @@ function wendeEinstellungenAn(e) {
   // Labor-Bretter nur fuer den Erfinder (js/labor.js); andere sehen still das Standardbrett
   html.dataset.brett = brettWahl(e.brett);
   if (DESIGN_PROBE) html.dataset.design = DESIGN_PROBE;
+  // T-076 Probe Wischen zum Schliessen (wisch): Stil und Modul nur mit diesem Schalter, sonst laedt hiervon nichts
+  if (/(^| )wisch( |$)/.test(DESIGN_PROBE) && !document.getElementById('probe-r33-wischen')) {
+    const l = document.createElement('link'); l.id = 'probe-r33-wischen'; l.rel = 'stylesheet'; l.href = 'css/proben/r33-wischen.css';
+    document.head.append(l);
+    import('./proben/r33-wischen.js').catch((f) => console.error(f));
+  }
   // Oberflaeche der seltenen Labor-Bretter (js/brett-flaechen.js, nur dann geladen)
   brettFlaeche(html, html.dataset.brett);
   html.dataset.koordinaten = e.koordinaten ? 'an' : 'aus';
