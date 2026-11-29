@@ -1123,10 +1123,11 @@ export async function analysierePartie(engine, zuege, opts = {}) {
   // zweitem Durchgang fuellt der erste ERST_ANTEIL, das Nachrechnen den Rest (Kaltreview #335: vorher sprang der Balken
   // nach dem ersten Durchgang von 100 % zurueck, weil der zweite gesamt vergroesserte).
   const erstAnteil = nachKnoten > knoten ? ERST_ANTEIL : 1;
-  const melde = (fertig, gesamt = fens.length, phase = 'erst') => {
+  // ende: der erste Durchgang war der letzte (nichts nachzurechnen), der Balken geht auf 100 %
+  const melde = (fertig, gesamt = fens.length, phase = 'erst', ende = false) => {
     if (!beiFortschritt) return;
     const t = gesamt > 0 ? fertig / gesamt : 1;
-    const anteil = phase === 'erst' ? erstAnteil * t : erstAnteil + (1 - erstAnteil) * t;
+    const anteil = ende ? 1 : phase === 'erst' ? erstAnteil * t : erstAnteil + (1 - erstAnteil) * t;
     try { beiFortschritt(fertig, gesamt, { phase, anteil }); } catch (e) { /* Anzeige-Fehler ignorieren */ }
   };
   const abbruch = () => {
@@ -1188,7 +1189,8 @@ export async function analysierePartie(engine, zuege, opts = {}) {
       eintraege.forEach((z, i) => { if (FEHLERKLASSEN.includes(z.klasse)) { nach.add(i); nach.add(i + 1); } });
       const liste = [...nach].sort((a, b) => a - b).filter((k) => !istTief(analysen[k]) && (neuesBrett(fens[k])?.moves().length ?? 0) > 0);
       let fertig = 0;
-      melde(0, liste.length, 'nach');
+      // ohne Nachrechnung keine Phase "nach" (sonst stand kurz "Fehler genauer nachrechnen: 0 von 0", Kaltreview 3d)
+      if (liste.length) melde(0, liste.length, 'nach'); else melde(fens.length, fens.length, 'erst', true);
       for (const k of liste) {
         if (signal && signal.aborted) throw abbruch();
         const a = await engine.analyse(fens[k], nachGrenzen);

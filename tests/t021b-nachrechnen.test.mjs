@@ -133,9 +133,11 @@ pruefe('NACH_KNOTEN liegt ueber ANALYSE_KNOTEN', Number.isInteger(NACH_KNOTEN) &
 // ---------- Partie ohne schlechte Zuege: kein zweiter Durchgang ----------
 {
   const e = new FlachFalsch([]);
-  const an = [];
-  await analysierePartie(e, ZUEGE, { tiefe: 14, multipv: 2, beiFortschritt: (f, g, i) => an.push(i && i.anteil) });
+  const an = []; const phasen = [];
+  await analysierePartie(e, ZUEGE, { tiefe: 14, multipv: 2, beiFortschritt: (f, g, i) => { an.push(i && i.anteil); phasen.push([f, g, i && i.phase]); } });
   pruefe('ohne schlechten Zug keine Nachrechnung', e.aufrufe.length === FENS.length, e.aufrufe.length);
+  // Kaltreview 3d (2. Runde): sonst stand kurz "Fehler genauer nachrechnen: 0 von 0"
+  pruefe('ohne schlechten Zug keine Meldung der Phase "nach" (kein "0 von 0")', phasen.every((x) => x[2] === 'erst'), phasen);
   pruefe('ohne schlechten Zug endet der Anteil trotzdem bei 1, ohne Ruecksprung', an[an.length - 1] === 1 && an.every((a, i) => i === 0 || a >= an[i - 1]), an);
 }
 {
