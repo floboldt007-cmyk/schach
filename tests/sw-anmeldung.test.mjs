@@ -2,8 +2,11 @@
 //   (1) Erstbesuch (noch kein Worker steuert die Seite): erst, wenn die Seite SW_RUHE_MS lang nichts mehr fertig geladen
 //       hat, spaetestens SW_DECKEL_MS nach load. Sonst teilt sich die Installation die Leitung mit dem Nachladen der Seite
 //       (tests/sw-erstbesuch.test.mjs, WebKit beendet install nach etwa 30 s).
+//   (1b) Dauer-Nachladen nach load (nie 1,5 s still): erst beim Deckel, etwa 10 s nach load (keine feste Wartezeit)
+//   (1c) ohne PerformanceObserver: sofort
 //   (2) Wiederbesuch mit Worker: sofort nach load wie bisher. Der Update-Weg (reg.update, wartende Version) darf sich
 //       nie verzoegern.
+//   (3) hartes Neuladen (Shift+F5, kein Controller, Registrierung besteht): sofort (nur Chromium, CDP)
 // Gemessen wird der Aufruf von navigator.serviceWorker.register relativ zum load-Ereignis der Seite.
 //   node tests/sw-anmeldung.test.mjs        (PLAYWRIGHT_PFAD; BROWSER=webkit)
 import http from 'node:http';
@@ -52,26 +55,63 @@ const MESSER = () => {
   sw.register = (...a) => { if (window.__sw.register === null) window.__sw.register = performance.now(); return echt(...a); };
 };
 const abstand = (s) => s.evaluate(() => (window.__sw.load !== null && window.__sw.register !== null ? window.__sw.register - window.__sw.load : null));
+// Dauer-Nachladen: ab load alle 400 ms eine Datei (jede fertige Antwort ist ein resource-Eintrag), 15 s lang. Es wird nie
+// 1,5 s still, also greift erst der Deckel (10 s). Eine feste Wartezeit von 1,5 s faellt hier durch.
+const DAUERLADEN = () => {
+  window.addEventListener('load', () => {
+    let n = 0;
+    const t = setInterval(() => { fetch('index.html?dauer=' + (n++), { cache: 'no-store' }).catch(() => {}); if (n > 37) clearInterval(t); }, 400);
+  });
+};
+// Browser ohne PerformanceObserver: dann sofort anmelden wie vor R32
+const OHNE_BEOBACHTER = () => { try { delete window.PerformanceObserver; } catch (e) { /* egal */ } window.PerformanceObserver = undefined; };
+async function warteAbstand(s, versuche, ms) {
+  let a = null;
+  for (let i = 0; i < versuche && a === null; i++) { await warte(ms); a = await abstand(s); }
+  return a;
+}
+const zahl = (a) => (a === null ? '?' : Math.round(a));
 
 async function main() {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const pw = ladePlaywright();
   const browser = await browserTyp(pw).launch();
+  const fehler = [];
+  const adresse = `http://127.0.0.1:${server.address().port}/schach/index.html?test&sw`;
+  const neueSeite = async (...skripte) => {
+    const kx = await browser.newContext({ locale: 'de-DE' });
+    await kx.addInitScript(MESSER);
+    for (const sk of skripte) await kx.addInitScript(sk);
+    const sx = await kx.newPage();
+    sx.on('pageerror', (e) => fehler.push(e.message.slice(0, 160)));
+    return { kx, sx };
+  };
   try {
-    const k = await browser.newContext({ locale: 'de-DE' });
-    await k.addInitScript(MESSER);
-    const s = await k.newPage();
-    const fehler = [];
-    s.on('pageerror', (e) => fehler.push(e.message.slice(0, 160)));
-    const adresse = `http://127.0.0.1:${server.address().port}/schach/index.html?test&sw`;
+    // (1b) Erstbesuch mit Dauer-Nachladen: der Deckel (10 s nach load), nicht eine feste Wartezeit
+    {
+      const { kx, sx } = await neueSeite(DAUERLADEN);
+      await sx.goto(adresse, { waitUntil: 'load' });
+      const a = await warteAbstand(sx, 60, 250);
+      pruefe(`Erstbesuch mit Dauer-Nachladen: Anmeldung erst beim Deckel (${zahl(a)} ms nach load, erwartet etwa 10000)`,
+        a !== null && a >= 9000 && a <= 11500, String(a));
+      await kx.close();
+    }
+    // (1c) Erstbesuch ohne PerformanceObserver: sofort
+    {
+      const { kx, sx } = await neueSeite(OHNE_BEOBACHTER);
+      await sx.goto(adresse, { waitUntil: 'load' });
+      const a = await warteAbstand(sx, 20, 100);
+      pruefe(`Erstbesuch ohne PerformanceObserver: Anmeldung sofort bei load (${zahl(a)} ms nach load)`, a !== null && a < 500, String(a));
+      await kx.close();
+    }
 
+    const { kx: k, sx: s } = await neueSeite();
     // (1) Erstbesuch: kein Controller, also erst nach der Ruhe (1,5 s ohne fertig geladene Datei), hoechstens 10 s nach load
     await s.goto(adresse, { waitUntil: 'load' });
     const ohne = await s.evaluate(() => !navigator.serviceWorker.controller);
-    let a1 = null;
-    for (let i = 0; i < 60 && a1 === null; i++) { await warte(250); a1 = await abstand(s); }
+    const a1 = await warteAbstand(s, 60, 250);
     pruefe('Erstbesuch: noch kein Worker steuert die Seite', ohne);
-    pruefe(`Erstbesuch: Anmeldung erst nach der Ruhe, nicht sofort bei load (${a1 === null ? '?' : Math.round(a1)} ms nach load)`,
+    pruefe(`Erstbesuch: Anmeldung erst nach der Ruhe, nicht sofort bei load (${zahl(a1)} ms nach load)`,
       a1 !== null && a1 >= 1400 && a1 <= 10500, String(a1));
 
     // bis der Worker aktiv ist und die Seite steuert (neu laden, damit er uebernimmt)
@@ -85,7 +125,22 @@ async function main() {
     let a2 = null;
     for (let i = 0; i < 20 && a2 === null; i++) { await warte(100); a2 = await abstand(s); }
     pruefe('Wiederbesuch: ein Worker steuert die Seite', mit);
-    pruefe(`Wiederbesuch: Anmeldung sofort bei load (${a2 === null ? '?' : Math.round(a2)} ms nach load)`, a2 !== null && a2 < 500, String(a2));
+    pruefe(`Wiederbesuch: Anmeldung sofort bei load (${zahl(a2)} ms nach load)`, a2 !== null && a2 < 500, String(a2));
+
+    // (3) Hartes Neuladen (Shift+F5): kein Controller, aber die Registrierung besteht, also sofort (reg.update ohne Warten).
+    // Nachstellbar nur in Chromium (CDP Page.reload ignoreCache); WebKit hat in Playwright keinen Weg dafuer.
+    if (typeof k.newCDPSession === 'function' && process.env.BROWSER !== 'webkit') {
+      const cdp = await k.newCDPSession(s);
+      const neuGeladen = s.waitForEvent('load');
+      await cdp.send('Page.reload', { ignoreCache: true });
+      await neuGeladen;
+      const lage = await s.evaluate(async () => ({ ohne: !navigator.serviceWorker.controller, reg: !!(await navigator.serviceWorker.getRegistration()) }));
+      const a3 = await warteAbstand(s, 20, 100);
+      pruefe('Hartes Neuladen: kein Controller, aber eine Registrierung', lage.ohne && lage.reg, JSON.stringify(lage));
+      pruefe(`Hartes Neuladen: Anmeldung sofort bei load (${zahl(a3)} ms nach load)`, a3 !== null && a3 < 500, String(a3));
+    } else {
+      console.log('HINWEIS Hartes Neuladen: in WebKit nicht nachstellbar, nur in Chromium geprueft'); // INTENTIONAL-SLOP[T4]: ehrlich vermerkt
+    }
     pruefe('keine Seitenfehler', fehler.length === 0, fehler.slice(0, 3).join(' | '));
   } finally {
     await browser.close();
