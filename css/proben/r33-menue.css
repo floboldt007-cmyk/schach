@@ -1,0 +1,57 @@
+/* T-076 Neustart (29.11.2026): drei neue Leisten n1 Glyphe, n2 Faecher, n3 Insel. Nur mit ?test&design=n1|n2|n3, js/app.js
+   haengt diese Datei allein dann ein (js/proben/r33-menue.js zeichnet die Symbole). Grundlage: css/navigation.css.
+   Massstab "clean" (Vorbilder Design-Buch Vorbilder/, Auswahl R19-Auswahl/menue-r33): wenig Elemente, viel Luft, eine
+   Formsprache, nur Grund- und Textfarbe des Modus, sofort lesbar. Kein Gold im Symbol, kein Glas, kein Glanz. */
+
+/* ---------- gemeinsam ---------- */
+html[data-design~="n1"] .reiter-leiste .r33-sy, html[data-design~="n2"] .reiter-leiste .r33-sy,
+html[data-design~="n3"] .reiter-leiste .r33-sy { width: 26px; height: 26px; flex: none; }
+html[data-design~="n1"] .reiter-leiste .r33-sy, html[data-design~="n2"] .reiter-leiste .r33-sy { width: 28px; height: 28px; }
+html[data-design~="n1"] .reiter-leiste .reiter.an .sy, html[data-design~="n2"] .reiter-leiste .reiter.an .sy,
+html[data-design~="n3"] .reiter-leiste .reiter.an .sy { transform: none; }
+
+/* ---------- n1 Glyphe: flach bis an den Rand, eine Farbe, Goldkante am gewaehlten Reiter ---------- */
+html[data-design~="n1"] { --reiter-h: calc(60px + env(safe-area-inset-bottom, 0px)); --reiter-b: var(--seite-breite); }
+html[data-design~="n1"] .reiter-leiste[data-lage="unten"] { left: 0; right: 0; bottom: 0; max-width: none; margin: 0; border-radius: 0;
+  height: calc(60px + env(safe-area-inset-bottom, 0px)); padding: 0 max(8px, calc((100% - 560px) / 2)) env(safe-area-inset-bottom, 0px);
+  background: var(--flaeche); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: inset 0 1px 0 var(--linie-2); }
+html[data-design~="n1"] .reiter-leiste .reiter-pille { display: none; }
+html[data-design~="n1"] .reiter-leiste .reiter { border-radius: 0; gap: 4px; font-size: 11px; font-weight: 600; letter-spacing: .01em; color: var(--text-2); }
+html[data-design~="n1"] .reiter-leiste .reiter.an { color: var(--text); font-weight: 700; }
+html[data-design~="n1"] .reiter-leiste .reiter.an::before { content: ""; position: absolute; top: 0; left: 50%; width: 28px; height: 3px;
+  transform: translateX(-50%); border-radius: 0 0 3px 3px; background: var(--kt-stark); }
+html[data-design~="n1"] .reiter-leiste[data-lage="seite"] { top: 0; bottom: 0; left: 0; border-radius: 0; padding: 26px 0 22px;
+  background: var(--flaeche); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: inset -1px 0 0 var(--linie-2); }
+html[data-design~="n1"] .reiter-leiste[data-lage="seite"] .reiter-marke { padding: 0 26px 22px; }
+html[data-design~="n1"] .reiter-leiste[data-lage="seite"] .reiter { height: 52px; padding: 0 26px; gap: 14px; font-size: 15px; }
+html[data-design~="n1"] .reiter-leiste[data-lage="seite"] .reiter.an::before { top: 50%; left: 0; width: 3px; height: 26px;
+  transform: translateY(-50%); border-radius: 0 3px 3px 0; }
+
+/* ---------- n2 Faecher: vier Faecher, der gewaehlte breiter und heller, nur er zeigt sein Wort ---------- */
+html[data-design~="n2"] { --reiter-h: calc(64px + env(safe-area-inset-bottom, 0px)); --reiter-b: var(--seite-breite); }
+html[data-design~="n2"] .reiter-leiste[data-lage="unten"] { left: 0; right: 0; bottom: 0; max-width: none; margin: 0; border-radius: 0;
+  height: calc(64px + env(safe-area-inset-bottom, 0px)); padding: 0 0 env(safe-area-inset-bottom, 0px);
+  background: var(--flaeche); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: inset 0 1px 0 var(--linie-2); }
+html[data-design~="n2"] .reiter-leiste .reiter-pille { display: none; }
+html[data-design~="n2"] .reiter-leiste .reiter { border-radius: 0; gap: 3px; font-size: 12px; font-weight: 700; color: var(--text-2);
+  transition: flex-grow var(--d-m) var(--feder), background-color var(--d-s) var(--sanft), color var(--d-s) var(--sanft); }
+html[data-design~="n2"] .reiter-leiste[data-lage="unten"] .reiter + .reiter { box-shadow: inset 1px 0 0 var(--linie-2); }
+html[data-design~="n2"] .reiter-leiste .reiter.an { color: var(--text); background: color-mix(in srgb, var(--text) 8%, var(--flaeche)); }
+html[data-design~="n2"] .reiter-leiste[data-lage="unten"] .reiter.an { flex-grow: 1.7; }
+/* das Wort steht nur am gewaehlten Fach; die anderen behalten es fuer Vorleseprogramme */
+html[data-design~="n2"] .reiter-leiste[data-lage="unten"] .reiter:not(.an) > span { position: absolute; width: 1px; height: 1px;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+html[data-design~="n2"] .reiter-leiste[data-lage="seite"] { top: 0; bottom: 0; left: 0; border-radius: 0; gap: 0; padding: 26px 0 22px;
+  background: var(--flaeche); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: inset -1px 0 0 var(--linie-2); }
+html[data-design~="n2"] .reiter-leiste[data-lage="seite"] .reiter-marke { padding: 0 26px 22px; }
+html[data-design~="n2"] .reiter-leiste[data-lage="seite"] .reiter { height: 56px; padding: 0 26px; gap: 14px; font-size: 15px;
+  box-shadow: inset 0 -1px 0 var(--linie-2); }
+html[data-design~="n2"] .reiter-leiste[data-lage="seite"] .reiter-marke + .reiter-pille + .reiter { box-shadow: inset 0 1px 0 var(--linie-2), inset 0 -1px 0 var(--linie-2); }
+
+/* ---------- n3 Insel: schwebende Kapsel, feine Linien, der gewaehlte Reiter umgekehrt ---------- */
+html[data-design~="n3"] .reiter-leiste { background: var(--flaeche); -webkit-backdrop-filter: none; backdrop-filter: none;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .16), inset 0 0 0 1px var(--linie-2); }
+html[data-design~="n3"] .reiter-leiste .reiter-pille { background: var(--text); }
+html[data-design~="n3"] .reiter-leiste .reiter { gap: 3px; font-size: 11px; font-weight: 600; color: var(--text-2); }
+html[data-design~="n3"] .reiter-leiste .reiter.an { color: var(--flaeche); font-weight: 700; }
+html[data-design~="n3"] .reiter-leiste[data-lage="seite"] .reiter { font-size: 15px; }
