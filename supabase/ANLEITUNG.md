@@ -824,7 +824,7 @@ per Code deshalb vorher einen eigenen SMTP-Anbieter eintragen: **Authentication 
 trägt nur der Besitzer ein, nie in einen Chat), danach die Code-Vorlage und die Grenzen wie oben im Abschnitt
 „Supabase für „Konto light“ einrichten“, Schritte 4 („Code-Mail einrichten“) und 6 („Versandgrenzen prüfen“). Bis dahin ist Google der Weg für neue Nutzer, der ohne Mail auskommt.
 
-## Abo „Crownmate Trainer“ mit Stripe
+## Abo „Crownmate Premium“ mit Stripe
 
 Das Abo verkauft Lehrer und Lernstoff, nie den Zugang zum Spiel (`design/runde4/SPIELKONZEPT.md` 2b.5). Bezahlt wird im
 Web über **Stripe**: die Edge Function `abo-kasse` legt die Bezahlseite an (seit November 2026, vorher ein Zahlungslink),
@@ -860,14 +860,15 @@ der Eltern geben, das mit der Fachperson klären und dann Texte und Altersfrage 
    **wiederkehrender** Preis: **monatlich**, Abrechnung alle **1** Monat. **Keinen Jahrespreis** anlegen (Flo 26.11.2026,
    kein Jahresabo; ein Jahresvertrag fällt unter § 309 Nr. 9 BGB). Die Kasse verkauft genau den Preis aus
    `ABO_STRIPE_PREIS` und prüft sein Intervall nicht: Steht dort ein Jahrespreis, würde er verkauft. Optional beim Preis
-   einen **Lookup-Key** wie `trainer-monat` setzen: Er erscheint dann in der Tabelle `abos` als Plan.
+   den **Lookup-Key** `premium-monat` setzen (so heißt er seit 28.11.2026 in Flos Stripe): Er erscheint in der Tabelle
+   `abos` als Plan, und der Webhook erkennt das Produkt daran (`ABO_STRIPE_PLAN`, Schritt 8).
 4. **Kasse vorbereiten (kein Zahlungslink mehr):** Die Bezahlseite legt die Function `abo-kasse` an, mit der
    Nutzer-ID aus der Anmeldung in den Metadaten (`crownmate_abo_nutzer`). Nur daran erkennt der Webhook, welches Konto
    bezahlt hat. **Warum kein Zahlungslink:** An einen öffentlichen Link kann jeder `?client_reference_id=<fremde ID>`
    hängen; so ließ sich das Abo eines anderen Kontos umhängen (Code-Check 05.11.2026). Der Webhook beachtet
    `client_reference_id` deshalb nicht mehr. Einen alten Zahlungslink in Stripe **deaktivieren** (Zahlungslinks > Link >
    Deaktivieren); ein Kauf darüber käme als `ohne_nutzer` an.
-   - **Preis-ID** kopieren: **Produktkatalog > Crownmate Trainer > Preis** (`price_...`).
+   - **Preis-ID** kopieren: **Produktkatalog > Crownmate Premium > Preis** (`price_...`).
    - **AGB-Adresse** in Stripe eintragen: **Einstellungen > Öffentliche Details > Nutzungsbedingungen**. Ohne sie lehnt
      Stripe die Bezahlseite ab, weil die Kasse die **Zustimmung zu den AGB** als Pflicht-Häkchen verlangt (nie
      vorausgewählt). Am Häkchen steht der Text `ZUSTIMMUNG_TEXT` aus `supabase/functions/_gemeinsam/abo-kasse.js`
@@ -877,7 +878,8 @@ der Eltern geben, das mit der Fachperson klären und dann Texte und Altersfrage 
      Kündigungsschaltfläche „Verträge hier kündigen“ (§ 312k BGB); Stand: Rechtsprüfung 05.11.2026 im Vault.
      Dazu Stripe-Belege per E-Mail einschalten.
    - **Eingeschränkter Schlüssel:** **Entwickler > API-Schlüssel > Eingeschränkten Schlüssel erstellen**, Name zum
-     Beispiel `crownmate-abo-kasse`, nur **Checkout Sessions: Schreiben**, alles andere **Keine**. Den Wert
+     Beispiel `crownmate-abo-kasse`, nur **Checkout Sessions: Schreiben**, alles andere **Keine**. Wer Kündigen und
+     Widerrufen am selben Tag einrichtet, gibt gleich auch die drei Rechte aus „Kündigen und Widerrufen“ Schritt 3. Den Wert
      (`rk_test_...`) nur in Schritt 8 eintragen, nie in Dateien oder Chats.
    **Wichtig: In Stripe keinen Einmal-Zahlungslink anlegen** und dem Abo keinen einmaligen Preis geben, auch nicht zum
    Ausprobieren. Der Abo-Webhook verschluckt einen Einmalkauf: Er antwortet Stripe mit „ok“, verbucht aber nichts. Die
@@ -899,14 +901,15 @@ der Eltern geben, das mit der Fachperson klären und dann Texte und Altersfrage 
    `charge.dispute.created` und `charge.dispute.closed`. Danach beim Endpunkt das
    **Signaturgeheimnis** (`whsec_...`) aufdecken.
 8. **Geheimnisse setzen:** Im Terminal `npx supabase secrets set STRIPE_WEBHOOK_SECRET=whsec_...`,
-   `npx supabase secrets set ABO_STRIPE_RK=rk_test_...` und `npx supabase secrets set ABO_STRIPE_PREIS=price_...`
-   (deine Werte; freiwillig `ABO_RUECKKEHR=https://...` für eine andere Rückkehr-Adresse als die Live-Seite, zum
-   Beispiel nach dem Umzug auf crownmate.de). Die Geheimnisse gehören nur dorthin: nie in Dateien, Git, Screenshots
+   `npx supabase secrets set ABO_STRIPE_RK=rk_test_...`, `npx supabase secrets set ABO_STRIPE_PREIS=price_...` und
+   `npx supabase secrets set ABO_STRIPE_PLAN=premium-monat` (deine Werte). **`ABO_STRIPE_PLAN` oder `ABO_STRIPE_PREIS`
+   ist Pflicht** (seit 29.11.2026, Codex-Prüfung Befund 5): Fehlen beide, verbucht der Webhook nichts (500, `grund: preis`).
+   `ABO_RUECKKEHR` ist freiwillig: Ohne das Secret kehrt die Kasse zu `https://crownmate.de/` zurück. Die Geheimnisse gehören nur dorthin: nie in Dateien, Git, Screenshots
    oder Chats. `SUPABASE_URL`, `SUPABASE_ANON_KEY` und `SUPABASE_SERVICE_ROLE_KEY` stellt Supabase jeder Function selbst
    bereit. Der Preis in `produkte.preis_text` (Schritt 9) muss zu `ABO_STRIPE_PREIS` passen: Stripe berechnet den
    Preis der ID, die App zeigt nur den Text.
 9. **Tabelle `produkte` füllen:** **Table Editor > produkte > Insert row**: `id` = `trainer`, `name` =
-   `Crownmate Trainer`, `preis_text` = der Preis so, wie er in der App stehen soll (mit Zeitraum und dem Steuerhinweis, der
+   `Crownmate Premium` (die `id` bleibt `trainer`, der Code sucht genau diese Zeile), `preis_text` = der Preis so, wie er in der App stehen soll (mit Zeitraum und dem Steuerhinweis, der
    für dich gilt: „inkl. MwSt.“, bei Kleinunternehmern nach § 19 UStG stattdessen „Gemäß § 19 UStG wird keine
    Umsatzsteuer berechnet.“; vorher von einer Fachperson bestätigen lassen),
    `kauf_link` = Schalter „Kauf ist eingerichtet“ (geöffnet wird er nicht mehr, die Bezahlseite kommt von der Kasse):
@@ -929,6 +932,9 @@ der Eltern geben, das mit der Fachperson klären und dann Texte und Altersfrage 
     **Abonnements** steht beim Testkauf **monatlich** ("pro Monat"), nirgends jährlich. Steht dort etwas anderes:
     `ABO_STRIPE_PREIS` zeigt auf den falschen Preis, nicht live gehen. Danach über „Abo verwalten“ kündigen: Status „gekündigt“, gilt bis zum Ende
     der bezahlten Zeit.
+    **Erstattung testen:** In Stripe unter **Zahlungen** eine Testzahlung voll **erstatten**. Die Zustellung
+    `charge.refunded` steht mit 200, in `abos` wird der Status `abgelaufen`, und die App zeigt nach dem Neuladen kein
+    Premium mehr. Eine Teil-Erstattung lässt Premium bestehen (gewollt).
 11. **Live gehen:** In Stripe den Testmodus verlassen und Produkt, Preis, eingeschränkten Schlüssel, AGB-Adresse,
     Kundenportal und Webhook **im Live-Modus neu** anlegen (Testobjekte gelten dort nicht), `whsec_...`, `rk_live_...`
     und die Live-`price_...` wie in Schritt 8 setzen und in `produkte` den Live-Schalter und den Live-Portal-Link
@@ -952,7 +958,7 @@ Die Kasse auf dem Server nimmt die Nutzer-ID aus der Anmeldung; die Schritte hie
    **Rückweg:** die vorige Fassung der Datei einspielen (GitHub, `supabase/abo-schema.sql`, History, Stand vor diesem
    Block). Daten gehen dabei nicht verloren; Ereignisse mit `'konflikt'` bleiben einfach stehen.
 2. **Produktprüfung im Webhook** (nur der Trainer gibt Premium): Im Terminal
-   `npx supabase secrets set ABO_STRIPE_PLAN=trainer-monat` (der **Lookup-Key** des Preises; mehrere mit Komma) und,
+   `npx supabase secrets set ABO_STRIPE_PLAN=premium-monat` (der **Lookup-Key** des Preises; mehrere mit Komma) und,
    wenn du magst, zusätzlich `npx supabase secrets set ABO_STRIPE_PREIS=price_...` (die Preis-ID, derselbe Name wie für
    die Kasse). Dann `npx supabase functions deploy stripe-webhook --no-verify-jwt`. **Wichtig:** Der Preis in Stripe
    muss den Lookup-Key wirklich tragen, sonst erkennt der Webhook den Trainer nicht und verbucht nichts (im Protokoll
@@ -1003,12 +1009,13 @@ Store-Start aktuell prüfen.
 
 Gesetz: „Verträge hier kündigen“ (§ 312k BGB) und in den ersten 14 Tagen „Vertrag widerrufen“ (§ 356a BGB), jeweils mit
 Bestätigungsseite („jetzt kündigen“ bzw. „Widerruf bestätigen“) und Bestätigung per E-Mail mit Datum und Uhrzeit. Die App
-zeigt die Knöpfe im Blatt „Crownmate Trainer“ und in den Einstellungen; das Impressum verlinkt `./#kuendigen`, dort geht
+zeigt die Knöpfe im Blatt „Crownmate Premium“ und in den Einstellungen; das Impressum verlinkt `./#kuendigen`, dort geht
 Kündigen auch **ohne Anmeldung**: E-Mail eingeben, ein Einmal-Link (60 Minuten gültig, höchstens 3 pro Stunde) kommt per
 Mail. Die Antwort ist immer gleich, ob es ein Abo gibt oder nicht. Server: `functions/abo-beenden/` mit der Logik in
 `functions/_gemeinsam/abo-beenden.js`, Mails über **Resend** (Server in der EU) mit `_gemeinsam/mail.js`.
 
-Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft. Reihenfolge:
+Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft, und **vor** dem ersten echten Verkauf: Ohne Mail-Versand
+(Resend) antwortet `abo-beenden` mit 503 `nicht_eingerichtet`, dann gehen beide Pflichtknöpfe nicht. Reihenfolge:
 
 1. **Resend-Konto** (macht Flo selbst): auf resend.com anmelden, **Region EU** wählen, Domain `crownmate.de` hinzufügen.
    Resend zeigt danach DNS-Einträge (SPF, DKIM, meist auch MX für die Rückläufer-Adresse). Diese bei **INWX** unter
@@ -1023,7 +1030,7 @@ Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft. Reihenfolge:
 4. **Geheimnisse setzen** (Terminal im Repo-Ordner):
    `npx supabase secrets set RESEND_API_KEY=re_...`,
    `npx supabase secrets set ABO_MAIL_ABSENDER="Crownmate <abo@crownmate.de>"` und
-   `npx supabase secrets set ABO_RUECKKEHR=https://floboldt007-cmyk.github.io/schach/` (später die eigene Domain).
+   freiwillig `npx supabase secrets set ABO_RUECKKEHR=https://...` (ohne das Secret gilt `https://crownmate.de/`).
    `ABO_STRIPE_RK` ist schon gesetzt. Fehlt etwas, antwortet die Function mit `nicht_eingerichtet` und tut nichts.
 5. **Schema einspielen:** Im SQL-Editor von Supabase den Inhalt von `abo-beenden-schema.sql` ausführen, danach
    `abo-beenden-rls-test.sql`. Erwartet: „Abo-Beenden-RLS-Test erfolgreich“ (der Test rollt am Ende alles zurück).
