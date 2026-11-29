@@ -66,7 +66,8 @@ try {
   };
   const miss = (s) => s.evaluate(() => {
     const st = [...document.querySelectorAll('.ms-wand .ms-stueck')].map((x) => ({ text: x.textContent, fertig: x.hasAttribute('data-fertig'),
-      zellen: x.querySelectorAll('.ms-mosaik rect').length, voll: x.querySelectorAll('.ms-mosaik .ms-m, .ms-mosaik .ms-h, .ms-mosaik .ms-neu').length,
+      motiv: (x.querySelector('.ms-abz .ms-motiv') || {}).childElementCount || 0, ring: (x.querySelector('.ms-abz .ms-lauf') || { getAttribute: () => '' }).getAttribute('stroke-dasharray'),
+      ist: (x.querySelector('.ms-abz') || { dataset: {} }).dataset.ist, gold: !!x.querySelector('.ms-abz[data-fertig] .ms-glanz'),
       rahmen: getComputedStyle(x).boxShadow }));
     const wand = document.querySelector('.ms-wand');
     const chip = document.querySelector('.pr-karte .ms-chip');
@@ -93,12 +94,12 @@ try {
     let m = await miss(s);
     const wo = `b2 ${breite}px`;
     pruefe(`${wo}: Probe-Stile und Modul geladen`, m.css && m.modul, JSON.stringify({ css: m.css, modul: m.modul }));
-    pruefe(`${wo}: 16 Stuecke, je 64 Zellen und "von"`, m.stuecke.length === 16 && m.stuecke.every((x) => x.zellen === 64)
-      && m.stuecke.filter((x) => !x.fertig).every((x) => / von /.test(x.text)), JSON.stringify(m.stuecke.map((x) => x.zellen)));
-    pruefe(`${wo}: genau zwei fertig, golden umrandet`, m.stuecke.filter((x) => x.fertig).length === 2
+    pruefe(`${wo}: 16 Stuecke, je ein Abzeichen mit Motiv und Ring, offene mit "von"`, m.stuecke.length === 16 && m.stuecke.every((x) => x.motiv > 0 && /^[0-9]+ 100$/.test(x.ring))
+      && m.stuecke.filter((x) => !x.fertig).every((x) => / von /.test(x.text)), JSON.stringify(m.stuecke.map((x) => [x.motiv, x.ring])));
+    pruefe(`${wo}: genau zwei fertig, golden umrandet`, m.stuecke.filter((x) => x.fertig).length === 2 && m.stuecke.filter((x) => x.fertig).every((x) => x.gold)
       && m.stuecke.filter((x) => x.fertig).every((x) => x.rahmen !== m.stuecke.find((y) => !y.fertig).rahmen), JSON.stringify(m.stuecke.map((x) => x.rahmen)));
     const matt = m.stuecke[0] || { text: "" };
-    pruefe(`${wo}: Mattbilder 41 von 64 mit 41 vollen Zellen`, /Mattbilder/.test(matt.text) && /41 von 64/.test(matt.text) && matt.voll === 41,
+    pruefe(`${wo}: Mattbilder 41 von 64, Ring bei 64 Prozent`, /Mattbilder/.test(matt.text) && /41 von 64/.test(matt.text) && matt.ist === '41' && matt.ring === '64 100',
       JSON.stringify(matt));
     pruefe(`${wo}: Wand ganz im Bild, kein waagrechter Ueberlauf`, m.wandRechts <= m.vw + 0.5 && m.ueber <= 0, JSON.stringify({ r: m.wandRechts, vw: m.vw, ueber: m.ueber }));
     pruefe(`${wo}: Titel-Chip im Profilkopf auf dunklem Grund`, !!m.chip && /Friedensstifter/.test(m.chip.text) && m.chip.hg === 'rgb(28, 27, 25)', JSON.stringify(m.chip));

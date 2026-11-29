@@ -1,44 +1,102 @@
-/* T-056 Probe b2 Meisterstuecke: nur mit ?test&design=b2 (js/app.js haengt die Datei allein dann ein, js/proben/r33-meister.js
-   baut die Teile). Massstab "clean": eine Formsprache (8x8-Mosaik, das Schachbrett), nur Grund- und Textfarbe des Modus,
-   Gold allein fuer Fertiges und fuer das neue Feld. */
-.ms-mosaik { display: block; flex: none; width: 72px; height: 72px; }
-.ms-mosaik .ms-l { fill: var(--linie-2); }
-.ms-mosaik .ms-h { fill: color-mix(in srgb, var(--text) 26%, transparent); }
-.ms-mosaik .ms-m { fill: color-mix(in srgb, var(--text) 82%, transparent); }
-.ms-mosaik[data-fertig] .ms-h { fill: color-mix(in srgb, var(--kt-stark) 30%, transparent); }
-.ms-mosaik[data-fertig] .ms-m { fill: var(--kt-stark); }
-.ms-mosaik .ms-neu { fill: var(--kt-stark); }
-.ms-mosaik[data-groesse="klein"] { width: 48px; height: 48px; }
-.ms-mosaik[data-groesse="mini"] { width: 16px; height: 16px; }
+/* T-056 Probe b2 Meisterstuecke, Fassung "hochwertig" (Flo 29.11.2026 zur Mosaik-Fassung: "sehen billig aus"): nur mit
+   ?test&design=b2 (js/app.js haengt die Datei allein dann ein, js/proben/r33-meister.js baut die Teile).
+   Bauart der Vorbilder (Design-Buch Vorbilder/Spiele-Bilder 2026-11-29), nicht ihre Grafik: plastische Abzeichen mit
+   Rahmen und Kontur, Karten mit Lichtkante oben und Schattenkante unten, Fortschritt als Ring und Balken.
+   Kontur #1B1A26 wie das Menue n4 (Fenster 1e, #331); Metall nur aus dem Design-Buch (#F3DEA2 / #C9A14A / #8A6A26). */
+html[data-design~="b2"] {
+  --ms-kontur: #1B1A26;
+  --ms-karte-oben: color-mix(in srgb, var(--flaeche) 88%, #FFFFFF);
+  --ms-karte-unten: var(--flaeche);
+  --ms-licht: rgba(255, 255, 255, .10);
+  --ms-schatten: rgba(0, 0, 0, .38);
+  --ms-gold-text: #DCC07A;
+  --ms-spur: rgba(0, 0, 0, .45);
+}
+/* hell: Lichtkante und Schatten wie n4 (.7 / .16), Karten-Kontur weicher, damit die Wand nicht wie Gitter wirkt */
+html[data-design~="b2"][data-modus="hell"] {
+  --ms-gold-text: #75561A;
+  --ms-karte-oben: #FFFFFF;
+  --ms-karte-unten: color-mix(in srgb, var(--flaeche) 70%, #DCE3EE);
+  --ms-licht: rgba(255, 255, 255, .7);
+  --ms-schatten: rgba(27, 26, 38, .16);
+  --ms-spur: rgba(27, 26, 38, .18);
+}
+html[data-design~="b2"][data-modus="hell"] :is(.ms-stueck, .ms-vorschlag, .ms-zeile) { border-color: color-mix(in srgb, #1B1A26 55%, transparent); }
 
-/* Wand in der Sammlung (Ich) */
-.ms-wand { min-width: 0; max-width: 760px; padding: 0 var(--rand) 8px; }
-.ms-titel { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 2px 12px; font-size: 17px;
-  font-weight: 800; color: var(--text); }
-.ms-titel small { font-size: 13px; font-weight: 600; color: var(--text-2); }
-.ms-raster { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
-.ms-stueck { display: grid; grid-template-columns: 72px 1fr; grid-template-rows: auto auto 1fr; column-gap: 14px; row-gap: 2px;
-  align-items: start; padding: 12px; border-radius: 16px; background: var(--flaeche); box-shadow: inset 0 0 0 1px var(--linie); }
-.ms-stueck .ms-mosaik { grid-row: 1 / 4; }
-.ms-stueck b { font-size: 15px; font-weight: 700; color: var(--text); line-height: 1.25; }
-.ms-stand { font-size: 13px; font-weight: 700; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.ms-stueck[data-fertig] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kt-stark) 55%, transparent); }
-.ms-stueck[data-fertig] .ms-stand { color: var(--kt-stark); }
-.ms-satz { font-size: 12.5px; line-height: 1.35; color: var(--text-2); }
+/* ---------- Abzeichen ---------- */
+.ms-abz { display: block; flex: none; width: 100px; height: 100px; overflow: visible; filter: drop-shadow(0 3px 0 rgba(0, 0, 0, .35)); }
+.ms-abz[data-groesse="mittel"] { width: 68px; height: 68px; }
+.ms-abz[data-groesse="klein"] { width: 56px; height: 56px; }
+.ms-abz[data-groesse="mini"] { width: 22px; height: 22px; filter: none; }
+.ms-abz .ms-spur { fill: none; stroke: var(--ms-spur); stroke-width: 6; }
+.ms-abz .ms-lauf { fill: none; stroke: #C9A14A; stroke-width: 6; stroke-linecap: round; }
+.ms-abz[data-fertig] .ms-lauf { stroke: #F3DEA2; }
+.ms-abz .ms-rahmen { stroke: var(--ms-kontur); stroke-width: 3; }
+.ms-abz .ms-spiegel { stroke: rgba(0, 0, 0, .55); stroke-width: 1.5; }
+.ms-abz .ms-motiv path, .ms-abz .ms-motiv circle, .ms-abz .ms-motiv rect, .ms-abz .ms-motiv ellipse {
+  stroke: var(--ms-kontur); stroke-width: 3.2; stroke-linejoin: round; paint-order: stroke; }
+.ms-abz .ms-motiv [stroke="none"] { stroke: none; }
+.ms-abz .ms-licht { fill: #FFFFFF; opacity: .12; }
+/* Farbschimmer je Motiv: matt im Spiegel, kraeftiger, sobald das Stueck fertig ist */
+.ms-abz .ms-ton { opacity: .42; mix-blend-mode: screen; }
+.ms-abz[data-fertig] .ms-ton { opacity: .6; }
+/* offen: leicht gedimmt, aber mit vollem Rahmen und klar erkennbarem Motiv in Farbe */
+.ms-abz:not([data-fertig]) .ms-motiv { opacity: .9; filter: saturate(.75) brightness(.92); }
+/* fertig: ein Lichtstreifen zieht einmal ueber die Medaille; bei "Bewegung aus" steht er als ruhiger Glanz */
+.ms-abz .ms-glanz { fill: #FFFFFF; opacity: .5; animation: ms-glanz 1.4s .3s ease-out 1 both; }
+@keyframes ms-glanz { from { transform: skewX(-18deg) translateX(0); } to { transform: skewX(-18deg) translateX(150px); } }
+html[data-bewegung="aus"] .ms-abz .ms-glanz { animation: none; transform: skewX(-18deg) translateX(86px); opacity: .16; }
+@media (prefers-reduced-motion: reduce) {
+  .ms-abz .ms-glanz { animation: none; transform: skewX(-18deg) translateX(86px); opacity: .16; }
+}
 
-/* der EINE Vorschlag in der Arena */
-.ms-vorschlag { display: flex; align-items: center; gap: 14px; margin: 0 0 12px; padding: 12px 14px; border-radius: 16px;
-  background: var(--flaeche); box-shadow: inset 0 0 0 1px var(--linie); }
-.ms-v-text, .ms-zeile > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.ms-v-text small, .ms-zeile small { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-2); }
-.ms-v-text b, .ms-zeile b { font-size: 15px; font-weight: 700; color: var(--text); }
-.ms-v-text span, .ms-zeile span span { font-size: 13px; color: var(--text-2); }
+/* ---------- Balken ---------- */
+.ms-balken { position: relative; display: block; width: 100%; height: 9px; border-radius: 6px; overflow: hidden;
+  background: var(--ms-spur); box-shadow: inset 0 1px 2px rgba(0, 0, 0, .5), 0 0 0 1.5px var(--ms-kontur); }
+.ms-fuell { position: relative; display: block; height: 100%; border-radius: 6px;
+  background: linear-gradient(180deg, #F3DEA2, #C9A14A 55%, #8A6A26); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45); }
+.ms-neu { position: absolute; right: 0; top: 0; bottom: 0; min-width: 6px; border-radius: 6px; background: #FFF4D2;
+  box-shadow: 0 0 8px 1px rgba(255, 236, 170, .85); }
 
-/* Zeile nach der Partie (Ergebnis-Karte) */
-.ms-zeile { display: flex; align-items: center; gap: 12px; margin: 10px 0 4px; padding: 10px 12px; border-radius: 14px;
-  background: var(--flaeche-2); text-align: left; }
+/* ---------- Karte (Bauart: Lichtkante oben, Schattenkante unten, dunkle Kontur) ---------- */
+.ms-stueck, .ms-vorschlag, .ms-zeile {
+  border-radius: 18px; border: 2px solid var(--ms-kontur);
+  background: linear-gradient(180deg, var(--ms-karte-oben), var(--ms-karte-unten));
+  box-shadow: inset 0 2px 0 var(--ms-licht), inset 0 -3px 0 var(--ms-schatten), 0 2px 0 rgba(0, 0, 0, .25);
+}
 
-/* Titel auf der Spielerkarte (Profilkopf "Ich") */
-.pr-karte .pr-chips .pr-chip.ms-chip { display: inline-flex; align-items: center; gap: 6px; color: #DCC07A; background: #1C1B19; }
-.ms-chip .ms-mosaik .ms-m, .ms-chip .ms-mosaik[data-fertig] .ms-m { fill: #DCC07A; }
-.ms-chip .ms-mosaik .ms-h, .ms-chip .ms-mosaik[data-fertig] .ms-h { fill: rgba(220, 192, 122, .3); }
+/* ---------- Wand in der Sammlung (Ich) ---------- */
+.ms-wand { min-width: 0; max-width: 960px; padding: 0 var(--rand) 12px; }
+.ms-titel { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 2px 12px;
+  font-family: var(--display); font-weight: var(--gw-titel, 800); font-size: 21px; color: var(--text); }
+.ms-titel small { font-family: var(--schrift); font-size: 13px; font-weight: 650; color: var(--text-2); }
+.ms-titel small b { color: var(--ms-gold-text); font-weight: 800; }
+.ms-raster { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 12px; }
+.ms-stueck { display: flex; flex-direction: column; align-items: center; gap: 7px; min-width: 0; padding: 16px 12px 13px;
+  text-align: center; }
+.ms-stueck .ms-abz { margin-bottom: 2px; }
+.ms-name { font-family: var(--display); font-weight: 800; font-size: 15px; line-height: 1.2; color: var(--text); }
+.ms-stand { font-size: 12.5px; font-weight: 750; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.ms-satz { font-size: 12px; line-height: 1.35; color: var(--text-2); }
+.ms-stueck .ms-balken { max-width: 132px; }
+.ms-stueck[data-fertig] { border-color: #8A6A26;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ms-karte-oben) 84%, #C9A14A), var(--ms-karte-unten));
+  box-shadow: inset 0 2px 0 rgba(243, 222, 162, .28), inset 0 -3px 0 var(--ms-schatten), 0 2px 0 rgba(0, 0, 0, .25),
+    0 0 0 1px rgba(201, 161, 74, .35); }
+.ms-lohn { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 800; color: #1C1B19;
+  background: linear-gradient(180deg, #F3DEA2, #C9A14A); box-shadow: 0 0 0 1.5px var(--ms-kontur), inset 0 1px 0 rgba(255, 255, 255, .5); }
+
+/* ---------- der EINE Vorschlag in der Arena ---------- */
+.ms-vorschlag { display: flex; align-items: center; gap: 14px; margin: 0 0 14px; padding: 12px 16px 12px 12px; }
+.ms-v-text, .ms-z-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; text-align: left; }
+.ms-v-text small, .ms-z-text small { font-size: 12px; font-weight: 750; color: var(--ms-gold-text); }
+.ms-v-text b, .ms-z-text b { font-family: var(--display); font-size: 16px; font-weight: 800; color: var(--text); line-height: 1.2; }
+.ms-v-text > span:last-child, .ms-z-text > span:last-child { font-size: 12.5px; color: var(--text-2); }
+.ms-v-text .ms-balken, .ms-z-text .ms-balken { max-width: 260px; margin: 2px 0; }
+
+/* ---------- Zeile nach der Partie (Ergebnis-Karte) ---------- */
+.ms-zeile { display: flex; align-items: center; gap: 12px; margin: 10px 0 4px; padding: 10px 14px 10px 10px; }
+
+/* ---------- Titel auf der Spielerkarte (Profilkopf "Ich") ---------- */
+.pr-karte .pr-chips .pr-chip.ms-chip { display: inline-flex; align-items: center; gap: 6px; padding-left: 4px; color: #DCC07A;
+  background: #1C1B19; box-shadow: inset 0 0 0 1.5px #8A6A26; font-weight: 800; }
