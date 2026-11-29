@@ -93,6 +93,15 @@ const TIEFEN = [
   { wert: 16, name: 'gruendlich' },
 ];
 function E(k, w) { return t('einstellungen.' + k, w); }
+
+// Zeile ganz unten in "Info und Lizenzen" (R32, T-018): "App-Version N", dahinter "Erfinder-Status: aktiv" NUR fuer das
+// Erfinder-Konto. Kaltreview 42 zu #311: normale Konten saehen sonst "fuer dieses Konto nicht gefunden" (wirkt wie ein
+// Fehler), und ohne Netz bliebe "wird geprueft" stehen. Ohne Server-Antwort zaehlt nur ein schon gemerktes 'aktiv'
+// (erfinderStatus liest den Merker des Kontos). version: Nummer oder null (ohne Service Worker) -> '' = Zeile weg
+export function versionsZeile(version, status) {
+  return [version != null ? E('info.version', { version }) : '', status === 'aktiv' ? E('info.erfinderAktiv') : '']
+    .filter(Boolean).join(' · ');
+}
 // Voller Lizenztext von chess.js (BSD-2-Clause verlangt Vermerk und Bedingungen bei der Weitergabe), wortgleich mit
 // vendor/chess/LICENSE (tests/info-lizenzen.test.mjs). Im Code statt verlinkt: die Datei liegt nicht im Offline-Cache.
 const CHESSJS_LIZENZ = Object.freeze([
@@ -263,17 +272,16 @@ export function zeige(root, params = {}, app) {
   // Versionsnummer unter Info (Flo 31.10.2026 abends: "Wann ist alles live?"): so sieht man, ob das Geraet den neuesten
   // Stand hat; ohne Service Worker (Test, erster Start) fehlt die Nummer.
   // R32 (T-018, Flo 28.11.2026): dahinter der Erfinder-Status des angemeldeten Kontos, ganz unten in "Info und Lizenzen"
-  // (Anlass: ein Altgeraet hing auf Version 239 und zeigte die Erfinder-Stuecke nicht). Abgemeldet ohne Status.
+  // (Anlass: ein Altgeraet hing auf Version 239 und zeigte die Erfinder-Stuecke nicht). Text: versionsZeile (unten).
   function zeigeVersion() {
     const el = sec.querySelector('.es-version');
-    const STATUS_TEXT = { aktiv: 'info.erfinderAktiv', fehlt: 'info.erfinderFehlt', offen: 'info.erfinderOffen' };
-    let version = '';
-    // Status bei jedem Malen neu lesen (Kaltreview #311): kommt die Server-Antwort nach dem Oeffnen, wird aus
-    // "wird geprueft" ohne Neuaufbau des Screens "aktiv" oder "nicht gefunden"
-    const statusText = () => { try { const s = erfinderStatus(); return s ? E(STATUS_TEXT[s]) : ''; } catch (e) { return ''; } };
+    let version = null;
+    // Status bei jedem Malen neu lesen (Kaltreview #311): kommt die Server-Antwort nach dem Oeffnen, erscheint
+    // "Erfinder-Status: aktiv" ohne Neuaufbau des Screens
+    const status = () => { try { return erfinderStatus(); } catch (e) { return null; } };
     const male = () => {
       if (beendet || !el) return;
-      const text = [version, statusText()].filter(Boolean).join(' · ');
+      const text = versionsZeile(version, status());
       el.textContent = text;
       el.hidden = !text;
     };
@@ -282,7 +290,7 @@ export function zeige(root, params = {}, app) {
       if (erfinderStatus() === 'offen') ladeSonderstuecke().then(male, male);
     } catch (e) { /* ohne Status */ }
     import('../bericht.js').then((m) => m.swVersion()).then((v) => {
-      if (v) version = E('info.version', { version: v.version });
+      if (v) version = v.version;
       male();
     }).catch(() => { /* ohne Version geht es auch */ });
   }

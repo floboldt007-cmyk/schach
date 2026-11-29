@@ -52,15 +52,64 @@ pruefe('wieder abgemeldet: kein Status, auch mit Merker', status() === null, sta
 
 for (const spr of ['de', 'en']) {
   try { setzeSprache(spr); } catch (e) { /* unten sichtbar */ }
-  for (const k of ['erfinderAktiv', 'erfinderFehlt', 'erfinderOffen']) {
-    const text = t('einstellungen.info.' + k);
-    pruefe(`Text ${spr}: info.${k}`, typeof text === 'string' && text !== 'einstellungen.info.' + k && text.length > 5, text);
-  }
+  const text = t('einstellungen.info.erfinderAktiv');
+  pruefe(`Text ${spr}: info.erfinderAktiv`, typeof text === 'string' && text !== 'einstellungen.info.erfinderAktiv' && text.length > 5, text);
 }
 setzeSprache('de');
-pruefe('deutscher Wortlaut wie von Flo bestellt', t('einstellungen.info.erfinderAktiv') === 'Erfinder-Status: aktiv'
-  && t('einstellungen.info.erfinderFehlt') === 'Erfinder-Status: für dieses Konto nicht gefunden',
-  [t('einstellungen.info.erfinderAktiv'), t('einstellungen.info.erfinderFehlt')]);
+pruefe('deutscher Wortlaut wie von Flo bestellt', t('einstellungen.info.erfinderAktiv') === 'Erfinder-Status: aktiv',
+  t('einstellungen.info.erfinderAktiv'));
+
+// Kaltreview 42 zu #311 (vor dem Live-Gang): der Erfinder-Teil erscheint NUR bei 'aktiv'. Ein normales Konto sah sonst
+// "fuer dieses Konto nicht gefunden" (wirkt wie ein Fehler), ohne Netz blieb "wird geprueft" dauerhaft stehen.
+// Gemessen am echten Text der Zeile (versionsZeile aus js/ui/einstellungen.js) und am echten ladeSonderstuecke.
+{
+  const ui = await import('../js/ui/einstellungen.js');
+  const zeileVon = (v) => (typeof ui.versionsZeile === 'function' ? ui.versionsZeile(v, status()) : 'keine Funktion versionsZeile');
+  const NUR = 'App-Version 400';
+  const MIT = 'App-Version 400 · Erfinder-Status: aktiv';
+  const anmeldenFrisch = () => localStorage.setItem(SITZUNG_SCHLUESSEL, JSON.stringify({
+    access_token: 'x.y.z', expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: UID } }));
+  const antwort = (ids) => ({ ok: true, json: async () => ids.map((stueck_id) => ({ stueck_id })) });
+
+  anmeldenFrisch(); localStorage.removeItem(so.SONDER_SCHLUESSEL);
+  so.setzeSonderFetch(async () => antwort([]));
+  await so.ladeSonderstuecke();
+  pruefe('normales Konto (Antwort ohne Erfinder-Titel): nur die Version, kein Erfinder-Teil', zeileVon(400) === NUR, zeileVon(400));
+  pruefe('normales Konto ohne Service Worker: Zeile leer (bleibt verborgen)', zeileVon(null) === '', zeileVon(null));
+
+  localStorage.removeItem(so.SONDER_SCHLUESSEL);
+  so.setzeSonderFetch(async () => { throw new TypeError('Failed to fetch'); });
+  const ohneNetz = await so.ladeSonderstuecke();
+  pruefe('ohne Netz, nichts gemerkt: Abfrage scheitert, kein Erfinder-Teil (kein "wird geprueft")',
+    ohneNetz === null && zeileVon(400) === NUR, [ohneNetz, zeileVon(400)]);
+  so.setzeSonderFetch(async () => ({ ok: false, status: 503, json: async () => [] }));
+  await so.ladeSonderstuecke();
+  pruefe('Server-Fehler 503: kein Erfinder-Teil', zeileVon(400) === NUR, zeileVon(400));
+
+  merker([so.ERFINDER.titel]);
+  so.setzeSonderFetch(async () => { throw new TypeError('Failed to fetch'); });
+  await so.ladeSonderstuecke();
+  pruefe('ohne Netz, Merker "aktiv" fuer dieses Konto bekannt: weiter aktiv', zeileVon(400) === MIT, zeileVon(400));
+
+  localStorage.removeItem(so.SONDER_SCHLUESSEL);
+  so.setzeSonderFetch(async () => antwort([so.ERFINDER.titel]));
+  await so.ladeSonderstuecke();
+  pruefe('Erfinder-Konto: "App-Version 400 · Erfinder-Status: aktiv"', zeileVon(400) === MIT, zeileVon(400));
+
+  // langsame Antwort: vor der Antwort nur die Version, danach malt derselbe Aufruf "aktiv" nach
+  localStorage.removeItem(so.SONDER_SCHLUESSEL);
+  let los;
+  so.setzeSonderFetch(() => new Promise((r) => { los = () => r(antwort([so.ERFINDER.titel])); }));
+  const lauf = so.ladeSonderstuecke();
+  await new Promise((r) => setTimeout(r, 20));
+  const vorher = zeileVon(400);
+  los(); await lauf;
+  pruefe('langsame Antwort: erst nur die Version, nach der Antwort mit "aktiv"', vorher === NUR && zeileVon(400) === MIT, [vorher, zeileVon(400)]);
+
+  so.setzeSonderFetch(null);
+  localStorage.removeItem(SITZUNG_SCHLUESSEL); localStorage.removeItem(so.SONDER_SCHLUESSEL);
+  pruefe('abgemeldet: nur die Version', zeileVon(400) === NUR, zeileVon(400));
+}
 
 // R32_EINSTELLUNGEN: anderen Stand der Datei pruefen (nur fuer die Rot-Probe gegen den alten Commit)
 const ein = readFileSync(process.env.R32_EINSTELLUNGEN || path.join(WURZEL, 'js/ui/einstellungen.js'), 'utf8');
@@ -72,7 +121,7 @@ pruefe('Zeile steht ganz unten in "Info und Lizenzen" (nach der Lizenzliste)', z
 // (sonst bliebe "wird geprueft" stehen, wenn die Antwort erst nach dem Oeffnen kommt)
 const zv = ein.slice(ein.indexOf('function zeigeVersion'), ein.indexOf('function ordne'));
 const maleKoerper = zv.slice(zv.indexOf('const male'), zv.indexOf('male();'));
-pruefe('zeigeVersion: male() liest den Status selbst (nicht einmal vorher)', /statusText\(\)|erfinderStatus\(\)/.test(maleKoerper), maleKoerper.slice(0, 200));
+pruefe('zeigeVersion: male() liest den Status selbst (nicht einmal vorher)', /\bstatus\(\)|statusText\(\)|erfinderStatus\(\)/.test(maleKoerper), maleKoerper.slice(0, 200));
 pruefe('zeigeVersion: bei "offen" wird nach der Server-Antwort neu gemalt', /ladeSonderstuecke\(\)\.then\(male/.test(zv), 'kein ladeSonderstuecke().then(male');
 // dasselbe als Verhalten: offen -> Antwort kommt -> derselbe Aufruf liefert jetzt aktiv
 anmelden(); localStorage.removeItem(so.SONDER_SCHLUESSEL);
