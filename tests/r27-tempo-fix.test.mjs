@@ -1,7 +1,11 @@
 // R27 Tempo-Fix (Flo 22.11.2026: "alles muss smooth auf- und zugehen, nicht zeitverzoegert, nichts buggen"). Gemessen mit
 // werkzeuge/tempo-messung.mjs (Repo-Zweig so/R27-tempo-messung, Bericht im Vault R27-Kritik/tempo.md). Dieser Test pinnt die
 // Regeln, die aus der Messung folgen, ohne Browser:
-//   1. Ergebnisblatt: Knoepfe sofort (keine Verzoegerung), kurze Einblendung; das ganze Blatt steht nach hoechstens 600 ms.
+//   1. Ergebnisblatt: Knoepfe sofort (keine Verzoegerung), kurze Einblendung; jede Einblendung aus css/ergebnis.css steht
+//      nach hoechstens 600 ms. AUSGENOMMEN die Feier-Zeilen (css/app.css .erg-f-zeile, Vorlauf aus js/ui/partie.js
+//      zeigeFeier): sie kommen absichtlich spaeter (gewerteter Sieg 1.500 ms, sonst 700 ms, dann 200 ms je Zeile). Der Test
+//      pinnt diese Zeiten, damit sie sichtbar bleiben (Codex-Bericht T-016 Befund 2: die alte Aussage "das ganze Blatt"
+//      stimmte nicht).
 //   2. Seiten-Einblendung (staffel): kurz und knapp gestaffelt, egal was ein Bildschirm verlangt.
 //   3. Der Kopf blendet nur beim ersten Bildschirm ein, nicht bei jedem Reiterwechsel.
 //   4. Bewegung aus: keine Animation (Dauer 0), auch nicht beim Kopf.
@@ -38,7 +42,26 @@ const knoepfe = regeln.filter((r) => /erg-knoepfe/.test(r.sel));
 pruefe('Knoepfe ohne Verzoegerung (vorher 990 ms unsichtbar)', knoepfe.length >= 2 && knoepfe.every((r) => r.verz === 0), JSON.stringify(knoepfe));
 pruefe('Knoepfe blenden in hoechstens 200 ms ein', knoepfe.every((r) => r.dauer <= 200), JSON.stringify(knoepfe));
 const spaet = regeln.filter((r) => !(r.verz + r.dauer <= 600));
-pruefe('Ergebnisblatt steht nach hoechstens 600 ms (jede Einblendung, auch der dritte Stern)', !spaet.length, JSON.stringify(spaet));
+pruefe('Ergebnisblatt: jede Einblendung aus css/ergebnis.css steht nach hoechstens 600 ms (auch der dritte Stern; Feier-Zeilen ausgenommen, siehe unten)', !spaet.length, JSON.stringify(spaet));
+
+// Feier-Zeilen (Codex-Bericht T-016 Befund 2): liegen NICHT in css/ergebnis.css und kommen absichtlich spaeter. Hier
+// gepinnt, damit die Ausnahme belegt ist statt verschwiegen: Animation in css/app.css, Vorlauf in js/ui/partie.js.
+{
+  const app = readFileSync(path.join(WURZEL, 'css/app.css'), 'utf8');
+  const partie = readFileSync(path.join(WURZEL, 'js/ui/partie.js'), 'utf8');
+  pruefe('Feier-Zeilen haben keine Animation in css/ergebnis.css (die 600-ms-Pruefung oben deckt sie also nicht)',
+    regeln.every((r) => !/erg-f-zeile/.test(r.sel)) && /\.erg-f-zeile\.neu\s*\{\s*animation:/.test(readFileSync(path.join(WURZEL, 'css/app.css'), 'utf8')));
+  const ein = /\.erg-f-zeile\.neu\s*\{\s*animation:\s*feier-ein\s+\.(\d+)s[^;]*var\(--t,\s*0ms\)/.exec(app);
+  const stempel = /\.erg-f-zeile\.gross\.neu\s*\{\s*animation:\s*feier-stempel\s+\.(\d+)s[^;]*var\(--t,\s*0ms\)/.exec(app);
+  const dauer = (m) => (m ? Number('0.' + m[1]) * 1000 : NaN);
+  pruefe('Feier-Zeile: Einblendung 400 ms, Stempel 450 ms, beide warten auf --t', dauer(ein) === 400 && dauer(stempel) === 450, [dauer(ein), dauer(stempel)]);
+  const vorlauf = /const basis = feierGezeigt\.size \? 0 : \(ergebnis === 'sieg' && wertend \? (\d+) : (\d+)\);/.exec(partie);
+  const abstand = /const t = basis \+ nr \* (\d+);/.exec(partie);
+  pruefe('Feier-Zeile: Vorlauf gewerteter Sieg 1.500 ms, sonst 700 ms, dann 200 ms je weitere Zeile (absichtlich, nicht in der 600-ms-Regel)',
+    vorlauf && vorlauf[1] === '1500' && vorlauf[2] === '700' && abstand && abstand[1] === '200', [vorlauf && vorlauf.slice(1), abstand && abstand[1]]);
+  const ersteZeileFertig = Number(vorlauf?.[1]) + Math.max(dauer(ein), dauer(stempel));
+  pruefe('Feier-Zeile: die erste neue Zeile nach einem gewerteten Sieg steht erst nach 1.950 ms (ehrliche Zahl statt "600 ms")', ersteZeileFertig === 1950, ersteZeileFertig);
+}
 
 // ---------- 2. bis 4. Bewegung im Browser-Code (fake DOM, keine echte Seite) ----------
 const animiert = [];
