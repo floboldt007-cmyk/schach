@@ -81,6 +81,24 @@ export const GRATIS = Object.freeze([
   gratis('lernpfad-1-4'),
   gratis('medaillen'),
 ]);
+// Vergleich Kostenlos gegen Premium (T-024, G11 "mit Lektionen"): eine Zeile je Thema. gratis = Id aus GRATIS (muss gebaut
+// sein), premium = Id aus VORTEILE oder null ("Genauso", Grundzeile ohne Aufpreis). Eine Zeile mit Premium-Id erscheint
+// nur, wenn ihr Paket den Vorteil mit registriereVorteil gemeldet hat; sonst steht er nur unter "In Arbeit" (Paragraf 5 UWG).
+// Ohne gebaute Premium-Zeile gibt es keine Tabelle.
+const zeile = (id, gratis, premium) => Object.freeze({ id, gratis, premium });
+export const VERGLEICH = Object.freeze([
+  zeile('spielen', 'bots', null),
+  zeile('analyse', 'analyse', 'frag-den-coach'),
+  zeile('lektionen', 'meisterschule-leicht', 'meisterschule'),
+  zeile('lernpfad', 'lernpfad-1-4', 'lernpfad-5-10'),
+  zeile('raetsel', 'training', 'raetsel-auswahl'),
+  zeile('fortschritt', 'fortschritt', null),
+]);
+export function vergleichZeilen() {
+  const gratisDa = new Set(bereiteGratis().map((g) => g.id));
+  const zeilen = VERGLEICH.filter((z) => gratisDa.has(z.gratis) && (z.premium === null || vorteilBereit(z.premium)));
+  return zeilen.some((z) => z.premium !== null) ? zeilen : [];
+}
 export function bereiteGratis() { return GRATIS.filter((g) => g.gebaut || vorteilBereit(g.id)); }
 export function geplanteGratis() { return GRATIS.filter((g) => !g.gebaut && !vorteilBereit(g.id)); }
 const ZUSAGEN = Object.freeze([
@@ -142,6 +160,7 @@ export function zeigeTrainer({ app = null } = {}) {
   const geplant = VORTEILE.filter((v) => !drin.includes(v));
   const gratisDa = bereiteGratis();
   const gratisKommt = geplanteGratis();
+  const vergleich = vergleichZeilen();
   const ort = document.createElement('div');
   ort.className = 'sheet-ort trainer-ort';
   ort.innerHTML = `<div class="sheet-schleier"></div>
@@ -155,6 +174,10 @@ export function zeigeTrainer({ app = null } = {}) {
       <p class="trainer-beschreibung" hidden></p>
       <div class="trainer-preis"><b class="trainer-preis-text">${esc(A('preis'))}</b><span class="trainer-kuendbar">${esc(A('kuendbar'))}</span></div>
       <p class="trainer-stand" aria-live="polite"></p>
+      ${vergleich.length ? `<section class="trainer-vergleich" aria-labelledby="trainer-vgl"><h4 id="trainer-vgl">${esc(A('vgl.titel'))}</h4>
+        <table><thead><tr><td></td><th scope="col">${esc(A('vgl.kostenlos'))}</th><th scope="col">${esc(A('vgl.premium'))}</th></tr></thead>
+          <tbody>${vergleich.map((z) => `<tr data-vgl="${z.id}"><th scope="row">${esc(A('vgl.zeile.' + z.id))}</th><td>${esc(A('vgl.gratis.' + z.id))}</td>`
+            + `<td${z.premium ? ' class="vgl-mehr"' : ''}>${esc(z.premium ? A('vgl.premium.' + z.id) : A('vgl.gleich'))}</td></tr>`).join('')}</tbody></table></section>` : ''}
       <div class="trainer-listen" data-anzahl="${(drin.length ? 1 : 0) + (geplant.length ? 1 : 0) + 1}">
         <section class="trainer-liste trainer-im-abo" aria-labelledby="trainer-l1"${drin.length ? '' : ' hidden'}><h4 id="trainer-l1">${esc(A('drin'))}</h4>
           <ul>${drin.map((v) => li(v.text)).join('')}</ul></section>

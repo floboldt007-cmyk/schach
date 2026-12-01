@@ -401,6 +401,52 @@ gruppe = 'Bestellpreis';
   pruefe('leer oder fehlend: kein Preis', p('') === null && p('   ') === null && bestellPreis(null) === null && bestellPreis({}) === null);
 }
 
+// ---------- Vergleich Kostenlos gegen Premium (T-024): nur Gebautes, Zahlen aus dem Code ----------
+gruppe = 'Vergleich';
+{
+  // Echte Pakete statt kuenstlicher Meldung (Kaltreview #348): lernen und coach-ki in einem eigenen Prozess laden, damit
+  // die Meldungen dieses Tests nicht mitzaehlen. Faellt registriereVorteil in einem Paket weg, fehlt hier seine Zeile.
+  const probe = `globalThis.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {}, key: () => null, length: 0 };
+    const basis = ${JSON.stringify(new URL('../', import.meta.url).href)};
+    for (const p of ['js/pakete/lernen/index.js', 'js/pakete/coach-ki/index.js']) await import(new URL(p, basis));
+    const { vergleichZeilen } = await import(new URL('js/pakete/abo/trainer.js', basis));
+    console.log('ZEILEN=' + vergleichZeilen().map((z) => z.id).join(','));`;
+  const aus = await new Promise((fertig) => {
+    const k = spawn(process.execPath, ['--input-type=module', '-e', probe], { cwd: WURZEL });
+    let o = '';
+    k.stdout.on('data', (d) => { o += d; });
+    k.stderr.on('data', (d) => { o += d; });
+    k.on('close', (code) => fertig({ code, o }));
+  });
+  pruefe('echte Pakete lernen und coach-ki melden ihre Vorteile: Spielen, Analyse, Lektionen, Fortschritt',
+    aus.code === 0 && /ZEILEN=spielen,analyse,lektionen,fortschritt\s*$/m.test(aus.o), aus.o.slice(-400));
+}
+{
+  const { VERGLEICH, vergleichZeilen, VORTEILE, GRATIS } = await import('../js/pakete/abo/trainer.js');
+  const { DE, EN } = await import('../js/pakete/abo/texte.js');
+  const { zahlen } = await import('../js/pakete/lernen/zugang.js');
+  const ids = (z) => z.map((x) => x.id).join(',');
+  pruefe('jede Zeile verweist auf echte Ids (GRATIS, VORTEILE)', VERGLEICH.every((z) => GRATIS.some((g) => g.id === z.gratis)
+    && (z.premium === null || VORTEILE.some((v) => v.id === z.premium))));
+  const keys = (z) => ['vgl.zeile.' + z.id, 'vgl.gratis.' + z.id, ...(z.premium ? ['vgl.premium.' + z.id] : [])];
+  pruefe('jede Zeile hat Deutsch und Englisch', ['vgl.titel', 'vgl.kostenlos', 'vgl.premium', 'vgl.gleich', ...VERGLEICH.flatMap(keys)]
+    .every((k) => typeof DE[k] === 'string' && DE[k] && typeof EN[k] === 'string' && EN[k]));
+  pruefe('ohne gebauten Premium-Vorteil: keine Tabelle (nichts versprechen)', vergleichZeilen().length === 0
+    || VERGLEICH.some((z) => z.premium && vorteilBereit(z.premium)), ids(vergleichZeilen()));
+  registriereVorteil('meisterschule');
+  pruefe('Meisterschule gebaut: Spielen, Lektionen, Fortschritt; Lernpfad (Gratis-Teil fehlt) und Analyse (Coach-KI nicht gemeldet) nicht',
+    ids(vergleichZeilen()) === 'spielen,lektionen,fortschritt', ids(vergleichZeilen()));
+  registriereVorteil('frag-den-coach');
+  pruefe('Frag den Coach gebaut: Analyse-Zeile dazu', ids(vergleichZeilen()) === 'spielen,analyse,lektionen,fortschritt', ids(vergleichZeilen()));
+  pruefe('Lektionen: die Zahl in der Tabelle ist zahlen().abo (Deutsch und Englisch)', DE['vgl.premium.lektionen'].includes(` ${zahlen().abo} `)
+    && EN['vgl.premium.lektionen'].includes(` ${zahlen().abo} `), zahlen());
+  const tagesgrenze = (s) => (s.match(/(\d+) (Fragen|questions)/) || [])[1];
+  pruefe('Frag den Coach: dieselbe Tagesgrenze wie im Vorteil-Text', tagesgrenze(DE['vgl.premium.analyse']) === tagesgrenze(DE['vorteil.frag-den-coach'])
+    && tagesgrenze(EN['vgl.premium.analyse']) === tagesgrenze(EN['vorteil.frag-den-coach']) && !!tagesgrenze(DE['vgl.premium.analyse']));
+  pruefe('kein Preis und kein Druck in der Tabelle', [DE, EN].every((t) => Object.keys(t).filter((k) => k.startsWith('vgl.'))
+    .every((k) => !/€|eur|\d+,\d\d|nur heute|jetzt|sofort|limitiert/i.test(t[k]))));
+}
+
 // =====================================================================
 // Browser-Teil
 // =====================================================================
@@ -936,6 +982,48 @@ async function browserTeil(browser) {
     pruefe('Anmeldung in einem anderen Tab: Gruppe zeigt wieder den Stand', /aktiv bis/.test(await seite.locator('.abo-gruppe .abo-stand').innerText()));
     pruefe('keine Fehler', fehler.length === 0, fehler);
     await kontext.close();
+  }
+
+  // ---------- Vergleichstabelle (T-024): iPhone 13 und PC, hell und dunkel ----------
+  gruppe = 'Vergleich';
+  for (const [geraet, w, h, handy] of [['iphone13', 390, 844, true], ['pc', 1180, 820, false]]) {
+    for (const schema of ['light', 'dark']) {
+      const { kontext, seite, fehler } = await neueSeite(browser, { w, h, schema, handy, sitzung: SITZUNG, server: { produkt: [PRODUKT] } });
+      await zuEinstellungen(seite);
+      await seite.waitForSelector('.abo-gruppe');
+      await meldeVorteil(seite, 'meisterschule');
+      await meldeVorteil(seite, 'frag-den-coach');
+      await seite.click('.abo-gruppe [data-abo="zeigen"]');
+      await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'kaufbar');
+      const v = await seite.evaluate(() => {
+        const s = document.querySelector('.trainer-vergleich');
+        if (!s) return null;
+        const hell = (c) => { const [r, g, b] = c.match(/[\d.]+/g).slice(0, 3).map(Number).map((x) => x / 255)
+          .map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+        const kontrast = (a, b) => { const [x, y] = [hell(a), hell(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+        const grund = getComputedStyle(s).backgroundColor;
+        const zellen = [...s.querySelectorAll('th, td')];
+        return { sichtbar: s.getClientRects().length > 0, zeilen: [...s.querySelectorAll('tbody tr')].map((tr) => tr.dataset.vgl),
+          kopf: [...s.querySelectorAll('thead th')].map((x) => x.textContent), text: s.innerText,
+          ueberlauf: s.scrollWidth > s.clientWidth + 1 || zellen.some((z) => z.scrollWidth > z.clientWidth + 1),
+          grundDeckend: /rgba?\([^)]*\)/.test(grund) && !/,\s*0(\.\d+)?\)$/.test(grund),
+          kontrastMin: Math.min(...zellen.filter((z) => z.textContent.trim()).map((z) => kontrast(getComputedStyle(z).color, grund))),
+          vorListen: s.nextElementSibling?.classList.contains('trainer-listen') };
+      });
+      const wo = `${geraet} ${schema === 'dark' ? 'dunkel' : 'hell'}`;
+      pruefe(`${wo}: Tabelle sichtbar, Kopf Kostenlos/Premium, Zeilen nur Gebautes, ueber den Listen`, v?.sichtbar
+        && JSON.stringify(v.kopf) === JSON.stringify(['Kostenlos', 'Premium']) && v.zeilen.join(',') === 'spielen,analyse,lektionen,fortschritt'
+        && v.vorListen, v);
+      pruefe(`${wo}: Lektionen und Frag den Coach mit Zahlen, kein Preis in der Tabelle`, /35 Lektionen/.test(v?.text) && /30 Fragen/.test(v?.text)
+        && !/€|Preis/.test(v?.text), v?.text);
+      pruefe(`${wo}: kein Ueberlauf, Kontrast jeder Zelle mindestens 4,5:1`, v && !v.ueberlauf && (!v.grundDeckend || v.kontrastMin >= 4.5), v);
+      if (BILDER) await seite.locator('.trainer-vergleich').screenshot({ path: path.join(BILDER, `abo-vergleich-${geraet}-${schema === 'dark' ? 'dunkel' : 'hell'}.png`) });
+      await seite.click('.trainer-knoepfe [data-trainer="kaufen"]');
+      await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'bestellen');
+      pruefe(`${wo}: auf der Bestellseite ist die Tabelle weg`, await seite.evaluate(() => !document.querySelector('.trainer-vergleich').getClientRects().length));
+      pruefe(`${wo}: keine Fehler`, fehler.length === 0, fehler);
+      await kontext.close();
+    }
   }
 
   // ---------- Premium (gekuendigt), dunkel, Handy ----------
