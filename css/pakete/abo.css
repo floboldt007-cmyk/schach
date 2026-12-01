@@ -44,6 +44,21 @@
 .trainer-gratis .trainer-gratis-kommt li { color: var(--text-2); }
 .trainer-gratis .trainer-gratis-kommt li::before { background: transparent; border: 2px solid var(--linie-2); width: 6px; height: 6px; }
 .trainer-liste[hidden] { display: none; }
+/* Vergleich Kostenlos gegen Premium (T-024): drei Spalten, auch auf dem Handy; Premium-Mehrwert in Gold-Text */
+.trainer-vergleich { margin-top: 14px; padding: 12px 14px; border-radius: var(--r-l); background: var(--flaeche-2); border: 1px solid var(--linie); }
+.trainer-vergleich h4 { margin: 0 0 8px; font-size: var(--fs-ueber); font-weight: var(--gw-stark); letter-spacing: var(--lw-ueber);
+  text-transform: uppercase; color: var(--text-2); }
+.trainer-vergleich table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 14px; line-height: 1.35; }
+.trainer-vergleich th, .trainer-vergleich td { padding: 7px 8px 7px 0; text-align: left; vertical-align: top; overflow-wrap: break-word; }
+/* Zeilennamen nie mitten im Wort umbrechen ("Fortschrit/t"); passt einer nicht, meldet der Test den Ueberlauf */
+.trainer-vergleich tbody th { white-space: nowrap; }
+.trainer-vergleich thead th { font-size: 13px; font-weight: 700; color: var(--text-2); padding-top: 0; }
+.trainer-vergleich thead td { width: 26%; }
+.trainer-vergleich tbody tr + tr > * { border-top: 1px solid var(--linie); }
+.trainer-vergleich tbody th { font-weight: 700; color: var(--text); }
+.trainer-vergleich tbody td { color: var(--text); }
+.trainer-vergleich tbody td.vgl-mehr { color: var(--gold-text); font-weight: 600; }
+.trainer-vergleich tbody td:not(.vgl-mehr):last-child { color: var(--text-2); }
 /* Reihenfolge immer: "Im Trainer", "Immer gratis", "In Arbeit"; bei drei Listen "In Arbeit" ueber die ganze Breite */
 .trainer-gratis { order: 2; }
 .trainer-geplant { order: 3; }
@@ -57,6 +72,8 @@
 .trainer-knoepfe .knopf { width: 100%; white-space: normal; text-align: center; }
 
 @media (max-width: 560px) {
+  .trainer-vergleich table { font-size: 13px; }
+  .trainer-vergleich thead td { width: 30%; }
   .trainer-listen { grid-template-columns: minmax(0, 1fr); }
   .trainer-listen[data-anzahl="3"] .trainer-geplant { grid-column: auto; }
   .trainer-knoepfe { grid-template-columns: minmax(0, 1fr); }
@@ -112,7 +129,7 @@
 .trainer-karte .trainer-recht a { color: var(--akzent-text); text-decoration: underline; text-underline-offset: 2px; }
 /* Bestellseite vor Stripe (T-066, Zustand bestellen in js/pakete/abo/trainer.js): Angaben direkt vor dem Knopf.
    Uebersicht, Listen und Zusagen treten zurueck, damit nichts zwischen Angaben und "zahlungspflichtig bestellen" steht. */
-.trainer-karte[data-zustand="bestellen"] :is(.trainer-beschreibung, .trainer-preis, .trainer-listen, .trainer-zusagen) { display: none; }
+.trainer-karte[data-zustand="bestellen"] :is(.trainer-beschreibung, .trainer-preis, .trainer-vergleich, .trainer-listen, .trainer-zusagen) { display: none; }
 .trainer-bestellung[hidden] { display: none; }
 .trainer-bestellung { margin-top: 16px; }
 .trainer-bestellung h4 { margin: 0 0 8px; font-size: var(--fs-ueber); font-weight: var(--gw-stark); letter-spacing: var(--lw-ueber);
