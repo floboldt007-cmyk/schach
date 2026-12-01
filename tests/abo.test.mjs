@@ -16,7 +16,7 @@ import path from 'node:path';
 import { setzeSpeicher } from '../js/storage.js';
 import { setzeKontoFetch, SITZUNG_SCHLUESSEL, lokalerStand } from '../js/konto.js';
 import {
-  istPremium, premiumStand, ladeProdukt, KASSE_PFAD, kaufen, verwalten, vergiss, premiumHinweis, setzeAboFetch, setzeAboUhr,
+  istPremium, premiumStand, ladeProdukt, KASSE_PFAD, kaufen, bestellungVollstaendig, verwalten, vergiss, premiumHinweis, setzeAboFetch, setzeAboUhr,
   kaufGestartet, pruefeProdukt, inStoreHuelle, PRODUKT_ID, STAND_SCHLUESSEL, PRODUKT_SCHLUESSEL, KAUF_SCHLUESSEL, PRUEF_MS, PRODUKT_MS,
   ALTER_SCHLUESSEL, alterAngabe, setzeAlterAngabe, kaufOffen, kaufStand, bestaetigeKauf, setzeNachfragen, NACH_KAUF_MS, NACHFRAGEN_MS,
   registriereVorteil, vorteilBereit, produktOffline, istTestLink, aufraeumen, aboHinweisZumLoeschen, OHNE_HINWEIS_SCREENS,
@@ -185,25 +185,38 @@ async function nodeTeil() {
   await ladeProdukt({ neu: true });
 
   // ---------- Kauf und Verwaltung ----------
+  // Bestellseite (T-066): beide Haekchen, ausdruecklich true
+  const BESTELLT = Object.freeze({ ab18: true, sofort: true });
   let geoeffnet = [];
   const oeffne = (u) => geoeffnet.push(u);
   localStorage.removeItem(SITZUNG_SCHLUESSEL);
-  pruefe('kaufen ohne Anmeldung: nichts geoeffnet', (await kaufen({ produkt: p, oeffne })).grund === 'abgemeldet' && geoeffnet.length === 0 && kaufGestartet() === null);
+  pruefe('kaufen ohne Anmeldung: nichts geoeffnet', (await kaufen({ produkt: p, oeffne, bestellung: BESTELLT })).grund === 'abgemeldet' && geoeffnet.length === 0 && kaufGestartet() === null);
   localStorage.setItem(SITZUNG_SCHLUESSEL, JSON.stringify(SITZUNG));
   pruefe('kaufen ohne Altersangabe: grund alter, nichts geoeffnet, kein Merker (Regel 22: im Web ab 18)', alterAngabe() === null
-    && (await kaufen({ produkt: p, oeffne })).grund === 'alter' && geoeffnet.length === 0 && kaufGestartet() === null);
+    && (await kaufen({ produkt: p, oeffne, bestellung: BESTELLT })).grund === 'alter' && geoeffnet.length === 0 && kaufGestartet() === null);
   setzeAlterAngabe(false);
-  pruefe('Altersangabe "jünger": kein Kauf', alterAngabe() === false && (await kaufen({ produkt: p, oeffne })).grund === 'alter' && geoeffnet.length === 0);
+  pruefe('Altersangabe "jünger": kein Kauf', alterAngabe() === false && (await kaufen({ produkt: p, oeffne, bestellung: BESTELLT })).grund === 'alter' && geoeffnet.length === 0);
   localStorage.setItem(ALTER_SCHLUESSEL, JSON.stringify({ uid: 'anders', ab18: true }));
-  pruefe('Altersangabe einer anderen Person gilt nicht', alterAngabe() === null && (await kaufen({ produkt: p, oeffne })).grund === 'alter');
+  pruefe('Altersangabe einer anderen Person gilt nicht', alterAngabe() === null && (await kaufen({ produkt: p, oeffne, bestellung: BESTELLT })).grund === 'alter');
   pruefe('Altersangabe: nur ja/nein mit Nutzer-ID gespeichert, ausserhalb von schach-arena:v1:', setzeAlterAngabe(true) && alterAngabe() === true
     && JSON.stringify(JSON.parse(localStorage.getItem(ALTER_SCHLUESSEL))) === JSON.stringify({ uid: UID, ab18: true }) && !ALTER_SCHLUESSEL.startsWith('schach-arena:v1:'));
+  // T-066: ohne beide Haekchen der Bestellseite geht nichts an Stripe, auch nicht mit "18 oder aelter" gemerkt
+  for (const [name, b] of [['ohne Bestellung', undefined], ['ohne sofort', { ab18: true, sofort: false }], ['ohne 18', { ab18: false, sofort: true }],
+    ['nur "truthy"', { ab18: 1, sofort: 'ja' }]]) {
+    pruefe(`kaufen ${name}: grund bestellung, nichts geoeffnet, kein Server, kein Merker`, (await (async () => {
+      const vor = aufrufe.length;
+      const r = await kaufen({ produkt: p, oeffne, bestellung: b });
+      return r.grund === 'bestellung' && aufrufe.length === vor;
+    })()) && geoeffnet.length === 0 && kaufGestartet() === null);
+  }
+  pruefe('bestellungVollstaendig: nur beide Haekchen mit true', bestellungVollstaendig(BESTELLT) && !bestellungVollstaendig(null)
+    && !bestellungVollstaendig({ ab18: true }) && !bestellungVollstaendig({ ab18: 'true', sofort: true }));
   // Fehlerwege zuerst (ohne Merker); der erfolgreiche Kauf danach setzt den Merker, auf dem die Serie unten aufbaut
   server.kasseStatus = 409;
-  pruefe('Server: schon Premium -> grund schon_premium, nichts geoeffnet, kein Merker', (await kaufen({ produkt: p, oeffne })).grund === 'schon_premium'
+  pruefe('Server: schon Premium -> grund schon_premium, nichts geoeffnet, kein Merker', (await kaufen({ produkt: p, oeffne, bestellung: BESTELLT })).grund === 'schon_premium'
     && geoeffnet.length === 0 && kaufGestartet() === null);
   server.kasseFehler = 'kauf_laeuft';
-  pruefe('Server: Kauf wird verbucht -> grund kauf_laeuft, nichts geoeffnet, kein Merker', (await kaufen({ produkt: p, oeffne })).grund === 'kauf_laeuft'
+  pruefe('Server: Kauf wird verbucht -> grund kauf_laeuft, nichts geoeffnet, kein Merker', (await kaufen({ produkt: p, oeffne, bestellung: BESTELLT })).grund === 'kauf_laeuft'
     && geoeffnet.length === 0 && kaufGestartet() === null);
   server.kasseFehler = null;
   {
@@ -212,22 +225,22 @@ async function nodeTeil() {
     const altOpen = globalThis.open;
     const w = { closed: false, geschlossen: 0, location: {}, close() { this.geschlossen++; } };
     globalThis.open = () => { w.closed = true; return w; };
-    const r = await kaufen({ produkt: p });
+    const r = await kaufen({ produkt: p, bestellung: BESTELLT });
     globalThis.open = altOpen;
     pruefe('Fenster in der Wartezeit geschlossen: grund kasse, keine Adresse gesetzt, kein Merker', r.grund === 'kasse'
       && !w.location.href && kaufGestartet() === null);
   }
   server.kasseStatus = 503;
-  pruefe('Server oder Stripe gerade nicht: grund kasse', (await kaufen({ produkt: p, oeffne })).grund === 'kasse' && geoeffnet.length === 0);
+  pruefe('Server oder Stripe gerade nicht: grund kasse', (await kaufen({ produkt: p, oeffne, bestellung: BESTELLT })).grund === 'kasse' && geoeffnet.length === 0);
   server.kasseStatus = 200;
   server.kasseUrl = 'https://boese.example/pay';
-  pruefe('fremde Adresse in der Server-Antwort wird nie geoeffnet: grund kasse', (await kaufen({ produkt: p, oeffne })).grund === 'kasse' && geoeffnet.length === 0);
+  pruefe('fremde Adresse in der Server-Antwort wird nie geoeffnet: grund kasse', (await kaufen({ produkt: p, oeffne, bestellung: BESTELLT })).grund === 'kasse' && geoeffnet.length === 0);
   server.kasseUrl = null;
   server.offline = true;
-  pruefe('offline: grund offline', (await kaufen({ produkt: p, oeffne })).grund === 'offline' && geoeffnet.length === 0 && kaufGestartet() === null);
+  pruefe('offline: grund offline', (await kaufen({ produkt: p, oeffne, bestellung: BESTELLT })).grund === 'offline' && geoeffnet.length === 0 && kaufGestartet() === null);
   server.offline = false;
   const vorKauf = aufrufe.length;
-  const k = await kaufen({ produkt: p, oeffne });
+  const k = await kaufen({ produkt: p, oeffne, bestellung: BESTELLT });
   const kasse = aufrufe.slice(vorKauf).filter((a) => a.url.endsWith(mitRegion(KASSE_PFAD)));
   pruefe('kaufen: Bezahlseite vom Server (POST abo-kasse mit Anmelde-Token), geoeffnet, Kauf gemerkt', k.ok && k.url === KASSE_URL
     && geoeffnet.length === 1 && geoeffnet[0] === KASSE_URL && kasse.length === 1 && kasse[0].method === 'POST'
@@ -235,8 +248,8 @@ async function nodeTeil() {
     && kaufGestartet() === jetzt && localStorage.getItem(KAUF_SCHLUESSEL) === String(jetzt));
   pruefe('kaufen: keine Nutzer-ID in irgendeiner Adresse (Code-Check 05.11.2026)', !aufrufe.some((a) => a.url.includes('client_reference_id') || a.url.includes(UID)));
   geoeffnet = [];
-  pruefe('kaufen ohne Produkt bzw. ohne Link: klare Gruende', (await kaufen({ produkt: null, oeffne })).grund === 'kein_produkt'
-    && (await kaufen({ produkt: { ...p, kaufLink: null }, oeffne })).grund === 'kein_link' && geoeffnet.length === 0);
+  pruefe('kaufen ohne Produkt bzw. ohne Link: klare Gruende', (await kaufen({ produkt: null, oeffne, bestellung: BESTELLT })).grund === 'kein_produkt'
+    && (await kaufen({ produkt: { ...p, kaufLink: null }, oeffne, bestellung: BESTELLT })).grund === 'kein_link' && geoeffnet.length === 0);
   const v = await verwalten({ produkt: p, oeffne });
   pruefe('verwalten: Kundenportal mit prefilled_email', v.ok && geoeffnet[0] === 'https://billing.stripe.example/p/login/probe?prefilled_email=' + encodeURIComponent(MAIL));
   pruefe('verwalten ohne Portal-Link: kein_link', (await verwalten({ produkt: { ...p, portalLink: null }, oeffne })).grund === 'kein_link');
@@ -291,7 +304,7 @@ async function nodeTeil() {
   pruefe('kein Kaufhinweis in Partie und Lektion (Regel 9)', OHNE_HINWEIS_SCREENS.includes('partie') && OHNE_HINWEIS_SCREENS.includes('lektion'));
   globalThis.Capacitor = { isNativePlatform: () => true };
   geoeffnet = [];
-  pruefe('App-Store-Huelle (Capacitor): kein Kauf und kein Portal ueber Stripe', inStoreHuelle() && (await kaufen({ produkt: p, oeffne })).grund === 'store'
+  pruefe('App-Store-Huelle (Capacitor): kein Kauf und kein Portal ueber Stripe', inStoreHuelle() && (await kaufen({ produkt: p, oeffne, bestellung: BESTELLT })).grund === 'store'
     && (await verwalten({ produkt: p, oeffne })).grund === 'store' && geoeffnet.length === 0);
   globalThis.Capacitor = { isNativePlatform: () => false };
   pruefe('Capacitor im Browser (nicht nativ): normal', !inStoreHuelle());
@@ -398,7 +411,7 @@ async function warteAufServer(url, ms = 10000) {
 const fremd = [];
 // Neue Seite mit gefaelschtem Supabase. server: { premium, abo, produkt, offline } (im Test aenderbar)
 async function neueSeite(browser, { w = 1180, h = 820, schema = 'light', bewegung = 'no-preference', handy = false, konto = true, sitzung = null,
-  server = {}, vorher = {} } = {}) {
+  server = {}, vorher = {}, rechtstexte = 'fertig' } = {}) {
   const kontext = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: schema, reducedMotion: bewegung, deviceScaleFactor: 1,
     hasTouch: true, isMobile: handy });
   const seite = await kontext.newPage();
@@ -435,6 +448,12 @@ async function neueSeite(browser, { w = 1180, h = 820, schema = 'light', bewegun
       return { opener: null, close() { window.__geschlossen++; }, location: { set href(x) { window.__geoeffnet.push(String(x)); } } };
     };
   }, { konto, sitzung, vorher });
+  // T-066: Die Bestellseite sperrt den Knopf, solange AGB oder Widerruf Platzhalter tragen (die echten Dateien tun das
+  // heute). Fuer die Kaufwege liefert der Test fertige Texte; rechtstexte: 'echt' laesst die echten Dateien durch.
+  if (rechtstexte === 'fertig') {
+    await kontext.route(/\/(agb|widerruf)(-en)?\.html(\?.*)?$/, (r) => r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8',
+      body: '<!doctype html><html lang="de"><title>Probe</title><p>Fertiger Probetext.</p></html>' }));
+  }
   return { kontext, seite, fehler, anfragen, srv };
 }
 async function bild(seite, name) {
@@ -481,12 +500,29 @@ const blattZustand = (seite) => seite.evaluate(() => {
 });
 
 // Ein Paket meldet einen gebauten Vorteil (wie B2 mit 'frag-den-coach'); dasselbe Modul wie die App
+// Bestellseite ausfuellen: warten bis der Knopf frei ist, beide Haekchen, "zahlungspflichtig bestellen"
+async function bestelle(seite) {
+  await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'bestellen'
+    && document.querySelector('.trainer-knoepfe [data-trainer="bestellen"]')?.disabled === false);
+  await seite.check('[data-best="ab18"]');
+  await seite.check('[data-best="sofort"]');
+  await seite.click('.trainer-knoepfe [data-trainer="bestellen"]');
+}
+const bestellZustand = (seite) => seite.evaluate(() => {
+  const b = document.querySelector('.trainer-bestellung');
+  const knopf = document.querySelector('.trainer-knoepfe [data-trainer="bestellen"]');
+  return { sichtbar: !!b && b.getClientRects().length > 0, text: b ? b.innerText : '', haken: [...document.querySelectorAll('[data-best]')].map((h) => h.checked),
+    knopf: knopf ? knopf.textContent : null, knopfAus: knopf ? knopf.disabled : null, hinweis: document.querySelector('.trainer-frage')?.textContent || '',
+    fokus: document.activeElement?.dataset?.best || '', uebersicht: !!document.querySelector('.trainer-listen')?.getClientRects().length,
+    vorKnoepfen: document.querySelector('.trainer-frage')?.nextElementSibling === document.querySelector('.trainer-knoepfe') };
+});
 const meldeVorteil = (seite, id = 'coach-erklaerungen') => seite.evaluate((id) => import('./js/abo.js').then((m) => m.registriereVorteil(id)), id);
 const kurzeNachfragen = (seite, liste) => seite.evaluate((l) => import('./js/abo.js').then((m) => m.setzeNachfragen(l)), liste);
 const zurueck = (seite) => seite.evaluate(() => {
   Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
   document.dispatchEvent(new Event('visibilitychange'));
 });
+const kasseZahl = (anfragen) => anfragen.filter((a) => a.url.includes('/functions/v1/abo-kasse')).length;
 const ALTER_JA = { 'schach-arena:abo:alter': JSON.stringify({ uid: UID, ab18: true }) };
 
 async function browserTeil(browser) {
@@ -628,14 +664,37 @@ async function browserTeil(browser) {
     await warte(600);
     await bild(seite, 'abo-kaufbar-hell');
     await seite.click('.trainer-knoepfe [data-trainer="kaufen"]');
-    await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'alter');
+    await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'bestellen'
+      && document.querySelector('.trainer-knoepfe [data-trainer="bestellen"]')?.disabled === false);
     const fr = await blattZustand(seite);
-    pruefe('erster Kauf: erst die Altersfrage (einmal) direkt über den Knöpfen, oben nicht doppelt, noch nichts geoeffnet',
-      /18 oder älter/.test(fr.frage) && fr.frageVorKnoepfen && !/18 oder älter/.test(fr.stand)
-      && JSON.stringify(fr.knoepfe) === JSON.stringify(['Ja, 18 oder älter', 'Nein, jünger', 'Schließen']) && fr.alter === '' && fr.recht.length === 2
-      && (await seite.evaluate(() => window.__geoeffnet.length)) === 0, fr);
-    await bild(seite, 'abo-altersfrage-hell');
-    await seite.click('.trainer-knoepfe [data-trainer="alter-ja"]');
+    const be = await bestellZustand(seite);
+    // T-066, § 312j Abs. 3 BGB: Knopf woertlich "zahlungspflichtig bestellen"; Abs. 2 mit Art. 246a § 1 EGBGB: Angaben davor
+    pruefe('Bestellseite: Knopf woertlich "zahlungspflichtig bestellen", daneben "Zurück", noch nichts geoeffnet',
+      JSON.stringify(fr.knoepfe) === JSON.stringify(['zahlungspflichtig bestellen', 'Zurück', 'Schließen']) && be.knopf === 'zahlungspflichtig bestellen'
+      && (await seite.evaluate(() => window.__geoeffnet.length)) === 0, fr.knoepfe);
+    pruefe('Bestellseite: Leistung, Gesamtpreis aus der Tabelle, § 19 UStG, Laufzeit, Kuendigung, Mindestdauer, Zahlung', be.sichtbar
+      && be.text.includes(PRODUKT.preis_text) && /Coach-Erklärungen/.test(be.text) && be.text.includes('Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.')
+      && /verlängert sich jeden Monat automatisch/.test(be.text) && /Mindestlaufzeit ein Monat/.test(be.text) && /Verträge hier kündigen/.test(be.text)
+      && /Stripe/.test(be.text) && !/MwSt/i.test(be.text), be.text);
+    pruefe('Bestellseite: beide Haekchen da und NICHT vorausgewaehlt, Hinweis "sofort beginnen" nennt Betrag und Erloeschen',
+      JSON.stringify(be.haken) === '[false,false]' && /18 Jahre oder älter/.test(be.text) && /sofort beginnt/.test(be.text)
+      && /anteiligen Betrag/.test(be.text) && /Widerrufsrecht mit vollständiger Vertragserfüllung erlischt/.test(be.text), be);
+    pruefe('Bestellseite: AGB und Widerrufsbelehrung verlinkt, kein Platzhalter in eckigen Klammern, Uebersicht zurueckgestellt',
+      JSON.stringify(fr.recht) === JSON.stringify(['AGB>agb.html', 'Widerrufsbelehrung>widerruf.html']) && !/\[[^\]]+\]/.test(be.text + fr.stand + be.hinweis)
+      && !be.uebersicht && fr.alter === '' && be.vorKnoepfen, { recht: fr.recht, text: be.text });
+    await bild(seite, 'abo-bestellseite-hell');
+    // Haekchen sind Pflicht: ohne beide oeffnet nichts, der Fokus springt zum fehlenden Haekchen
+    await seite.click('.trainer-knoepfe [data-trainer="bestellen"]');
+    let ohne = await bestellZustand(seite);
+    pruefe('ohne Haekchen: nichts geoeffnet, Hinweis "beide Häkchen", Fokus auf "18 oder älter"', /beide Häkchen/.test(ohne.hinweis) && ohne.fokus === 'ab18'
+      && (await seite.evaluate(() => window.__geoeffnet.length)) === 0 && kasseZahl(anfragen) === 0, ohne);
+    await seite.check('[data-best="ab18"]');
+    await seite.click('.trainer-knoepfe [data-trainer="bestellen"]');
+    ohne = await bestellZustand(seite);
+    pruefe('nur "18 oder älter": nichts geoeffnet, Fokus auf "sofort beginnen"', ohne.fokus === 'sofort'
+      && (await seite.evaluate(() => window.__geoeffnet.length)) === 0 && kasseZahl(anfragen) === 0, ohne);
+    await seite.check('[data-best="sofort"]');
+    await seite.click('.trainer-knoepfe [data-trainer="bestellen"]');
     await seite.waitForFunction(() => window.__geoeffnet.length === 1);
     const u = new URL(await seite.evaluate(() => window.__geoeffnet[0]));
     const kasse = anfragen.filter((a) => a.url === SUPA + mitRegion('/functions/v1/abo-kasse'));
@@ -690,8 +749,9 @@ async function browserTeil(browser) {
     await seite.click('.abo-gruppe [data-abo="zeigen"]');
     await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'kaufbar');
     await seite.click('.trainer-knoepfe [data-trainer="kaufen"]');
+    await bestelle(seite);
     await seite.waitForFunction(() => window.__geoeffnet.length === 1);
-    pruefe('mit gemerkter Altersangabe oeffnet "Premium abschließen" Stripe direkt', true);
+    pruefe('auch mit gemerkter Altersangabe erst die Bestellseite, dann Stripe', true);
     const rpcZahl = () => anfragen.filter((a) => a.url.endsWith('/rest/v1/rpc/ist_premium')).length;
     await zurueck(seite);   // Rueckkehr, der Webhook ist noch nicht verbucht
     await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'bestaetigen', null, { timeout: 3000 }).catch(() => {});
@@ -727,6 +787,7 @@ async function browserTeil(browser) {
     await seite.click('.abo-gruppe [data-abo="zeigen"]');
     await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'kaufbar');
     await seite.click('.trainer-knoepfe [data-trainer="kaufen"]');
+    await bestelle(seite);
     await seite.waitForFunction(() => window.__geoeffnet.length === 1);
     await zurueck(seite);
     await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'wartet' && document.querySelector('.abo-gruppe').dataset.premium === 'nein'
@@ -748,18 +809,15 @@ async function browserTeil(browser) {
     await kontext.close();
   }
 
-  // ---------- Altersfrage "jünger": kein Kauf im Web ----------
+  // ---------- Fruehere Antwort "jünger" (alte Altersfrage): kein Kauf im Web, "Angabe ändern" fuehrt zur Bestellseite ----------
   gruppe = 'Unter 18';
   {
-    const { kontext, seite, fehler } = await neueSeite(browser, { sitzung: SITZUNG, server: { produkt: [PRODUKT] } });
+    const { kontext, seite, fehler } = await neueSeite(browser, { sitzung: SITZUNG, server: { produkt: [PRODUKT] },
+      vorher: { 'schach-arena:abo:alter': JSON.stringify({ uid: UID, ab18: false }) } });
     await zuEinstellungen(seite);
     await seite.waitForSelector('.abo-gruppe');
     await meldeVorteil(seite);
     await seite.click('.abo-gruppe [data-abo="zeigen"]');
-    await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'kaufbar');
-    await seite.click('.trainer-knoepfe [data-trainer="kaufen"]');
-    await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'alter');
-    await seite.click('.trainer-knoepfe [data-trainer="alter-nein"]');
     await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'unter18');
     const z = await blattZustand(seite);
     pruefe('"jünger": kein Kauf, ruhiger Satz, nur "Angabe ändern" und "Schließen", nichts geoeffnet', /im Web erst ab 18/.test(z.stand)
@@ -772,8 +830,55 @@ async function browserTeil(browser) {
     await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'unter18');
     pruefe('die Antwort gilt (einmal gefragt)', true);
     await seite.click('.trainer-knoepfe [data-trainer="alter-aendern"]');
-    await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'alter');
-    pruefe('"Angabe ändern" stellt die Frage neu (Fehlklick)', true);
+    await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'bestellen');
+    const nachAendern = await bestellZustand(seite);
+    pruefe('"Angabe ändern" fuehrt zur Bestellseite, alte Antwort vergessen, Haekchen leer', JSON.stringify(nachAendern.haken) === '[false,false]'
+      && (await seite.evaluate(() => localStorage.getItem('schach-arena:abo:alter'))) === null, nachAendern);
+    pruefe('keine Fehler', fehler.length === 0, fehler);
+    await kontext.close();
+  }
+
+  // ---------- Sperre: AGB/Widerruf mit Platzhaltern oder Preis mit MwSt -> kein "zahlungspflichtig bestellen" ----------
+  gruppe = 'Bestellseite Sperre';
+  {
+    // Echte Dateien des Zweigs: heute noch Entwurf mit Platzhaltern (#341). Die Sperre muss greifen.
+    const { kontext, seite, fehler, anfragen } = await neueSeite(browser, { sitzung: SITZUNG, server: { produkt: [PRODUKT] }, rechtstexte: 'echt' });
+    const echt = readFileSync(path.join(WURZEL, 'agb.html'), 'utf8');
+    pruefe('Vorbedingung: agb.html traegt heute Platzhalter', /class="platz"/.test(echt));
+    await zuEinstellungen(seite);
+    await seite.waitForSelector('.abo-gruppe');
+    await meldeVorteil(seite);
+    await seite.click('.abo-gruppe [data-abo="zeigen"]');
+    await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'kaufbar');
+    await seite.click('.trainer-knoepfe [data-trainer="kaufen"]');
+    await seite.waitForFunction(() => /noch nicht fertig/.test(document.querySelector('.trainer-frage')?.textContent || ''), null, { timeout: 5000 }).catch(() => {});
+    let b = await bestellZustand(seite);
+    pruefe('Platzhalter in AGB/Widerruf: Knopf "zahlungspflichtig bestellen" aus, Hinweis "noch nicht fertig"', b.knopf === 'zahlungspflichtig bestellen'
+      && b.knopfAus === true && /noch nicht fertig/.test(b.hinweis), b);
+    await seite.check('[data-best="ab18"]');
+    await seite.check('[data-best="sofort"]');
+    await seite.click('.trainer-knoepfe [data-trainer="bestellen"]', { force: true }).catch(() => {});
+    pruefe('auch mit beiden Haekchen: nichts geoeffnet, kein Aufruf der Kasse', (await seite.evaluate(() => window.__geoeffnet.length)) === 0
+      && kasseZahl(anfragen) === 0);
+    await bild(seite, 'abo-bestellseite-gesperrt-hell');
+    pruefe('keine Fehler', fehler.length === 0, fehler);
+    await kontext.close();
+  }
+  {
+    // Flo ist Kleinunternehmer: ein Preistext mit MwSt widerspraeche dem Satz zu § 19 UStG
+    const mitSteuer = { ...PRODUKT, preis_text: '3,99 € pro Monat inkl. MwSt.' };
+    const { kontext, seite, fehler, anfragen } = await neueSeite(browser, { sitzung: SITZUNG, server: { produkt: [mitSteuer] } });
+    await zuEinstellungen(seite);
+    await seite.waitForSelector('.abo-gruppe');
+    await meldeVorteil(seite);
+    await seite.click('.abo-gruppe [data-abo="zeigen"]');
+    await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'kaufbar');
+    await seite.click('.trainer-knoepfe [data-trainer="kaufen"]');
+    await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'bestellen');
+    await warte(300);
+    const b = await bestellZustand(seite);
+    pruefe('Preistext mit MwSt: Knopf aus, Hinweis "Preis noch nicht eingetragen", kein MwSt-Satz auf der Bestellseite', b.knopfAus === true
+      && /Preis ist noch nicht eingetragen/.test(b.hinweis) && !/MwSt/.test(b.text) && kasseZahl(anfragen) === 0, b);
     pruefe('keine Fehler', fehler.length === 0, fehler);
     await kontext.close();
   }
@@ -782,7 +887,7 @@ async function browserTeil(browser) {
   gruppe = 'Testmodus';
   {
     const testProdukt = { ...PRODUKT, kauf_link: 'https://buy.stripe.com/test_probe' };
-    const { kontext, seite, fehler } = await neueSeite(browser, { sitzung: SITZUNG, server: { produkt: [testProdukt] }, vorher: ALTER_JA });
+    const { kontext, seite, fehler } = await neueSeite(browser, { sitzung: SITZUNG, server: { produkt: [testProdukt] }, vorher: ALTER_JA, rechtstexte: 'echt' });
     await zuEinstellungen(seite);
     await seite.waitForSelector('.abo-gruppe');
     await seite.click('.abo-gruppe [data-abo="zeigen"]');
@@ -790,6 +895,12 @@ async function browserTeil(browser) {
     const z = await blattZustand(seite);
     pruefe('Testmodus-Link: kaufbar fuer den Probekauf (ANLEITUNG Schritt 10), Satz "kein echtes Geld"', z.zustand === 'kaufbar' && /kein echtes Geld/.test(z.test)
       && z.vorteile === 0 && z.geplant === 9, z);
+    // Probekauf im Testmodus geht auch mit Entwurfs-Rechtstexten (kein echtes Geld); die Seite sagt, dass nichts freigeschaltet ist
+    await seite.click('.trainer-knoepfe [data-trainer="kaufen"]');
+    await seite.waitForFunction(() => document.querySelector('.trainer-karte')?.dataset.zustand === 'bestellen');
+    const tb = await bestellZustand(seite);
+    pruefe('Testmodus: Bestellseite mit freiem Knopf trotz Entwurfstexten, "noch keine Inhalte", Satz "kein echtes Geld"', tb.knopfAus === false
+      && /noch keine Inhalte/.test(tb.text) && /kein echtes Geld/.test((await blattZustand(seite)).test), tb);
     pruefe('keine Fehler', fehler.length === 0, fehler);
     await kontext.close();
   }

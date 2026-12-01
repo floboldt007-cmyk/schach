@@ -110,3 +110,23 @@
 /* AGB und Widerruf direkt ueber dem Kauf-Knopf (js/rechtslinks.js) */
 .trainer-karte .trainer-recht { margin-top: 4px; font-size: 13px; color: var(--text-2); }
 .trainer-karte .trainer-recht a { color: var(--akzent-text); text-decoration: underline; text-underline-offset: 2px; }
+/* Bestellseite vor Stripe (T-066, Zustand bestellen in js/pakete/abo/trainer.js): Angaben direkt vor dem Knopf.
+   Uebersicht, Listen und Zusagen treten zurueck, damit nichts zwischen Angaben und "zahlungspflichtig bestellen" steht. */
+.trainer-karte[data-zustand="bestellen"] :is(.trainer-beschreibung, .trainer-preis, .trainer-listen, .trainer-zusagen) { display: none; }
+.trainer-bestellung[hidden] { display: none; }
+.trainer-bestellung { margin-top: 16px; }
+.trainer-bestellung h4 { margin: 0 0 8px; font-size: var(--fs-ueber); font-weight: var(--gw-stark); letter-spacing: var(--lw-ueber);
+  text-transform: uppercase; color: var(--text-2); }
+.best-angaben { margin: 0; padding: 12px 16px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px;
+  border-radius: var(--r-l); background: var(--flaeche-2); border: 1px solid var(--linie); }
+.best-angaben dt { font-size: 14px; color: var(--text-2); }
+.best-angaben dd { margin: 0; font-size: 15px; color: var(--text); overflow-wrap: anywhere; }
+.best-angaben dd ul { margin: 0; padding: 0 0 0 18px; display: grid; gap: 4px; }
+.best-preis { display: block; font-family: var(--display); font-weight: var(--gw-titel); font-size: 20px; letter-spacing: -.02em; }
+.best-steuer { display: block; margin-top: 2px; font-size: 13px; color: var(--text-2); }
+.best-haken { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; font-size: 15px; line-height: 1.4; color: var(--text); cursor: pointer; }
+.best-haken input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: var(--akzent); }
+@media (max-width: 560px) {
+  .best-angaben { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .best-angaben dd + dt { margin-top: 8px; }
+}

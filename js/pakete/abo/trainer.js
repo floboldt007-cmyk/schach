@@ -15,15 +15,19 @@
 //   bereiteVorteile(), verkaufbar(produkt)   Kauf nur mit mindestens einem gebauten Vorteil (oder Stripe-Testmodus)
 //   ALTER_HINWEIS, ALTER_FRAGE, UNTER_18   Texte zum Alter: Konto ab 13, das Abo im Web ab 18 (SPIELKONZEPT 2b.8
 //              Regel 22: Abo fuer Minderjaehrige nur ueber die Familienfreigabe der Stores, die gibt es im Web nicht).
-//              Vor dem ersten Kauf fragt das Blatt einmal "18 oder aelter?" (alterAngabe in js/abo.js).
+//              Vor jedem Kauf verlangt die Bestellseite das Haekchen "18 Jahre oder älter" (alterAngabe in js/abo.js).
 //   Zustaende (data-zustand an .trainer-karte):
 //     laedt        Produkt kommt noch
 //     vorschau     kein aktives Produkt, kein gebauter Vorteil, oder ohne Konto-Freischaltung (keine Anmeldung moeglich)
 //     offline      kein Netz und nichts zwischengespeichert
 //     abgemeldet   Produkt kaufbar, aber nicht angemeldet ("Zum Konto")
 //     kaufbar      "Trainer abschließen"
-//     alter        Altersfrage vor dem ersten Kauf ("Ja, 18 oder älter" oeffnet Stripe im selben Klick)
-//     unter18      Antwort "jünger": kein Kauf im Web ("Angabe ändern" fuer einen Fehlklick)
+//     bestellen    Bestellseite vor Stripe (T-066, § 312j Abs. 2 und 3 BGB, Art. 246a § 1 EGBGB): Leistung, Gesamtpreis,
+//                  Laufzeit und Kuendigung, Zahlung, zwei Pflicht-Haekchen (18 oder aelter, sofort beginnen), AGB und
+//                  Widerruf, Knopf "zahlungspflichtig bestellen" (oeffnet Stripe im selben Klick). Der Knopf ist aus,
+//                  solange AGB oder Widerruf Platzhalter tragen (rechtstexteFertig, ausser im Stripe-Testmodus) oder
+//                  der Preistext fehlt bzw. Umsatzsteuer nennt (Kleinunternehmer, § 19 UStG).
+//     unter18      fruehere Antwort "jünger" (alte Altersfrage): kein Kauf im Web ("Angabe ändern" fuehrt zur Bestellseite)
 //     bestaetigen  nach der Rueckkehr von Stripe: die Nachfrage-Serie laeuft, kein Kauf-Knopf (kein zweites Abo)
 //     wartet       Kauf offen, Serie ohne Bestaetigung vorbei: "Zahlung prüfen", daneben "Neu abschließen"
 //     premium      "Abo verwalten"
@@ -42,7 +46,7 @@ import { icon } from '../../ui/icons.js';
 // INTENTIONAL-SLOP[D6]: Importpfad, steht in jeder importierenden Datei woertlich
 import { schluckeFolgeKlick } from '../../ui/bauteile.js';
 import { kontoFreigeschaltet } from '../../konto.js';
-import { rechtsLinksHtml } from '../../rechtslinks.js';
+import { rechtsLinksHtml, rechtstexteFertig } from '../../rechtslinks.js';
 import {
   istPremium, premiumStand, ladeProdukt, kaufen, verwalten, stelleAboCssSicher, inStoreHuelle, kaufStand, bestaetigeKauf,
   alterAngabe, setzeAlterAngabe, vorteilBereit, produktOffline, istTestLink,
@@ -100,7 +104,6 @@ const TEXTE = Object.freeze({
   store: 'In dieser App ist Premium noch nicht verfügbar. Bis dahin ist alles frei.',
   bestaetigen: 'Stripe bestätigt deine Zahlung. Das dauert meist nur ein paar Sekunden.',
   wartet: 'Noch keine Bestätigung von Stripe. Hast du bezahlt, kommt sie meist in ein paar Minuten. Sonst kannst du neu abschließen.',
-  alter: ALTER_FRAGE,
   unter18: UNTER_18,
 });
 
@@ -108,6 +111,11 @@ const zustandText = (z) => Object.hasOwn(TEXTE, z) ? A('zustand.' + z) : '';
 
 export function bereiteVorteile() { return VORTEILE.filter((v) => vorteilBereit(v.id)); }
 export function verkaufbar(p) { return !!(p && p.kaufLink) && (bereiteVorteile().length > 0 || istTestLink(p)); }
+// Preis fuer die Bestellseite (Art. 246a § 1 Abs. 1 Nr. 5 und 8 EGBGB): Flos preis_text aus der Tabelle produkte, z. B.
+// "3,99 € pro Monat". Flo ist Kleinunternehmer (01.12.2026): ein Hinweis auf Umsatzsteuer im Preistext widerspraeche dem
+// Satz zu § 19 UStG darunter, dann wird nicht bestellt.
+const STEUER_IM_PREIS = /mwst|ust\b|umsatzsteuer|mehrwertsteuer|\bvat\b|\btax\b/i;
+export function bestellPreis(p) { return p && typeof p.preisText === 'string' && p.preisText.trim() && !STEUER_IM_PREIS.test(p.preisText) ? p.preisText.trim() : null; }
 
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const datum = (ms) => new Date(ms).toLocaleDateString(locale());
@@ -158,6 +166,17 @@ export function zeigeTrainer({ app = null } = {}) {
       <ul class="trainer-zusagen">${ZUSAGEN.map((_, i) => li(A('zusagen.' + i))).join('')}</ul>
       <p class="trainer-alter">${esc(A('alterHinweis'))}</p>
       <p class="trainer-test" hidden>${esc(A('test'))}</p>
+      <section class="trainer-bestellung" aria-labelledby="trainer-best" hidden><h4 id="trainer-best">${esc(A('best.titel'))}</h4>
+        <dl class="best-angaben">
+          <dt>${esc(A('best.produkt'))}</dt><dd>${esc(A('best.produktText'))}</dd>
+          <dt>${esc(A('best.leistung'))}</dt><dd class="best-leistung">${drin.length ? `<ul>${drin.map((v) => li(v.text)).join('')}</ul>` : esc(A('best.leistungTest'))}</dd>
+          <dt>${esc(A('best.preis'))}</dt><dd><b class="best-preis"></b><span class="best-steuer">${esc(A('best.steuer'))}</span></dd>
+          <dt>${esc(A('best.laufzeit'))}</dt><dd>${esc(A('best.laufzeitText'))}</dd>
+          <dt>${esc(A('best.zahlung'))}</dt><dd>${esc(A('best.zahlungText'))}</dd>
+        </dl>
+        <label class="best-haken"><input type="checkbox" data-best="ab18"><span>${esc(A('best.ab18'))}</span></label>
+        <label class="best-haken"><input type="checkbox" data-best="sofort"><span>${esc(A('best.sofort'))}</span></label>
+      </section>
       ${rechtsLinksHtml('trainer-recht')}
       <p class="trainer-frage" aria-live="polite" hidden></p>
       <div class="trainer-knoepfe"></div>
@@ -168,7 +187,10 @@ export function zeigeTrainer({ app = null } = {}) {
   const vorherFokus = document.activeElement;
   let produkt;           // undefined: noch nicht geladen, null: kein aktives Produkt
   let meldung = '';
-  let frage = false;     // Altersfrage gerade offen (nach "Premium abschließen" ohne Angabe)
+  let bestellen = false; // Bestellseite offen (nach "Premium abschließen")
+  let bestellFehler = '';
+  let rechtFertig;       // undefined: wird geprueft, true/false: Ergebnis von rechtstexteFertig()
+  const haken = (n) => karte.querySelector(`[data-best="${n}"]`);
   let fertig = false;
 
   function knopf(textInhalt, art, aktion, { aus = false } = {}) {
@@ -193,7 +215,7 @@ export function zeigeTrainer({ app = null } = {}) {
     if (ks === 'prueft') return 'bestaetigen';
     if (ks === 'offen') return 'wartet';
     if (alterAngabe() === false) return 'unter18';
-    return frage ? 'alter' : 'kaufbar';
+    return bestellen ? 'bestellen' : 'kaufbar';
   }
 
   function aktualisiere() {
@@ -207,16 +229,21 @@ export function zeigeTrainer({ app = null } = {}) {
     const huelle = inStoreHuelle();
     const zustand = zustandVon(st, p, huelle);
     karte.dataset.zustand = zustand;
-    ort.querySelector('.trainer-alter').hidden = ['premium', 'store', 'alter', 'unter18'].includes(zustand);
-    ort.querySelector('.trainer-test').hidden = !(istTestLink(p) && ['kaufbar', 'alter', 'wartet', 'bestaetigen'].includes(zustand));
+    ort.querySelector('.trainer-alter').hidden = ['premium', 'store', 'bestellen', 'unter18'].includes(zustand);
+    ort.querySelector('.trainer-test').hidden = !(istTestLink(p) && ['kaufbar', 'bestellen', 'wartet', 'bestaetigen'].includes(zustand));
     // AGB und Widerruf nur im echten Kaufweg, direkt ueber dem Kauf-Knopf (js/rechtslinks.js)
-    ort.querySelector('.trainer-recht').hidden = !['kaufbar', 'alter', 'wartet'].includes(zustand);
-    // Die Altersfrage steht direkt ueber ihren Knoepfen (Rechtspruefung 09.11.2026), nicht oben im Stand
+    ort.querySelector('.trainer-recht').hidden = !['kaufbar', 'bestellen', 'wartet'].includes(zustand);
+    // Bestellseite: Angaben direkt vor dem Knopf (§ 312j Abs. 2 BGB), Hinweis oder Fehler direkt ueber dem Knopf
+    ort.querySelector('.trainer-bestellung').hidden = zustand !== 'bestellen';
+    const preis = bestellPreis(p);
+    ort.querySelector('.best-preis').textContent = preis || A('best.preisFehlt');
+    const bereit = zustand === 'bestellen' && !!preis && (rechtFertig === true || istTestLink(p));
     const frageText = ort.querySelector('.trainer-frage');
-    frageText.hidden = zustand !== 'alter';
-    frageText.textContent = zustand === 'alter' ? zustandText('alter') : '';
+    frageText.hidden = zustand !== 'bestellen';
+    frageText.textContent = zustand !== 'bestellen' ? '' : bestellFehler || (!preis ? A('best.preisFehlt')
+      : rechtFertig === undefined && !istTestLink(p) ? A('best.prueft') : !bereit ? A('best.gesperrt') : A('best.weiter'));
     // Zustandstexte, die eine Antwort brauchen, gehen vor; sonst Meldung zum letzten Klick, eigener Stand, Zustand
-    const stand = zustand === 'alter' ? '' : ['bestaetigen', 'unter18', 'offline'].includes(zustand) ? zustandText(zustand) : (meldung || standText(st) || zustandText(zustand) || '');
+    const stand = zustand === 'bestellen' ? '' : ['bestaetigen', 'unter18', 'offline'].includes(zustand) ? zustandText(zustand) : (meldung || standText(st) || zustandText(zustand) || '');
     ort.querySelector('.trainer-stand').textContent = stand;
     const knoepfe = [];
     if (zustand === 'premium') {
@@ -229,8 +256,9 @@ export function zeigeTrainer({ app = null } = {}) {
       }
     } else if (zustand === 'kaufbar') {
       knoepfe.push(knopf(A('kaufen'), 'primaer', 'kaufen'));
-    } else if (zustand === 'alter') {
-      knoepfe.push(knopf(A('ja'), 'primaer', 'alter-ja'), knopf(A('nein'), '', 'alter-nein'));
+    } else if (zustand === 'bestellen') {
+      // § 312j Abs. 3 BGB: der Knopf traegt nichts anderes als diese Worte (EuGH C-249/21: allein die Worte zaehlen)
+      knoepfe.push(knopf(A('best.knopf'), 'primaer', 'bestellen', { aus: !bereit }), knopf(A('best.zurueck'), '', 'zurueck'));
     } else if (zustand === 'unter18') {
       knoepfe.push(knopf(A('aendern'), '', 'alter-aendern'));
     } else if (zustand === 'wartet') {
@@ -253,16 +281,17 @@ export function zeigeTrainer({ app = null } = {}) {
     }
   }
 
-  // Kauf: kaufen() oeffnet das Fenster noch im Klick (Nutzergeste), auch direkt aus "Ja, 18 oder älter"
+  // Kauf: kaufen() oeffnet das Fenster noch im Klick (Nutzergeste), direkt aus "zahlungspflichtig bestellen"
   // Doppelklick: nur ein Kauf zur Zeit (sonst zwei Fenster und eine falsche Fehlermeldung)
   let kaufLaeuft = false;
-  function kaufe() {
+  function kaufe(bestellung) {
     if (kaufLaeuft) return;
     kaufLaeuft = true;
-    kaufen({ produkt: produkt || null }).finally(() => { kaufLaeuft = false; }).then((r) => {
+    kaufen({ produkt: produkt || null, bestellung }).finally(() => { kaufLaeuft = false; }).then((r) => {
+      if (r.ok) { bestellen = false; haken('ab18').checked = false; haken('sofort').checked = false; }
       meldung = r.ok ? A('stripe')
         : r.grund === 'abgemeldet' ? zustandText('abgemeldet')
-          : r.grund === 'alter' ? ''
+          : r.grund === 'alter' || r.grund === 'bestellung' ? ''
             : r.grund === 'schon_premium' ? A('schonPremium')
               : r.grund === 'kauf_laeuft' ? A('kaufLaeuft')
                 : r.grund === 'offline' ? A('kaufOffline')
@@ -287,15 +316,33 @@ export function zeigeTrainer({ app = null } = {}) {
       });
       return;
     }
-    if (a === 'kaufen') {
+    if (a === 'kaufen' || a === 'alter-aendern') {
+      // Jede Bestellung startet mit leeren Haekchen (nie vorausgewaehlt); eine fruehere Antwort "jünger" wird vergessen
       meldung = '';
-      if (alterAngabe() !== true) { frage = true; aktualisiere(); return; }
-      kaufe();
+      bestellFehler = '';
+      if (a === 'alter-aendern') setzeAlterAngabe(null);
+      haken('ab18').checked = false;
+      haken('sofort').checked = false;
+      bestellen = true;
+      aktualisiere();
+      if (rechtFertig !== true) rechtstexteFertig().then((f) => { rechtFertig = f; aktualisiere(); }).catch(() => { rechtFertig = false; aktualisiere(); });
       return;
     }
-    if (a === 'alter-ja') { setzeAlterAngabe(true); frage = false; kaufe(); return; }
-    if (a === 'alter-nein') { setzeAlterAngabe(false); frage = false; aktualisiere(); return; }
-    if (a === 'alter-aendern') { setzeAlterAngabe(null); frage = true; aktualisiere(); return; }
+    if (a === 'zurueck') { bestellen = false; bestellFehler = ''; aktualisiere(); return; }
+    if (a === 'bestellen') {
+      const ab18 = haken('ab18').checked;
+      const sofort = haken('sofort').checked;
+      if (!ab18 || !sofort) {
+        bestellFehler = A('best.fehlt');
+        aktualisiere();
+        haken(ab18 ? 'sofort' : 'ab18').focus();
+        return;
+      }
+      bestellFehler = '';
+      setzeAlterAngabe(true);
+      kaufe({ ab18, sofort });
+      return;
+    }
     if (a === 'pruefen') {
       meldung = '';
       bestaetigeKauf().then(() => aktualisiere()).catch(() => {});
@@ -318,7 +365,7 @@ export function zeigeTrainer({ app = null } = {}) {
   const taste = (e) => {
     if (e.key === 'Escape') { e.preventDefault(); ende(); return; }
     if (e.key === 'Tab') {
-      const k = [...karte.querySelectorAll('button:not([disabled])')];
+      const k = [...karte.querySelectorAll('button:not([disabled]), input:not([disabled]), a[href]')].filter((x) => x.getClientRects().length);
       if (!k.length) return;
       const i = k.indexOf(document.activeElement);
       const naechster = e.shiftKey ? (i <= 0 ? k[k.length - 1] : k[i - 1]) : (i < 0 || i === k.length - 1 ? k[0] : k[i + 1]);
