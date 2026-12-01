@@ -415,7 +415,8 @@ export function zeige(root, params, app) {
       const n = Number(b.dataset.n), r = zeilen[n];
       if (!r) return;
       if (b.dataset.letzte === 'analyse') { ziel = r.id; ort.closest('.sheet-karte')?.querySelector('[data-knopf="zu"]')?.click(); return; }
-      zeigeGegnerProfil({ karte: karten[n], name: b.textContent });
+      // T-012 B: Melden aus der Partie, der Server bestimmt den Gegner selbst (der Name hier ist nur die Ueberschrift)
+      zeigeGegnerProfil({ karte: karten[n], name: b.textContent, melden: { partie: r.id, name: karten[n]?.name || '' } });
     });
     zeilen.forEach((r, n) => {
       const f = andere(online.meineFarbe(r));
@@ -1252,8 +1253,8 @@ export function zeige(root, params, app) {
   function zeigeGegner() {
     if (!p) return;
     const f = andere(online.meineFarbe(p)), id = p.id;
-    const { k, name } = spielerDaten(f);
-    zeigeGegnerProfil({ karte: k, name, partie: true,
+    const { k, name, echt } = spielerDaten(f);
+    zeigeGegnerProfil({ karte: k, name, partie: true, melden: { partie: id, name: echt ? name : '' },
       laden: k || !id ? null : () => karteDerPartie(id).then((d) => (d ? (f === 'w' ? d.w : d.s) : null)) })
       .then(() => {
         // kam bei offenem Blatt ein Zug, hat karten() die Leiste samt Knopf neu gebaut; das Blatt findet den alten Knopf
@@ -1537,7 +1538,7 @@ export function zeige(root, params, app) {
       const z = rangZeilen[Number(knopf.dataset.n)];
       if (!z) return;
       zeigeGegnerProfil({ karte: z.ich ? eigeneKarte() : { name: z.name, banner: z.banner, titel: null, ki: false, kronenStufe: null, orden: [],
-        ...(typeof z.motiv === 'string' ? { avatar: fremderAvatar(z) } : {}) } })
+        ...(typeof z.motiv === 'string' ? { avatar: fremderAvatar(z) } : {}) }, melden: z.ich ? null : { name: z.name } })
         .then(() => { if (!weg && knopf.isConnected) knopf.focus({ preventScroll: true }); });
       return;
     }

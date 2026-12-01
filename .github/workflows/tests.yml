@@ -137,6 +137,8 @@ jobs:
         run: node tests/server-benutzername-bestaetigt.test.mjs
       - name: Strittig-Pruefung pruefen (nicht eingespielt; gewertete Partie nur mit echter Abweichung strittig, Rueckweg)
         run: node tests/server-strittig-pruefung.test.mjs
+      - name: Spieler-melden pruefen (nicht eingespielt; niemand liest Meldungen, 5 je Tag, Partie-Weg, Speicherdauer, Rueckweg)
+        run: node tests/server-melden.test.mjs
       - name: Liga-Bild-SQL ausfuehren (vorbereitet, nicht eingespielt)
         run: node tests/server-liga-bild.test.mjs
       - name: Raetsel-Duell-SQL ausfuehren
