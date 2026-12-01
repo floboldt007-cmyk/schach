@@ -711,6 +711,49 @@ im SQL Editor wie im Abschnitt darüber.
 **Rückweg:** `supabase/benutzername-bestaetigt-zurueck.sql`. Namen und Sperr-Fristen bleiben, nur der Haken ist weg.
 Danach gilt wieder der Stand der Sperr-Datei (erstes Setzen frei).
 
+## Spieler melden (Stand 01.12.2026, vorbereitet, noch nicht eingespielt)
+
+Spieler können im Profil-Blatt eines Gegners (laufende Online-Partie, „Letzte Partien“, Weltrangliste) „Spieler melden“
+tippen: Grund (beleidigender Name, Verhalten, etwas anderes) und ein freiwilliger Text bis 300 Zeichen. Höchstens 5
+Meldungen je Konto und Tag, denselben Spieler einmal am Tag. Niemand liest Meldungen über die App; nur du im Dashboard.
+Es passiert nichts von selbst. Ohne diese Datei zeigt die App keinen Melde-Knopf.
+
+**Reihenfolge, wichtig, genau so:**
+
+1. Im **SQL Editor** den ganzen Inhalt von `supabase/melden-schema.sql` ausführen. Die Datei darf mehrfach laufen.
+2. Danach den ganzen Inhalt von `supabase/daten-schema.sql` **neu** ausführen. Erst damit stehen die eigenen
+   Meldungen in „Meine Daten herunterladen“ (sonst fehlen sie in der Datenauskunft).
+3. `notify pgrst, 'reload schema';` ausführen.
+4. Prüfen: den Inhalt von `supabase/melden-rls-test.sql` ausführen. Er muss **ohne** eine Meldung „FEHLER: …“
+   durchlaufen (der SQL Editor zeigt dann nur „Success“). Nichts bleibt zurück, der Test endet mit ROLLBACK.
+5. **Pflicht vor dem Live-Gang:** prüfen, ob das tägliche Aufräumen eingeplant ist. Die Datenschutzerklärung sagt,
+   dass alte Meldungen einmal am Tag gelöscht werden; das stimmt nur mit diesem Job:
+   ```sql
+   select jobname, schedule, active from cron.job where jobname = 'meldungen-aufraeumen';
+   ```
+   Erwartet: genau eine Zeile mit `30 4 * * *` und `active = true`. Kommt ein Fehler (`cron` unbekannt) oder keine
+   Zeile: pg_cron unter Database, Extensions einschalten und Schritt 1 wiederholen. Ohne den Job **nicht** live gehen.
+6. Claude stellt `melden-schema.sql` in `werkzeuge/rpc-pflicht.json` von „warnung“ auf „jetzt“ (eigener Commit).
+7. **Erst dann** geht der PR live (Spieler melden, PR #346). Die neue Datenschutzerklärung (Abschnitt „Spieler melden“)
+   gehört dazu und darf nicht vorher live gehen, sonst beschreibt sie einen Knopf, den es noch nicht gibt.
+
+**Meldungen ansehen:** Table Editor → `meldungen`, Filter `stand = offen`, sortiert nach `am`. Überblick je Spieler:
+
+```sql
+select gemeldeter_name, count(*) as meldungen, count(distinct melder) as melder, max(am) as zuletzt,
+       array_agg(distinct grund) as gruende
+from public.meldungen where stand = 'offen'
+group by gemeldeter_name order by melder desc, zuletzt desc;
+```
+
+Abhaken: `update public.meldungen set stand = 'erledigt' where gemeldeter_name = '…' and stand = 'offen';`
+(oder `'abgelehnt'`). Meldungen werden nach 6 Monaten gelöscht und mit dem Konto des Melders oder des Gemeldeten.
+
+**Rückweg:** `supabase/melden-zurueck.sql` entfernt Funktionen und Cron-Job, der Knopf verschwindet. Die Tabelle
+bleibt **mit allen Meldungen** stehen. Ob sie gelöscht wird, entscheidest du (`drop table` steht im Kopf der Datei);
+ohne Cron-Job läuft dann aber auch die 6-Monats-Löschung nicht mehr. `daten-auskunft-zurueck.sql` bricht ab, solange
+Meldungen in der Tabelle liegen.
+
 ## Google-Anmeldung einrichten
 
 Die App hat in der Konto-Gruppe den Knopf „Mit Google anmelden“. Er leitet zu Supabase

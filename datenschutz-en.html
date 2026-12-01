@@ -340,7 +340,9 @@
   information security).</p>
 
   <!-- T-012 Teil B (report a player), as of 01.12.2026: applies once supabase/melden-schema.sql is installed (before that
-       the app shows no report button). Review by a qualified person is pending. Evidence: .code-guardian-rechtsbelege.md -->
+       the app shows no report button). The daily clean-up sentence holds only with the cron job meldungen-aufraeumen:
+       mandatory step 5 in supabase/ANLEITUNG.md ("Spieler melden") before going live.
+       Review by a qualified person is pending. Evidence: .code-guardian-rechtsbelege.md -->
   <h3 id="melden">Reporting a player</h3>
   <p>In another player's profile sheet (in a running online game, under “Recent games” and in the world ranking) you can
   report them, for example for an offensive username or their behaviour in the game. For this we store the account IDs of
@@ -353,8 +355,9 @@
   looks at it and decides. To prevent mass reporting, you can submit at most 5 reports per day and report the same
   player at most once per day.</p>
   <p>The legal basis is our legitimate interest in protecting players from insults and unfair behaviour (Art. 6(1)(f)
-  GDPR). You can object to this (Art. 21 GDPR, section 13). We delete reports after 6 months at the next automatic
-  clean-up, and immediately when the account of the reporting or the reported player is deleted. Like your account, they
+  GDPR). You can object to this (Art. 21 GDPR, section 13). After 6 months the server
+  deletes reports automatically: a scheduler in the database (pg_cron) cleans up once a day, and additionally with every
+  new report. If the account of the reporting or the reported player is deleted, their reports disappear immediately. Like your account, they
   are held by Supabase in Frankfurt as a processor (see “Where and by whom”). Download my data contains the reports you
   submitted yourself, without the account ID of the reported player. Reports by others about you are not included,
   because they would reveal who reported (Art. 15(4) GDPR). On request by email we will tell you whether and why there

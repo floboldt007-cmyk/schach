@@ -196,8 +196,21 @@ d = await auskunft(A);
 pruefe('nach dem Abbruch: die Auskunft nennt die Weltrangliste weiter', d && 'weltrang' in (d.kronen || {}), Object.keys(d?.kronen || {}).join());
 f = await lauf(db, 'weltrang-zurueck.sql', lies('supabase/weltrang-zurueck.sql'));
 pruefe('weltrang-zurueck.sql laeuft', f === null, f);
+// Spieler melden (T-012 Teil B): die alte Fassung kennt public.meldungen nicht. Solange dort Meldungen liegen, bricht
+// sie ab, auch nach melden-zurueck.sql (das die Tabelle MIT den Meldungen stehen laesst); erst Flos Entscheid (hier:
+// leeren) gibt den Weg frei.
 f = await lauf(db, 'daten-auskunft-zurueck.sql', lies('supabase/daten-auskunft-zurueck.sql'));
-pruefe('nach weltrang-zurueck.sql laeuft daten-auskunft-zurueck.sql', f === null, f);
+pruefe('daten-auskunft-zurueck.sql bricht ab, solange Meldungen liegen', /ZUERST ueber public\.meldungen entscheiden/.test(f || ''), f);
+d = await auskunft(A);
+pruefe('nach dem Abbruch: die Auskunft nennt die eigene Meldung weiter', (d?.meldungen || []).length === 1, JSON.stringify(d?.meldungen));
+f = await lauf(db, 'melden-zurueck.sql', lies('supabase/melden-zurueck.sql'));
+pruefe('melden-zurueck.sql laeuft', f === null, f);
+f = await lauf(db, 'daten-auskunft-zurueck.sql', lies('supabase/daten-auskunft-zurueck.sql'));
+pruefe('nach melden-zurueck.sql bricht es weiter ab (die Meldungen liegen noch)', /ZUERST ueber public\.meldungen entscheiden/.test(f || ''), f);
+f = await lauf(db, 'Flos Entscheid: Meldungen leeren', 'delete from public.meldungen;');
+pruefe('Meldungen geleert', f === null, f);
+f = await lauf(db, 'daten-auskunft-zurueck.sql', lies('supabase/daten-auskunft-zurueck.sql'));
+pruefe('nach weltrang-zurueck.sql und leerer Meldungs-Tabelle laeuft daten-auskunft-zurueck.sql', f === null, f);
 d = await auskunft(A);
 pruefe('nach dem Rueckweg: alte Auskunft ohne die neuen Teile', d && !('coach' in d) && 'kronen' in d, Object.keys(d || {}).join());
 f = await lauf(db, 'weltrang-schema.sql (nach Rueckweg)', lies('supabase/weltrang-schema.sql'));
@@ -206,6 +219,9 @@ f = await lauf(db, 'daten-schema.sql (nach Rueckweg)', lies('supabase/daten-sche
 pruefe('daten-schema.sql laesst sich danach wieder einspielen', f === null, f);
 d = await auskunft(A);
 pruefe('danach ist die volle Auskunft wieder da', d && 'coach' in d && 'schule' in d && 'weltrang' in (d.kronen || {}), Object.keys(d || {}).join());
+f = await lauf(db, 'melden-schema.sql (nach Rueckweg)', lies('supabase/melden-schema.sql'));
+pruefe('melden-schema.sql laesst sich danach wieder einspielen, die Auskunft hat den Teil meldungen', f === null
+  && Array.isArray((await auskunft(A)).meldungen), f);
 
 console.log(`\n${ok}/${gesamt} bestanden`);
 process.exit(ok === gesamt ? 0 : 1);
