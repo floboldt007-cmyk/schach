@@ -404,6 +404,24 @@ gruppe = 'Bestellpreis';
 // ---------- Vergleich Kostenlos gegen Premium (T-024): nur Gebautes, Zahlen aus dem Code ----------
 gruppe = 'Vergleich';
 {
+  // Echte Pakete statt kuenstlicher Meldung (Kaltreview #348): lernen und coach-ki in einem eigenen Prozess laden, damit
+  // die Meldungen dieses Tests nicht mitzaehlen. Faellt registriereVorteil in einem Paket weg, fehlt hier seine Zeile.
+  const probe = `globalThis.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {}, key: () => null, length: 0 };
+    const basis = ${JSON.stringify(new URL('../', import.meta.url).href)};
+    for (const p of ['js/pakete/lernen/index.js', 'js/pakete/coach-ki/index.js']) await import(new URL(p, basis));
+    const { vergleichZeilen } = await import(new URL('js/pakete/abo/trainer.js', basis));
+    console.log('ZEILEN=' + vergleichZeilen().map((z) => z.id).join(','));`;
+  const aus = await new Promise((fertig) => {
+    const k = spawn(process.execPath, ['--input-type=module', '-e', probe], { cwd: WURZEL });
+    let o = '';
+    k.stdout.on('data', (d) => { o += d; });
+    k.stderr.on('data', (d) => { o += d; });
+    k.on('close', (code) => fertig({ code, o }));
+  });
+  pruefe('echte Pakete lernen und coach-ki melden ihre Vorteile: Spielen, Analyse, Lektionen, Fortschritt',
+    aus.code === 0 && /ZEILEN=spielen,analyse,lektionen,fortschritt\s*$/m.test(aus.o), aus.o.slice(-400));
+}
+{
   const { VERGLEICH, vergleichZeilen, VORTEILE, GRATIS } = await import('../js/pakete/abo/trainer.js');
   const { DE, EN } = await import('../js/pakete/abo/texte.js');
   const { zahlen } = await import('../js/pakete/lernen/zugang.js');
