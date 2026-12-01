@@ -19,14 +19,15 @@ import { sheet } from '../../ui/bauteile.js';
 import { t, zahl, datum, sprache } from '../../sprache.js';
 import './texte.js';
 import { shopStil, shopEntwurf } from './shop-entwurf.js';
+import { EDITIONEN } from '../../ausruestung.js';
 
 const S = (k, w) => t('p-sammlung.' + k, w);
 const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // name: deutscher Name wie in der Datenbank; der englische steht im Woerterbuch (p-sammlung.shop.produkt.<produkt_id>)
-export const KATALOG = Object.freeze({
-  'brett-mitternacht': Object.freeze({ art: 'brett', name: 'Mitternacht & Gold', hell: '#e8d9a8', dunkel: '#3b4a7a' }),
-});
+// Seit R32 (28.11.2026) steht die Liste in js/ausruestung.js (EDITIONEN), damit gekaufte Editionen ausruestbar sind.
+// Schluessel = produkt_id in supabase (ANLEITUNG.md Schritt 8, tests/r32-ausruestung.test.mjs)
+export const KATALOG = EDITIONEN;
 
 // Englisch-Durchsicht 09.11.: der Server kennt nur den deutschen Namen, auf Englisch gilt der aus dem Woerterbuch
 export function produktName(id, serverName = '') {

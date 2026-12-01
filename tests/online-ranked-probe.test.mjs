@@ -119,6 +119,7 @@ async function bediene(route) {
   if (url.pathname === '/rest/v1/spielstaende') return antwort([]);
   // Skin-Probe: beide Konten besitzen den Figurensatz "blaupause" (js/figurensatz.js gibt ihn nur dann frei)
   if (url.pathname === '/rest/v1/sonderstuecke') return antwort(STUECKE.map(stueck_id => ({ stueck_id })));
+  if (url.pathname === '/rest/v1/besitz') return antwort([]);   // Kauf-Besitz (R32): nichts gekauft
   if (url.pathname === '/rest/v1/profile') return antwort(uid ? [{ user_id: uid, benutzername: NAMEN[uid] }] : []);
   if (/freigabe/.test(url.pathname)) return antwort([]);
   if (url.pathname === '/rest/v1/partien_online') {

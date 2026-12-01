@@ -87,6 +87,8 @@ for (const [g, geraet] of GERAETE) {
     let geoeffnet = 0;
     for (const [i, b] of bereiche.entries()) {
       const weg = i % 2 ? 'fertig' : 'escape';   // abwechselnd Escape und der Knopf "Fertig" (per Enter)
+      // seit R32 unter fuenf Reitern: den Reiter des Platzes waehlen (wie ein Nutzer per Pfeiltaste)
+      await s.evaluate((x) => document.querySelector(`.sa-reiter [data-bereiche~="${x}"]`)?.click(), b);
       await s.locator(`.sa-plaetze [data-bereich="${b}"]`).first().focus();
       await s.keyboard.press('Enter');
       await s.waitForSelector('.sheet-karte', { timeout: 5000 }).catch(() => {});
