@@ -406,15 +406,37 @@ export function zeige(root, params = {}, app) {
         <h3 class="an-laden-titel">${esc(t(zuzweit() ? 'analyse.an.laden.beide' : 'analyse.an.laden.deine'))}</h3>
         <div class="an-fortschritt" role="progressbar" aria-label="${esc(t('analyse.an.laden.fortschritt'))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
         <p class="an-laden-text zahl">${esc(t('analyse.an.laden.stellung', { fertig: 0, alle: gesamt }))}</p>
+        <div class="an-laden-zuege" aria-hidden="true"></div>
       </div>`;
     const balken = koerper.querySelector('.an-fortschritt');
     const text = koerper.querySelector('.an-laden-text');
-    const melde = (fertig, alle) => {
+    // T-021: jeder Zug erscheint mit seinem Symbol, sobald er eingeordnet ist (eigene Zuege voll, die des Gegners blass)
+    const leiste = koerper.querySelector('.an-laden-zuege');
+    const zugFertig = (z, i) => {
+      if (beendet || !leiste) return;
+      const el = document.createElement('span');
+      el.className = 'an-lz' + (zuzweit() || z.farbe === st.sf ? '' : ' gegner');
+      el.dataset.ply = String(i);
+      el.dataset.klasse = z.klasse;
+      el.title = `${Math.floor(i / 2) + 1}${i % 2 ? '...' : '.'} ${z.sanDe || ''}`;
+      el.innerHTML = symbolDeckend(z.klasse);
+      leiste.append(el);
+    };
+    // T-021b: der zweite Durchgang hat einen Zug nachgerechnet und anders eingeordnet: Symbol an derselben Stelle tauschen
+    const zugKorrigiert = (z, i) => {
+      const el = !beendet && leiste ? leiste.querySelector(`.an-lz[data-ply="${i}"]`) : null;
+      if (!el) return;
+      el.dataset.klasse = z.klasse;
+      el.innerHTML = symbolDeckend(z.klasse);
+    };
+    // info.anteil (js/review.js) laeuft ueber beide Durchgaenge nie rueckwaerts; die Zaehler gelten je Phase
+    const melde = (fertig, alle, info) => {
       if (beendet) return;
-      const pz = alle ? Math.round((fertig / alle) * 100) : 0;
+      const anteil = info && typeof info.anteil === 'number' ? info.anteil : (alle ? fertig / alle : 0);
+      const pz = Math.round(anteil * 100);
       balken.style.setProperty('--wert', pz + '%');
       balken.setAttribute('aria-valuenow', String(pz));
-      text.textContent = t('analyse.an.laden.stellung', { fertig, alle });
+      text.textContent = t(info && info.phase === 'nach' ? 'analyse.an.laden.nach' : 'analyse.an.laden.stellung', { fertig, alle });
     };
     try {
       const engine = await app.engine('bewertung');
@@ -426,7 +448,7 @@ export function zeige(root, params = {}, app) {
       if (Number.isFinite(gespielt)) elo[st.bf] = gespielt;
       const review = await analysierePartie(engine, p.zuege || [], {
         tiefe: einst.tiefe || 14, multipv: 2, startFen: p.startFen || undefined, spielerFarbe: st.sf,
-        elo, vorab: app.vorab, vorabMinTiefe: einst.tiefe || 14, beiFortschritt: melde, signal: ac.signal,
+        elo, vorab: app.vorab, vorabMinTiefe: einst.tiefe || 14, vorabMerken: true, beiFortschritt: melde, beiZug: zugFertig, beiKorrektur: zugKorrigiert, signal: ac.signal,
       });
       if (beendet) return;
       // Review speichern und Partie-Datensatz nachtragen (Genauigkeit, Spielstaerke, Stern 2,

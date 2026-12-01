@@ -984,6 +984,7 @@ async function testeBrowser(browser) {
     let anfragen = 0;
     const { kontext: k3, seite: s3 } = await neueSeite(browser, { routen: [
       ['**/assets/klang/arcade/*.mp3', (r) => { if (zaehlen) anfragen++; return netzDa ? r.continue() : r.abort('internetdisconnected'); }],
+      ['**/__leer.html', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><meta charset="utf-8"><title>leer</title>' })],
     ] });
     await k3.addInitScript((f) => {
       window.__netz = false;
@@ -991,15 +992,22 @@ async function testeBrowser(browser) {
       if (f === 'ohne-caches') Object.defineProperty(window, 'caches', { configurable: true, value: undefined });
       if (f === 'match-wirft') CacheStorage.prototype.match = () => { throw new Error('Cache gesperrt'); };
     }, fall);
-    await s3.goto(BASIS + '#arena');
-    await s3.waitForSelector('.screen.arena');
     if (fall === 'cache') {
-      // wie der Cache des Service Workers: die 40 Dateien liegen im Cache Storage, dann laedt klang ohne Netz vor
+      // wie der Cache des Service Workers: die 40 Dateien liegen im Cache Storage, BEVOR die App startet. Gefuellt wird auf einer
+      // leeren Seite derselben Adresse (Wackler-Befund eb, 29.11.2026): fuellte der Test erst nach dem ersten Screen, rannte das
+      // Auto-Vorladen aus sounds.js (1 s nach dem ersten Screen) dagegen, uebersprang ohne Netz die noch fehlenden Dateien, und
+      // klang.vorladen() gab nur diesen Lauf zurueck (27 von 40 auf einem langsamen Runner).
       const mp3 = readdirSync(path.join(WURZEL, 'assets/klang/arcade')).filter((d) => d.endsWith('.mp3'));
+      await s3.goto(`http://127.0.0.1:${PORT}/__leer.html`);
       await s3.evaluate(async (namen) => {
         const c = await caches.open('probe-klang');
         await Promise.all(namen.map((d) => fetch(`assets/klang/arcade/${d}`).then((a) => c.put(`assets/klang/arcade/${d}`, a)))); // INTENTIONAL-SLOP[F6]: Abruf beim eigenen Testserver; scheitert er, bricht die Probe rot ab
+        if ((await c.keys()).length !== namen.length) throw new Error('Cache nicht voll');
       }, mp3);
+    }
+    await s3.goto(BASIS + '#arena');
+    await s3.waitForSelector('.screen.arena');
+    if (fall === 'cache') {
       zaehlen = true;
       await s3.evaluate(async () => { const { klang } = await import('./js/sounds.js'); await klang.vorladen(); });
     }

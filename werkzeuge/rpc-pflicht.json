@@ -74,6 +74,10 @@
     "schule-schema.sql": {
       "pflicht": "jetzt"
     },
+    "strittig-pruefung-schema.sql": {
+      "pflicht": "warnung",
+      "pflicht_ab": "Strittig-Pruefung (#337) von Flo eingespielt; danach jetzt"
+    },
     "verwaltung-schema.sql": {
       "pflicht": "jetzt"
     },

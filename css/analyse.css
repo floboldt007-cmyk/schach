@@ -371,6 +371,17 @@
 @keyframes an-glanz { from { background-position: -60px 0; } to { background-position: 520px 0; } }
 .an-laden-text, .an-meldung p { margin: 0; font-size: 14px; color: var(--text-2); }
 .an-laden.fehler .an-laden-titel { color: var(--warn); }
+/* T-021: Zuege erscheinen waehrend des Rechnens (eigene voll, Gegner blass) */
+.an-laden-zuege { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; width: 100%; min-height: 20px; }
+.an-laden-zuege:empty { display: none; }
+.an-lz { flex: none; width: 20px; height: 20px; animation: an-lz-auf .2s ease-out both; }
+.an-lz .an-sym, .an-lz svg { display: block; width: 100%; height: 100%; }
+.an-lz.gegner { opacity: .38; }
+@keyframes an-lz-auf { from { opacity: 0; transform: scale(.6); } }
+.an-lz.gegner { animation-name: an-lz-auf-blass; }
+@keyframes an-lz-auf-blass { from { opacity: 0; transform: scale(.6); } to { opacity: .38; } }
+.an-laden.fehler .an-laden-zuege { display: none; }
+@media (prefers-reduced-motion: reduce) { .an-lz { animation: none; } }
 .an-meldung-icon { width: 64px; height: 64px; display: grid; place-items: center; border-radius: 50%; background: var(--flaeche-2); color: var(--text); border: 1.5px solid var(--linie-2); }
 .an-meldung-icon svg { width: 32px; height: 32px; }
 
@@ -435,7 +446,9 @@
   .an-kl-kopf2, .an-kl-platz { display: none; }
   .an-aktionsleiste { order: 99; display: grid; grid-template-columns: auto 1fr; gap: 8px; position: sticky; bottom: 0; z-index: 20;
     padding: 12px 10px calc(10px + env(safe-area-inset-bottom, 0px)); margin-top: auto;
-    background: linear-gradient(var(--grund-0), var(--grund) 34%); }
+    /* deckend: mit dem weichen Verlauf (bis 34 %) schien die Zug-Leiste unter dem Brett im oberen Rand durch und wirkte
+       wie eine dunkle Lasche hinter den Knoepfen (Erstnutzer-Check 29.11.2026, tests/r33-analyse-leiste) */
+    background: var(--grund); }
   .an-aktionsleiste .knopf { min-height: 50px; }
   .an-laden, .an-meldung { width: calc(100% - 20px); padding: 22px 16px; }
 }

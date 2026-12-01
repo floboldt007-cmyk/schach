@@ -766,7 +766,7 @@ export function kontoGruppe({ app } = {}) {
       + `<p class="es-hilfe konto-netz-hinweis" hidden>${K('brauchtNetz')}</p>`
       + (alsApp() ? `<p class="es-hilfe konto-app-hinweis">${K('appHinweis')}</p>` : '')}
       ${s ? status : ''}
-      <p class="es-hilfe">${K('gespeichert')}${s ? ' ' + K('datenHinweis') : ''}</p>`;
+      <p class="es-hilfe">${K('gespeichert')}${anmeldewege().apple ? ' ' + K('gespeichertApple') : ''}${s ? ' ' + K('datenHinweis') : ''}</p>`;
     zeigeWege();
     netzStand();
     if (s) zeigeName();
