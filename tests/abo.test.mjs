@@ -390,6 +390,17 @@ async function nodeTeil() {
   setzeAboUhr(null);
 }
 
+// ---------- Preistext fuer die Bestellseite (Kleinunternehmer: kein Steuerhinweis) ----------
+gruppe = 'Bestellpreis';
+{
+  const { bestellPreis } = await import('../js/pakete/abo/trainer.js');
+  const p = (preisText) => bestellPreis({ preisText });
+  pruefe('"ab August" ist kein Steuerhinweis (Kaltreview #347)', p('Probe-Preis pro Monat ab August') === 'Probe-Preis pro Monat ab August');
+  pruefe('Steuerhinweise sperren: MwSt, USt., Umsatzsteuer, VAT, tax', ['inkl. MwSt.', 'inkl. USt.', 'zzgl. USt', 'mit Umsatzsteuer', 'incl. VAT', 'plus tax']
+    .every((x) => p('Probe-Preis pro Monat ' + x) === null));
+  pruefe('leer oder fehlend: kein Preis', p('') === null && p('   ') === null && bestellPreis(null) === null && bestellPreis({}) === null);
+}
+
 // =====================================================================
 // Browser-Teil
 // =====================================================================
