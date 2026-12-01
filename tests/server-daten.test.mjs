@@ -60,7 +60,7 @@ alter default privileges in schema public grant all on functions to anon, authen
 // Reihenfolge wie in supabase/ANLEITUNG.md: die Datenauskunft zuletzt, weil sie alle Teile mit ausgibt
 const SCHEMATA = ['schema', 'online-schema', 'freunde-schema', 'abo-schema', 'werkstatt-schema', 'pionier-schema',
   'coach-schema', 'schule-schema', 'kronen-schema', 'zaehler-schema', 'karte-schema', 'raetsel-duell-schema',
-  'liga-bild-schema', 'zwei-ligen-schema', 'karte-sondertitel-schema', 'weltrang-schema', 'daten-schema'];
+  'liga-bild-schema', 'zwei-ligen-schema', 'karte-sondertitel-schema', 'weltrang-schema', 'melden-schema', 'daten-schema'];
 
 async function lauf(db, name, sql) {
   try {
@@ -131,6 +131,9 @@ insert into public.reservierungen (id, produkt_id, user_id) values
 insert into public.edition_ereignisse (id, typ, erstellt, reservierung_id) values
   ('evt_EditionAnna', 'checkout.session.expired', now(), '00000000-0000-4000-8000-0000000000a3'),
   ('evt_EditionBert', 'checkout.session.expired', now(), '00000000-0000-4000-8000-0000000000b3');
+insert into public.meldungen (melder, gemeldet, grund, notiz, gemeldeter_name, tag) values
+  ('${A}', '${B}', 'verhalten', 'Anna meldet Bert', 'Bert_B', '2026-12-01'),
+  ('${B}', '${A}', 'name', 'Bert meldet Anna', 'Anna_A', '2026-12-01');
 `);
 pruefe('Testdaten fuer A und B angelegt', f === null, f);
 
@@ -158,13 +161,24 @@ const ev = (d.abo_ereignisse || []).map((e) => e.id).sort().join();
 pruefe('abo_ereignisse: eigene, auch ohne Konto-Verweis ueber die Kundennummer', ev === 'evt_AnnaMitKonto,evt_AnnaOhneKonto', ev);
 const ed = (d.edition_ereignisse || []).map((e) => e.id).join();
 pruefe('edition_ereignisse: nur die zur eigenen Reservierung', ed === 'evt_EditionAnna', ed);
-const fremd = ['Berti', 'Aufgabe von Bert', 'evt_BertMitKonto', 'evt_EditionBert', B, '"sterne": 9', '"anzahl": 7', '"anzahl": 4']
+// Spieler melden (T-012 Teil B): die selbst abgegebene Meldung mit dem Namen von damals, ohne Konto-Kennungen;
+// die Meldung UEBER A (von B) fehlt, sonst verriete die Auskunft den Melder. B steht unten in "fremd": auch die
+// Konto-Kennung des Gemeldeten darf nicht in A's Auskunft stehen.
+const me = d.meldungen || [];
+pruefe('meldungen: die eine selbst abgegebene, mit Name von damals', me.length === 1 && me[0].notiz === 'Anna meldet Bert'
+  && me[0].gemeldeter_name === 'Bert_B' && me[0].grund === 'verhalten' && me[0].stand === 'offen', JSON.stringify(me));
+pruefe('meldungen: ohne Konto-Kennungen (melder, gemeldet, id)', me.every((m) => !('melder' in m) && !('gemeldet' in m) && !('id' in m)),
+  JSON.stringify(me));
+const fremd = ['Berti', 'Aufgabe von Bert', 'evt_BertMitKonto', 'evt_EditionBert', B, '"sterne": 9', '"anzahl": 7', '"anzahl": 4',
+  'Bert meldet Anna']
   .filter((x) => text.includes(x) || JSON.stringify(d, null, 1).includes(x));
 pruefe('keine fremden Daten in der Auskunft von A', fremd.length === 0, fremd.join(', '));
 
 d = await auskunft(B);
 pruefe('B sieht die eigene Klasse und nichts von A', d.schule?.geleitete_klassen?.[0]?.name === 'Klasse Bert'
   && !JSON.stringify(d).includes('Anni') && !JSON.stringify(d).includes('evt_Anna'), JSON.stringify(d.schule));
+pruefe('B sieht nur die eigene Meldung, nicht die von A ueber B', (d.meldungen || []).length === 1
+  && d.meldungen[0].notiz === 'Bert meldet Anna' && !JSON.stringify(d).includes('Anna meldet Bert'), JSON.stringify(d.meldungen));
 
 // anon darf nicht
 let anonFehler = null;
