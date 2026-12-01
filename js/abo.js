@@ -38,8 +38,10 @@
 //   inStoreHuelle() -> boolean   true in der App-Store-/Play-Huelle (Capacitor, native/). Dort duerfen digitale Abos nur
 //       ueber den In-App-Kauf des Stores laufen (Apple 3.1.1, Google Play Billing): kaufen() und verwalten() tun dort nichts
 //       (grund 'store'), das Blatt zeigt keinen Kauf- und keinen Verwalten-Knopf. Der Premium-Stand gilt trotzdem.
-//   kaufen({ produkt, oeffne } = {}) -> Promise<{ ok, url? , grund? }>
-//       grund: 'store' | 'abgemeldet' | 'alter' (Altersfrage nicht mit "18 oder aelter" beantwortet) | 'kein_produkt' | 'kein_link'
+//   kaufen({ produkt, oeffne, bestellung } = {}) -> Promise<{ ok, url? , grund? }>
+//       bestellung: { ab18: true, sofort: true } von der Bestellseite (beide Haekchen, bestellungVollstaendig)
+//       grund: 'store' | 'abgemeldet' | 'alter' (Altersfrage nicht mit "18 oder aelter" beantwortet)
+//         | 'bestellung' (Haekchen der Bestellseite fehlen) | 'kein_produkt' | 'kein_link'
 //         | 'schon_premium' (Server: das Konto hat den Trainer schon) | 'offline' | 'kasse' (Server oder Stripe gerade nicht)
 //       Ohne eigenes oeffne oeffnet kaufen() noch im Klick (vor dem ersten await) ein leeres Fenster, damit Safari es nicht
 //       blockiert, fragt dann POST KASSE_PFAD und laedt die Bezahlseite (nur https://checkout.stripe.com/...) hinein; bei
@@ -332,11 +334,17 @@ export function inStoreHuelle() {
   } catch (e) { return false; }
 }
 
-export async function kaufen({ produkt, oeffne } = {}) {
+// Bestellseite (js/pakete/abo/trainer.js, Zustand bestellen): "Ich bin 18 Jahre oder aelter" und "sofort beginnen"
+// muessen beide ausdruecklich angehakt sein (nie vorausgewaehlt). Nur true zaehlt, kein "truthy".
+export function bestellungVollstaendig(b) { return !!b && typeof b === 'object' && b.ab18 === true && b.sofort === true; }
+
+export async function kaufen({ produkt, oeffne, bestellung } = {}) {
   if (inStoreHuelle()) return { ok: false, grund: 'store' };
   const s = sitzung();
   if (!nutzerId(s)) return { ok: false, grund: 'abgemeldet' };
   if (alterAngabe() !== true) return { ok: false, grund: 'alter' };
+  // Bestellseite (T-066, § 312j BGB): beide Haekchen sind Pflicht, sonst geht kein Kauf an Stripe
+  if (!bestellungVollstaendig(bestellung)) return { ok: false, grund: 'bestellung' };
   // Ohne eigenes oeffne (Tests): leeres Fenster jetzt, vor dem ersten await (Nutzergeste)
   const fenster = oeffne ? null : leeresFenster();
   const zeige = oeffne || ((url) => {

@@ -102,8 +102,8 @@ pruefe(`Positivkontrolle: die Suche sieht die App-Dateien (${app.length}, darunt
   pruefe('js/rechtslinks.js nutzen nur das Abo-Blatt und die Premium-Seite',
     JSON.stringify(nutzer) === JSON.stringify(['js/pakete/abo/trainer.js', 'js/ui/premium.js']), nutzer);
   const tr = lies('js/pakete/abo/trainer.js');
-  pruefe('Abo-Blatt: Links nur in kaufbar, Altersfrage und wartet',
-    tr.includes(".querySelector('.trainer-recht').hidden = !['kaufbar', 'alter', 'wartet'].includes(zustand);"));
+  pruefe('Abo-Blatt: Links nur in kaufbar, Bestellseite und wartet',
+    tr.includes(".querySelector('.trainer-recht').hidden = !['kaufbar', 'bestellen', 'wartet'].includes(zustand);"));
   const pm = lies('js/ui/premium.js');
   pruefe('Premium-Seite: Kauf-Knopf und Links schalten in einer Funktion (setzeKauf) zusammen',
     pm.includes("knopf.disabled = !an;") && pm.includes("s.querySelector('.pm-recht').hidden = !an;"));
