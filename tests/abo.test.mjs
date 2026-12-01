@@ -865,8 +865,8 @@ async function browserTeil(browser) {
     await kontext.close();
   }
   {
-    // Flo ist Kleinunternehmer: ein Preistext mit MwSt widerspraeche dem Satz zu § 19 UStG
-    const mitSteuer = { ...PRODUKT, preis_text: '3,99 € pro Monat inkl. MwSt.' };
+    // Kleinunternehmer: ein Preistext mit MwSt widerspraeche dem Satz zu § 19 UStG
+    const mitSteuer = { ...PRODUKT, preis_text: 'Probe-Preis pro Monat inkl. MwSt.' };
     const { kontext, seite, fehler, anfragen } = await neueSeite(browser, { sitzung: SITZUNG, server: { produkt: [mitSteuer] } });
     await zuEinstellungen(seite);
     await seite.waitForSelector('.abo-gruppe');

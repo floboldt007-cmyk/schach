@@ -112,7 +112,7 @@ const zustandText = (z) => Object.hasOwn(TEXTE, z) ? A('zustand.' + z) : '';
 export function bereiteVorteile() { return VORTEILE.filter((v) => vorteilBereit(v.id)); }
 export function verkaufbar(p) { return !!(p && p.kaufLink) && (bereiteVorteile().length > 0 || istTestLink(p)); }
 // Preis fuer die Bestellseite (Art. 246a § 1 Abs. 1 Nr. 5 und 8 EGBGB): Flos preis_text aus der Tabelle produkte, z. B.
-// "3,99 € pro Monat". Flo ist Kleinunternehmer (01.12.2026): ein Hinweis auf Umsatzsteuer im Preistext widerspraeche dem
+// "<Betrag> pro Monat". Der Anbieter ist Kleinunternehmer (01.12.2026): ein Hinweis auf Umsatzsteuer im Preistext widerspraeche dem
 // Satz zu § 19 UStG darunter, dann wird nicht bestellt.
 const STEUER_IM_PREIS = /mwst|ust\b|umsatzsteuer|mehrwertsteuer|\bvat\b|\btax\b/i;
 export function bestellPreis(p) { return p && typeof p.preisText === 'string' && p.preisText.trim() && !STEUER_IM_PREIS.test(p.preisText) ? p.preisText.trim() : null; }
