@@ -72,6 +72,7 @@ import { BOTS, botNachId, endgegnerDerWelt } from './bots.js';
 import { sende } from './ereignisse.js';
 import { kompaktReview, ergaenzeReviewFelder, begrenzeLeistung } from './review.js';
 import { t as uebersetze } from './sprache.js';
+import { VORAB_SCHLUESSEL } from './vorab-speicher.js';
 
 // Zug-Klassen (wie review.js KLASSEN), zum Pruefen gespeicherter Daten
 const KLASSEN_LISTE = ['brillant', 'stark', 'bester', 'exzellent', 'gut', 'buch', 'ungenau', 'fehler', 'verpasst', 'patzer', 'erzwungen'];
@@ -283,14 +284,16 @@ function istVoll(e) {
   return e && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || e.code === 1014);
 }
 
-// Schreibt; bei vollem Speicher werden die aeltesten Analysen geopfert und erneut versucht.
-// Scheitert es trotzdem, kommt das Ereignis speicher:fehler.
+// Schreibt; bei vollem Speicher geht zuerst der Vorab-Speicher (js/vorab-speicher.js, laesst sich jederzeit neu
+// rechnen), erst danach werden die aeltesten Analysen geopfert und erneut versucht (Kaltreview 42, 29.11.: vorher
+// blieb der Vorab-Speicher stehen und Spielanalysen gingen). Scheitert es trotzdem, kommt das Ereignis speicher:fehler.
 function schreib(k, v) {
   return schreibText(k, JSON.stringify(v));
 }
 
 function schreibText(k, t) {
   let grund = 'voll';
+  let vorabGeprueft = k === VORAB_SCHLUESSEL;
   for (let versuch = 0; versuch < 30; versuch++) {
     try {
       sp().setItem(k, t);
@@ -299,6 +302,12 @@ function schreibText(k, t) {
       if (!istVoll(e)) {
         grund = 'fehler';
         break;
+      }
+      if (!vorabGeprueft) {
+        vorabGeprueft = true;
+        let da = false;
+        try { da = sp().getItem(VORAB_SCHLUESSEL) != null; } catch (e2) { /* egal */ }
+        if (da) { entferne(VORAB_SCHLUESSEL); continue; }
       }
       if (!entferneAeltesteReview(k)) break;
     }
@@ -1121,5 +1130,7 @@ export function setzeZurueck({ mitEinstellungen = false } = {}) {
     }
   } catch (e) { /* egal */ }
   for (const k of weg) entferne(k);
+  // der Vorab-Speicher (gerechnete Stellungen, js/vorab-speicher.js) liegt bewusst ausserhalb des Praefixes
+  entferne(VORAB_SCHLUESSEL);
   try { sende('speicher:zurueckgesetzt', { mitEinstellungen: !!mitEinstellungen }); } catch (e) { /* egal */ }
 }
