@@ -194,6 +194,13 @@ async function testeAnalyse(browser, d) {
   }, null, { timeout: 30000 });
   const text = await seite.locator('.an-laden-text').textContent();
   pruefe('Fortschritt zaehlt Stellungen', /Stellung \d+ von \d+/.test(text), text);
+  // T-021: die Zuege erscheinen mit Symbol schon waehrend des Rechnens (nicht erst am Ende)
+  const waehrend = await seite.waitForFunction(() => {
+    const n = document.querySelectorAll('.an-laden .an-lz').length;
+    if (n > 0) return { n, laden: !!document.querySelector('.an-laden'), symbol: !!document.querySelector('.an-lz svg') };
+    return document.querySelector('.an-coach') ? { n: 0, laden: false } : false;
+  }, null, { timeout: 60000 }).then((h) => h.jsonValue());
+  pruefe('Zuege erscheinen waehrend des Rechnens mit Symbol', waehrend.n > 0 && waehrend.laden && waehrend.symbol, JSON.stringify(waehrend));
   await bild(seite, 'analyse-rechnet');
   await seite.waitForSelector('.an-coach', { timeout: 90000 });
   const nachher = await seite.evaluate((id) => {

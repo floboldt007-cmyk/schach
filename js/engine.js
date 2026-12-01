@@ -105,7 +105,7 @@ export class Engine {
         skill: skill == null ? null : skill, elo: elo == null ? null : elo,
         beiTiefe: typeof beiTiefe === 'function' ? beiTiefe : null,
         resolve, reject,
-        tiefen: new Map(), besteTiefe: 0, infoZaehler: 0, vollBei: new Map(),
+        tiefen: new Map(), besteTiefe: 0, infoZaehler: 0, vollBei: new Map(), knoten: 0,
         gesendet: false, stopp: false, start: 0,
       };
       if (prioritaet === 'sofort') {
@@ -274,6 +274,8 @@ export class Engine {
 
   _info(job, z) {
     const r = leseInfo(z);
+    // Knoten zaehlen auch Zeilen ohne verwertbare Bewertung (fuer den Grund des Suchendes, T-021)
+    if (r && r.nodes != null && r.nodes > job.knoten) job.knoten = r.nodes;
     // nur exakte Bewertungen mit Hauptvariante; Schranken (lower/upperbound) ignorieren
     if (!r || r.grenze || r.depth == null || r.pv.length === 0) return;
     if (r.cp == null && r.mate == null) return;
@@ -341,6 +343,10 @@ export class Engine {
     const tiefe = gewaehlt ?? (lines.length ? Math.max(...lines.map((l) => l.depth)) : 0);
     const analyse = baueAnalyse(job, tiefe, lines, best ?? (lines[0]?.pv[0] ?? null));
     analyse.abgebrochen = job.stopp;
+    // Warum endete die Suche? 'knoten' = der Knoten-Deckel griff: dann ist das Ergebnis vollwertig, auch unter der
+    // Wunschtiefe, und darf wiederverwendet werden (review.js ausVorab, T-021)
+    analyse.grund = suchGrund({ stopp: job.stopp, durch, nodes: job.nodes, knoten: job.knoten, movetime: job.movetime, zeitMs: analyse.zeitMs });
+    analyse.knotenGrenze = job.nodes;
 
     this._laufend = null;
     job.resolve(analyse);
@@ -407,9 +413,19 @@ function weissSicht(cp, mate, turn) {
   return { cp: cp === 0 ? 0 : cp * vz, mate: null };
 }
 
-function leseInfo(z) {
+// Grund des Suchendes (T-021): 'stopp' (engine.stop), 'tiefe' (Wunschtiefe erreicht), 'knoten' (Knoten-Deckel griff),
+// 'zeit' (movetime lief ab oder unbekannt). Stockfish meldet den Grund nicht selbst: mit Deckel und ohne Zeitgrenze kann
+// es nur der Deckel sein; mit beiden zaehlt der Deckel, wenn die Knoten ihn erreicht haben oder die Zeit klar nicht um war.
+export function suchGrund({ stopp, durch, nodes, knoten = 0, movetime = null, zeitMs = 0 }) {
+  if (stopp) return 'stopp';
+  if (durch) return 'tiefe';
+  if (nodes && (knoten >= nodes || !movetime || zeitMs < movetime * 0.9)) return 'knoten';
+  return 'zeit';
+}
+
+export function leseInfo(z) {
   const t = z.trim().split(/\s+/);
-  const r = { depth: null, multipv: 1, cp: null, mate: null, grenze: false, pv: [] };
+  const r = { depth: null, multipv: 1, cp: null, mate: null, grenze: false, pv: [], nodes: null };
   for (let i = 1; i < t.length; i++) {
     switch (t[i]) {
       case 'string':
@@ -439,8 +455,12 @@ function leseInfo(z) {
         r.pv = t.slice(i + 1);
         i = t.length;
         break;
+      case 'nodes':
+        r.nodes = Number(t[++i]);
+        if (!Number.isFinite(r.nodes)) r.nodes = null;
+        break;
       default:
-        // seldepth, nodes, nps, time, hashfull, wdl ... ueberspringen
+        // seldepth, nps, time, hashfull, wdl ... ueberspringen
         break;
     }
   }

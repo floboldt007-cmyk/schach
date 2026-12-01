@@ -205,7 +205,7 @@ export function zeige(root, params, app) {
     // Ist die Partie inzwischen schon beendet (etwa weil der Gegner gerade die Zeit reklamiert hat), gibt es keinen
     // Knopf mehr: dann nur die Meldung des Servers, die Ergebniskarte zeigt das Ende ("nicht nachvollziehbar").
     aktion(() => online.meldeStrittig(p.id), neu => { uebernehme(neu); melde(O('stellungStrittig')); },
-      e => melde(e?.kennung === 'ONLINE_PARTIE_BEENDET' ? e.message : `${e?.message || O('fehler')} ${O('strittigVonHand')}`));
+      e => melde(['ONLINE_PARTIE_BEENDET', 'ONLINE_KEIN_WIDERSPRUCH'].includes(e?.kennung) ? e.message : `${e?.message || O('fehler')} ${O('strittigVonHand')}`));
     melde(O('stellungFehler')); // aktion leert die Zeile beim Start; waehrend der Meldung bleibt der Grund sichtbar
   }
   // Online-Seite "Zwei Tueren" (Flo 08.11.2026, Konzept 1 A mit den Woertern von B), seit R27 "Arena" (Flo 21.11.2026: O1 aus
