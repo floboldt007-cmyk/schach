@@ -18,6 +18,9 @@
     "daten-schema.sql": {
       "pflicht": "jetzt"
     },
+    "erfinder-banner-schema.sql": {
+      "pflicht": "jetzt"
+    },
     "freunde-grenze-schema.sql": {
       "pflicht": "jetzt"
     },
