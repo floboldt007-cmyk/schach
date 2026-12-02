@@ -57,7 +57,7 @@ export async function laufTests(pruefe, PGlite) {
     await db.query(`insert into public.abos (user_id, status, abo_id, kunde_id, quelle, gueltig_bis) values ($1, 'aktiv', 'sub_Lauf1', 'cus_Lauf1', 'stripe', to_timestamp($2))`, [UID, ENDE]);
     const s = { START, ENDE, sub: { id: 'sub_Lauf1', customer: 'cus_Lauf1', status: 'active', start_date: START, cancel_at: null, cancel_at_period_end: false, canceled_at: null, ended_at: null },
       uhr: START + 100, keys: new Map(), posts: [], mails: [], refunds: 0, gezahlt: new Set() };
-    const sub = () => ({ ...s.sub, items: { data: [{ current_period_start: s.START2 || START, current_period_end: s.ENDE2 || ENDE }] } });
+    const sub = () => ({ ...s.sub, items: { data: [{ current_period_start: s.ohneStart ? undefined : s.START2 || START, current_period_end: s.ENDE2 || ENDE }] } });
     async function stripeAufruf(url, opt) {
       if (url.includes('/v1/subscriptions/')) {
         if (opt.method === 'DELETE') { Object.assign(s.sub, { status: 'canceled', ended_at: Math.floor(Date.now() / 1000) }); return ant(200, sub()); }
@@ -665,7 +665,7 @@ export async function laufTests(pruefe, PGlite) {
         pruefe('Spalten ohne Vorgabewert: alte Zeilen werden beim Einspielen nie faellig', vorgabe.length === 0, vorgabe);
         const recht = (f, r) => eine(`select has_function_privilege('${r}', '${f}', 'execute') g`).then((x) => x.g);
         const innen = ['public.abo_nachhol_token_nehmen(text)', 'public.abo_nachhol_nehmen(integer)', 'public.abo_meldung_nehmen(bigint,text,text)', 'public.abo_meldung_zurueck(bigint,text)', 'public.abo_lauf_darf(text,uuid,integer,bigint,boolean)', 'public.abo_meldung_fertig(bigint, text)', 'public.abo_meldung_offen()', 'public.abo_nachhol_erstattung()'];
-        if (args.has('abo_kuendigung_verlaengert')) innen.push('public.abo_kuendigung_verlaengert(text,bigint,timestamptz)', 'public.abo_kuendigung_verlaengert_fertig(bigint,uuid,timestamptz,text,text)');
+        if (args.has('abo_kuendigung_verlaengert')) innen.push('public.abo_kuendigung_verlaengert(text,bigint,timestamptz)', 'public.abo_kuendigung_verlaengert_fertig(bigint,uuid,timestamptz,timestamptz,text,text)');
         else pruefe('B13-Funktionen vorhanden', false);
         const g = [];
         for (const f of innen) g.push(await recht(f, 'anon') === false && await recht(f, 'authenticated') === false && await recht(f, 'service_role') === true);
@@ -707,8 +707,8 @@ export async function laufTests(pruefe, PGlite) {
             && b.length === 1 && /von Hand/.test(b[0].text) && !b[0].text.includes(MAIL) && /Vorgang 1 /.test(b[0].text) && b[0].text.includes('Abo sub_Lauf1') && b[0].text.includes('ch_Lauf1 30,00 €')
             && b[0].text.includes(zeitText(+v.wirksam_zum)) && b[0].text.includes(zeitText(w.s.START2 * 1000)) && !w.protokoll.some((x) => x.includes(MAIL)), v, m: w.s.mails };
         };
-        for (const weg of ['angemeldet', 'formular']) {
-          const d = weg === 'formular' ? { aktion: 'formular_kuendigen', email: MAIL } : { aktion: 'kuendigen' };
+        for (const weg of ['angemeldet']) {
+          const d = { aktion: 'kuendigen' };
           const neu = async () => { const w = await welt(); await w.lauf(d, { tor: ohneStripe }); await verlaengere(w); return w; };
           const w = await neu();
           await nach(w);
@@ -728,7 +728,7 @@ export async function laufTests(pruefe, PGlite) {
           const vz = await z.vorgaenge();
           pruefe(`N2 ${weg}: zweiter Versuch des Kunden nach der Verlaengerung -> beide Vorgaenge zu, ein Handfall`, z.s.sub.status === 'canceled' && z.s.posts.length === 0 && vz.length === 2 && vz.every((x) => x.stand === 'ausgefuehrt' && x.pruefgrund === VG && x.nachhol_ab === null)
             && vz.every((x) => Math.abs(x.wirksam_zum - vz[0].erstellt_am) < 1000) && anBetreiber(z).filter((x) => /verlaengert/.test(x.subject)).length === 1 && anKunde(z).filter((x) => /gilt zum Eingang/.test(x.text)).length === 1
-            && (weg === 'formular' || Date.parse(a.wirksam_zum) < z.s.START2 * 1000) && !TOKEN.test(JSON.stringify(z.s.mails)), { a, vz, m: z.s.mails });
+            && Date.parse(a.wirksam_zum) < z.s.START2 * 1000 && !TOKEN.test(JSON.stringify(z.s.mails)), { a, vz, m: z.s.mails });
           for (const [name, o] of [['DELETE-Antwort verloren', { tor: async (q, u, p, ph) => (ph === 'nach' && p.method === 'DELETE' ? 'verloren' : null) }],
             ['Absturz vor dem Abschluss', { tor: async (q, u, p, ph) => (u.includes('abo_kuendigung_verlaengert_fertig') && ph === 'vor' ? 'fehler' : null) }],
             ['DELETE kam nie an', { tor: delWeg }], ['Abschluss-Antwort verloren', { tor: async (q, u, p, ph) => (u.includes('abo_kuendigung_verlaengert_fertig') && ph === 'nach' ? 'verloren' : null) }]]) {
@@ -746,6 +746,65 @@ export async function laufTests(pruefe, PGlite) {
           q.s.START2 = Math.floor((Date.now() - 3 * TAG_MS) / 1000);
           await nach(q);
           pruefe(`N2 ${weg}: Periode vor dem Eingang -> wie bisher zum Periodenende`, q.s.sub.status === 'active' && q.s.sub.cancel_at === q.s.ENDE2 && (await q.vorgaenge())[0].pruefgrund === null);
+        }
+        // B14: Das Formular kann jeder abschicken -> nie sofort beenden, nur zum Periodenende, umkehrbar, Erstattung von Hand
+        {
+          const F = { aktion: 'formular_kuendigen', email: MAIL };
+          const neu = async (d = F) => { const w = await welt(); await w.lauf(d, { tor: ohneStripe }); await verlaengere(w); return w; };
+          const sanft = async (w, i = 0) => {
+            const v = (await w.vorgaenge())[i];
+            const m = anKunde(w).filter((x) => /Wurde dir der Zeitraum nach dem Eingang/.test(x.text));
+            const b = anBetreiber(w).filter((x) => /verlaengert/.test(x.subject));
+            return { ok: w.s.sub.status === 'active' && w.s.sub.cancel_at === w.s.ENDE2 && w.s.refunds === 0 && v.stand === 'ausgefuehrt' && v.pruefgrund === VG && +v.wirksam_zum === w.s.ENDE2 * 1000 && v.nachhol_ab === null
+              && m.length === 1 && /Bis dahin kannst du/.test(m[0].text) && b.length === 1 && /von Hand/.test(b[0].text) && /zurueckgenommen/.test(b[0].text) && b[0].text.includes('ch_Lauf1 30,00 €') && !b[0].text.includes(MAIL), v, m: w.s.mails };
+          };
+          const w = await neu();
+          await nach(w);
+          let g = await sanft(w);
+          const tk = w.s.mails.map((m) => TOKEN.exec(m.text)).filter(Boolean)[0];
+          pruefe('B14 Formular, Wiederholer: Periodenende statt sofort, Grund, Meldung, Ruecknahme-Link', g.ok && !!tk, g);
+          if (tk) await w.zurueck(tk[1]);
+          pruefe('B14 Formular: die Ruecknahme wirkt', w.s.sub.status === 'active' && w.s.sub.cancel_at === null && (await w.vorgaenge())[0].stand === 'zurueckgenommen', await w.vorgaenge());
+          const z = await neu();
+          await z.lauf(F);
+          g = await sanft(z, 1);
+          pruefe('B14 Formular, zweiter Versuch: beide zu, ein Handfall, Link', g.ok && (await z.vorgaenge()).every((x) => x.stand === 'ausgefuehrt' && x.pruefgrund === VG) && z.s.mails.some((m) => TOKEN.test(m.text)), { g, v: await z.vorgaenge() });
+          const a = await neu();
+          await a.lauf({ aktion: 'kuendigen' });
+          g = await sanft(a, 1);
+          pruefe('B14 Formular offen, dann angemeldet: ein fremder Eingang beendet nie sofort', g.ok, { g, v: await a.vorgaenge() });
+          const f = await neu({ aktion: 'kuendigen' });
+          await f.lauf(F);
+          const vf = await f.vorgaenge();
+          pruefe('B14 angemeldet offen, dann Formular: nicht sofort, der angemeldete Vorgang bleibt offen', f.s.sub.status === 'active' && f.s.sub.cancel_at === f.s.ENDE2 && vf[0].stand === 'eingegangen' && vf[1].pruefgrund === VG, vf);
+          await nach(f);
+          pruefe('B14 ... und kommt zur Handpruefung', f.s.sub.status === 'active' && (await f.vorgaenge())[0].pruefgrund === 'spaetere_erklaerung' && anBetreiber(f).some((m) => /spaeter/.test(m.subject)), await f.vorgaenge());
+          const c = await neu();
+          await nach(c, { tor: async (q, u, o, ph) => (ph === 'nach' && u.includes('abo_kuendigung_verlaengert_fertig') ? 'verloren' : null) });
+          g = await sanft(c);
+          pruefe('B14 Formular: Abschluss-Antwort verloren -> Stand gelesen, eine Mail, eine Meldung', g.ok, g);
+          const dd = await neu();
+          await nach(dd, { tor: async (q, u, o, ph) => (ph === 'vor' && u.includes('abo_kuendigung_verlaengert_fertig') ? 'fehler' : null) });
+          await ablaufen();
+          await nach(dd);
+          g = await sanft(dd);
+          pruefe('B14 Formular: Absturz vor dem Abschluss -> der naechste Lauf schliesst ab', g.v.stand === 'ausgefuehrt' && g.v.pruefgrund === VG && dd.s.sub.status === 'active' && dd.s.sub.cancel_at === dd.s.ENDE2 && dd.s.posts.length === 1, g);
+          const fertig = await neu();
+          await nach(fertig, { tor: halteBei((u, o) => u.includes('/subscriptions/') && o.method === 'GET', 'vor', async () => { Object.assign(fertig.s.sub, { status: 'canceled' }); }) });
+          pruefe('B14 Formular: Abo schon beendet -> kein_abo wie bisher', (await fertig.vorgaenge())[0].pruefgrund === 'kein_abo');
+          // (4) Periodenbeginn fehlt: nichts schreiben, Betreiber melden
+          for (const [name, e] of [['angemeldet', { aktion: 'kuendigen' }], ['Formular', F]]) {
+            const o = await welt();
+            o.s.ohneStart = true;
+            await o.lauf(e);
+            const v = (await o.vorgaenge())[0];
+            pruefe(`B14 ohne Periodenbeginn, ${name}: nichts geschrieben, gespeichert, gemeldet`, o.s.posts.length === 0 && o.s.sub.status === 'active' && v.stand === 'eingegangen' && v.pruefgrund === 'periode_unlesbar' && anBetreiber(o).length === 1 && anKunde(o).length === 1 && /noch nicht ausgeführt/.test(anKunde(o)[0].text), { v, m: o.s.mails });
+            const q = await neu(e);
+            q.s.ohneStart = true;
+            const n0 = anBetreiber(q).length;
+            await nach(q);
+            pruefe(`B14 ohne Periodenbeginn, ${name}, Wiederholer: nichts geschrieben, gemeldet, Handarbeit`, q.s.posts.length === 0 && q.s.sub.status === 'active' && (await q.vorgaenge())[0].pruefgrund === 'periode_unlesbar' && (await q.vorgaenge())[0].nachhol_ab === null && anBetreiber(q).length === n0 + 1, await q.vorgaenge());
+          }
         }
         const ww = await welt({ dauerTage: 1 });
         await ww.lauf({ aktion: 'kuendigen', zeitpunkt: tagIn(45) }, { tor: ohneStripe });
