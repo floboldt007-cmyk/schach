@@ -307,7 +307,7 @@ function mailWiderruf({ eingang, erstattet, altOffen = 0 }) {
       'Das Abo ist beendet, es wird nichts mehr abgebucht.',
       erstattet != null
         ? `Erstattung: ${euro(erstattet)} über deine Zahlungsart. Für die Tage bis heute bleibt ein anteiliger Betrag (§ 357a Abs. 2 BGB).`
-        : 'Den Betrag abzüglich eines anteiligen Betrags für die Tage bis heute (§ 357a Abs. 2 BGB) erstatten wir über deine Zahlungsart, spätestens 14 Tage nach heute.',
+        : 'Den Betrag abzüglich eines anteiligen Betrags für die Tage bis heute (§ 357a Abs. 2 BGB) erstatten wir über deine Zahlungsart, spätestens 14 Tage nach heute. Haben wir dir zu dieser Zahlung schon etwas erstattet, rechnen wir es an.',
       ...(altOffen ? ['Eine frühere Erstattung steht noch aus. Sie ist bei uns vorgemerkt; frag uns gern, wenn sie nicht ankommt.'] : []),
       '',
       'Das Spiel selbst bleibt für dich gratis.',
@@ -345,14 +345,18 @@ async function kuendige(k, { uid, email, weg, eingabe, vorgang = null, mailFrei 
   if (!z.ok) return fehler(503, 'server');
   if (!z.zeile) return fehler(409, 'kein_abo');
   // Codex #334 Befund 8: lokal 'abgelaufen' heisst nicht beendet (Zahlungsrueckstand past_due). Stripe entscheidet.
-  if (z.zeile.status === 'abgelaufen') {
+  // Kaltreview #354 K1: Das Formular ohne Anmeldung kann jeder abschicken, es darf ein Ende nie nach hinten schieben. Darum
+  // erst lesen; nicht lesbar -> nichts senden, Handpruefung.
+  let sub = null;
+  if (z.zeile.status === 'abgelaufen' || weg === 'formular') {
     const g = await stripe(f, 'GET', `/subscriptions/${z.zeile.abo}`, null, rk);
+    if (weg === 'formular' && g.status !== 404 && (!g.ok || !g.daten)) return { status: 0, hand: true };
     if (!g.ok) {
       if (g.status === 401 || g.status === 403) { log('abo-beenden nicht_eingerichtet stripe ' + g.status); return fehler(503, 'nicht_eingerichtet'); }
       if (g.status === 404) return fehler(409, 'kein_abo');
       return fehler(g.wiederholen ? 503 : 502, 'stripe');
     }
-    const sub = g.daten || {};
+    sub = g.daten || {};
     if (sub.customer !== z.zeile.kunde || ['canceled', 'incomplete_expired'].includes(sub.status)) return fehler(409, 'kein_abo');
   }
   const ein = eingabe || pruefeEingabe({}, t);
@@ -385,9 +389,16 @@ async function kuendige(k, { uid, email, weg, eingabe, vorgang = null, mailFrei 
     if (!a.ok) log('abo-beenden abschluss_fehlt ' + stand);
   };
 
+  let d = null;
+  if (weg === 'formular') {
+    const ende = periode(sub).ende;
+    const bisher = Number(sub.cancel_at) || (sub.cancel_at_period_end ? ende : null);
+    const neu = spaeter ? Number(p.get('cancel_at')) : ende;
+    if (sub.cancel_at_period_end || (bisher && !(neu < bisher))) { d = { ...sub, cancel_at: bisher }; log('abo-beenden formular schon_gekuendigt'); }
+  }
   // Schluessel haengt an den Parametern: ein Doppelklick ist EINE Kuendigung, eine geaenderte Angabe ein neuer Aufruf
   const schluessel = `crownmate-kuendigen-${z.zeile.abo}-${await kurzHash(p.toString())}`;
-  let s = await stripe(f, 'POST', `/subscriptions/${z.zeile.abo}`, p, rk, schluessel);
+  let s = d ? { ok: true, daten: d } : await stripe(f, 'POST', `/subscriptions/${z.zeile.abo}`, p, rk, schluessel);
   if (!s.ok && s.wiederholen) s = await stripe(f, 'POST', `/subscriptions/${z.zeile.abo}`, p, rk, schluessel);
   if (!s.ok) {
     await abschliessen('fehlgeschlagen', null, false, null);
@@ -396,7 +407,7 @@ async function kuendige(k, { uid, email, weg, eingabe, vorgang = null, mailFrei 
     log(`abo-beenden stripe ${s.status || 'netz'} ${s.code || '-'}`);
     return fehler(s.wiederholen ? 503 : 502, 'stripe');
   }
-  const d = s.daten || {};
+  d = s.daten || {};
   if (d.customer !== z.zeile.kunde) { await abschliessen('fehlgeschlagen', null, false, null); log('abo-beenden fremdes_abo'); return fehler(409, 'kein_abo'); }
   const bis = Number(d.cancel_at) || periode(d).ende;
   const wirksam = bis ? bis * 1000 : null;
@@ -491,7 +502,8 @@ async function erstattungenNachholen(k, { uid, ausser = null }) {
     if (s === 'ok') summe += Number(x.betrag_cent);
     else { offen++; if (s === 'hand') hand++; }
   }
-  return { ok: true, anzahl: auftraege.length, offen, hand, summe, abos: auftraege.map((x) => x.abo_id) };
+  const eigen = !!ausser && Array.isArray(o.wert) && o.wert.some((x) => x && x.abo_id === ausser && x.stand === 'offen');
+  return { ok: true, eigen, anzahl: auftraege.length, offen, hand, summe, abos: auftraege.map((x) => x.abo_id) };
 }
 
 async function widerrufe(k, { uid, email }) {
@@ -538,6 +550,7 @@ async function widerrufe(k, { uid, email }) {
   // Vertragsbeginn, vollstaendig paginiert (vorher nur die neuesten zehn). Kann das vor dem Beenden nicht geklaert
   // werden, wird nichts beendet (503, der Kunde versucht es erneut).
   let zahlung = null;
+  let zurueck = false; // eine Zahlung dieses Abos ist schon (teilweise) erstattet (nicht zuordenbar: im Zweifel ja)
   const ab = Math.floor((start - 60 * 60 * 1000) / 1000);
   let nach = null;
   let fertig = false;
@@ -546,9 +559,10 @@ async function widerrufe(k, { uid, email }) {
       + (nach ? `&starting_after=${encodeURIComponent(nach)}` : ''), null, rk);
     if (!c.ok || !c.daten || !Array.isArray(c.daten.data)) { log(`abo-beenden widerruf charges ${c.status || 'netz'}`); return fehler(503, 'stripe'); }
     for (const x of c.daten.data) {
-      if (!x || x.paid !== true || x.status !== 'succeeded' || x.refunded || !MUSTER.ch.test(String(x.id || ''))
+      if (!x || x.paid !== true || x.status !== 'succeeded' || !MUSTER.ch.test(String(x.id || ''))
         || Number(x.created) * 1000 < start - 60 * 60 * 1000) continue;
       const a = await aboDerZahlung(x, rk, f);
+      if (x.refunded) { if (a.fehler || a.abo === z.zeile.abo) zurueck = true; continue; }
       if (a.fehler) { log(`abo-beenden widerruf zahlung_abo ${a.fehler}`); return fehler(503, 'stripe'); }
       if (a.abo === z.zeile.abo) { zahlung = x; break; }
     }
@@ -591,6 +605,12 @@ async function widerrufe(k, { uid, email }) {
 
   let erstattet = betrag;
   let hand = !!(n.ok && n.hand);
+  // Nie einen Nullbetrag melden, wenn bei Stripe schon etwas zurueckging oder ein Auftrag offen ist: Flo prueft
+  if (!betrag && (zurueck || n.eigen || (zahlung && Number(zahlung.amount_refunded) > 0))) {
+    log(`abo-beenden erstattung_handpruefung abo=${z.zeile.abo} betrag_null`);
+    erstattet = null;
+    hand = true;
+  }
   if (betrag > 0 && !schonErledigt) {
     const s = await sicherErstatten(k, z.zeile.abo, erstattungCharge, betrag);
     if (s !== 'ok') erstattet = null;
@@ -704,18 +724,22 @@ export async function verarbeite({ methode, koerper, autorisierung } = {}, umgeb
     await gleichfoermig(takt, async () => {
       if (uid) {
         const konto = typeof z.email === 'string' && MUSTER.email.test(z.email) ? z.email : null;
-        if (z.ausfuehren === false) {
-          // Fund 2: Bremse fuers Ausfuehren. Gespeichert ist die Erklaerung, Flo fuehrt sie von Hand aus.
+        // Gespeichert ist die Erklaerung, Flo fuehrt sie von Hand aus (Bremse, oder Abo bei Stripe nicht lesbar).
+        // 'fehlgeschlagen' gibt einen neuen Versuch frei (24-Stunden-Regel in abo_formular_eingang).
+        const vonHand = async (stand) => {
           log(`abo-beenden formular_handpruefung vorgang=${Number(z.vorgang)}`);
-          if (!konto || z.mail_frei === false) return;
-          const m = mailKuendigung({ erklaerung: ohneLinks(erklaerung), offen: true });
-          const p = await sendeMail(f, umgebung, { an: konto, betreff: m.betreff, text: m.text, idempotenz: `formular-${Number(z.vorgang)}` });
-          await rpc(f, basis, dienst, 'abo_kuendigung_abschliessen', { p_id: Number(z.vorgang), p_stand: 'eingegangen', p_wirksam: null, p_mail: p.ok, p_erklaerung: null });
-          return;
-        }
+          let mail = false;
+          if (konto && z.mail_frei !== false) {
+            const m = mailKuendigung({ erklaerung: ohneLinks(erklaerung), offen: true });
+            mail = (await sendeMail(f, umgebung, { an: konto, betreff: m.betreff, text: m.text, idempotenz: `formular-${Number(z.vorgang)}` })).ok;
+          } else if (stand === 'eingegangen') return;
+          await rpc(f, basis, dienst, 'abo_kuendigung_abschliessen', { p_id: Number(z.vorgang), p_stand: stand, p_wirksam: null, p_mail: mail, p_erklaerung: null });
+        };
+        if (z.ausfuehren === false) return vonHand('eingegangen');
         const a = await kuendige(k, { uid, email: konto, weg: 'formular', eingabe, vorgang: Number(z.vorgang), mailFrei: z.mail_frei !== false });
         log(`abo-beenden formular treffer status=${a.status}`);
-        // Auch ein Fehler vor Stripe gibt einen neuen Versuch frei (24-Stunden-Regel in abo_formular_eingang)
+        if (a.hand) return vonHand('fehlgeschlagen');
+        // Auch ein Fehler vor Stripe gibt einen neuen Versuch frei
         if (a.status !== 200) await rpc(f, basis, dienst, 'abo_kuendigung_abschliessen', { p_id: Number(z.vorgang), p_stand: 'fehlgeschlagen', p_wirksam: null, p_mail: false, p_erklaerung: null });
       } else {
         log('abo-beenden formular ohne_vertrag');

@@ -172,6 +172,8 @@ export function zeigeBeenden({ aktion = 'kuendigen', token = '' } = {}) {
       const teile = [modus === 'widerrufen' ? A('b.okWiderruf', { zeit: zeit(eingang) }) : A('b.okKuendigung', { zeit: zeit(eingang) })];
       if (d.wirksam_zum && modus !== 'widerrufen') teile.push(A('b.wirksam', { datum: tag(d.wirksam_zum) }));
       if (modus === 'widerrufen' && Number.isFinite(d.erstattet_cent) && d.erstattet_cent > 0) teile.push(A('b.erstattet', { betrag: (d.erstattet_cent / 100).toFixed(2).replace('.', sprache() === 'de' ? ',' : '.') }));
+      if (modus === 'widerrufen' && d.erstattet_cent === null) teile.push(A('b.erstattungPruefen'));
+      else if (modus === 'widerrufen' && d.erstattung_offen > 0) teile.push(A('b.erstattungOffen'));
       teile.push(modus === 'formular' ? A('b.formularOk') : d.mail ? A('b.mailOk') : A('b.mailFehlt'));
       stand.textContent = teile.join(' ');
       if (kuendigt && typeof d.erklaerung === 'string' && d.erklaerung) {

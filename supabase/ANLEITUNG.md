@@ -1089,9 +1089,12 @@ Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft. Reihenfolge:
    (zweites, ungekündigtes Abo desselben Kunden) wird nicht automatisch aufgelöst, es erscheint als `konflikt`.
    (e) Eine gescheiterte Erstattung holt nur der nächste Widerruf nach, kein Zeitplan. Regelmäßig nachsehen:
    `select * from public.abo_erstattungen where stand = 'offen';` (Protokoll `erstattung_alt_offen`, `erstattung_handpruefung`). Bei Handprüfung liegt bei
-   Stripe schon ein Refund der Zahlung (oder die Liste war nicht lesbar): im Dashboard die Zahlung ansehen, fehlenden
-   Rest dort erstatten, dann `select public.abo_erstattung_erledigt('<abo_id>', '<refund_id>');`. (f) Nicht
-   ausgeführte Kündigungen (Bremse: einmal je Abo in 24 Stunden, nach Fehlschlag bis 3 Versuche, 100 je Stunde; Protokoll `formular_handpruefung`)
+   Stripe schon ein Refund der Zahlung (oder die Liste war nicht lesbar, oder es bliebe kein Betrag übrig, obwohl schon etwas zurückging; dann evtl. nur das Protokoll, kein Auftrag): im Dashboard die Zahlung ansehen, fehlenden
+   Rest dort erstatten, dann `select public.abo_erstattung_erledigt('<abo_id>', '<refund_id>');`. Ein Refund kann auch NACH
+   „succeeded“ noch scheitern (Auftrag steht dann schon auf `erledigt`): im Stripe-Dashboard regelmäßig nach
+   gescheiterten Refunds sehen und von Hand nachzahlen. (f) Nicht
+   ausgeführte Kündigungen (Bremse: einmal je Abo in 24 Stunden, nach Fehlschlag bis 3 Versuche, 100 je Stunde; Protokoll `formular_handpruefung`;
+   ein Fremder kann mit dem Formular diese Bremse auslösen, die Handprüfung ist dann der Weg; nicht lesbare Abos stehen als `fehlgeschlagen`)
    mindestens täglich nachsehen: `select * from public.abo_vorgaenge where stand in ('eingegangen', 'fehlgeschlagen',
    'ohne_vertrag') order by erstellt_am;`
 6. **Bereitstellen:** `npx supabase functions deploy abo-beenden --no-verify-jwt` (die Function prüft die Anmeldung

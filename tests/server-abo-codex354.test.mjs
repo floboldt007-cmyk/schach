@@ -30,7 +30,7 @@ function netz(o = {}) {
   const f = async (url, opt = {}) => {
     aufrufe.push({ url, methode: opt.method || 'GET', body: opt.body });
     const sub = { id: 'sub_Neu1', customer: 'cus_P1', status: s.subStatus, start_date: START,
-      items: { data: [{ current_period_start: START, current_period_end: ENDE }] }, cancel_at: s.cancelAt || null, cancel_at_period_end: !!s.zumEnde };
+      items: { data: s.ohnePeriode ? [] : [{ current_period_start: START, current_period_end: ENDE }] }, cancel_at: s.cancelAt || null, cancel_at_period_end: !!s.zumEnde };
     if (url === RESEND_API) { if (s.mailDauer) await pause(s.mailDauer); return ant(200, { id: 'mail_x' }); }
     const name = url.startsWith(`${BASIS}/rest/v1/rpc/`) ? url.split('/').pop() : null;
     const d = name ? JSON.parse(opt.body) : null;
@@ -58,11 +58,9 @@ function netz(o = {}) {
         if (s.postFehler) { s.postFehler--; return ant(400, { error: { code: 'x' } }); }
         s.zumEnde = p.get('cancel_at_period_end') === 'true';
         s.cancelAt = s.zumEnde ? ENDE : Number(p.get('cancel_at'));
-        s.wartet = s.wartet || 0;
         return ant(200, { ...sub, cancel_at_period_end: s.zumEnde, cancel_at: s.cancelAt });
       }
       if (s.subFehler) return ant(s.subFehler, {});
-      if (s.vorLesen) await s.vorLesen();
       return ant(200, sub);
     }
     if (url.includes('/v1/charges?')) {
@@ -229,6 +227,9 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
     const n = netz({ cancelAt: ENDE + 60 * 86400 });
     await form(n);
     pruefe('Q5-K1: spaeteres Ende bisher, Formular frueher -> erlaubt (Periodenende)', posts(n) === 1 && n.s.zumEnde === true);
+    const u = netz({ zumEnde: true, ohnePeriode: true });
+    await form(u, { zeitpunkt: SPAET });
+    pruefe('Q5-K1: cancel_at_period_end, Periodenende unbekannt -> nichts an Stripe', posts(u) === 0);
     const m = netz();
     await form(m, { zeitpunkt: SPAET });
     pruefe('Q5-K1: ungekuendigt mit spaeterem Wunschtag -> wie bisher', posts(m) === 1 && m.s.cancelAt > ENDE);
