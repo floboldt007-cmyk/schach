@@ -159,6 +159,7 @@ function beendenNetz(o = {}) {
       if (!vorgemerkt.some((v) => v.abo_id === d.p_abo)) vorgemerkt.push({ abo_id: d.p_abo, charge_id: d.p_charge, betrag_cent: d.p_betrag, stand: 'offen' });
       return antwortVon(200, vorgemerkt.filter((v) => v.abo_id === d.p_abo));
     }
+    if (name === 'abo_erstattung_beanspruchen') return antwortVon(200, vorgemerkt.some((v) => v.abo_id === JSON.parse(opt.body).p_abo && v.stand === 'offen'));
     if (name === 'abo_erstattung_offen') return antwortVon(200, vorgemerkt.filter((v) => v.stand === 'offen'));
     if (name === 'abo_erstattung_erledigt') { const d = JSON.parse(opt.body); vorgemerkt.forEach((v) => { if (v.abo_id === d.p_abo) v.stand = 'erledigt'; }); return antwortVon(204); }
     if (name === 'abo_formular_eingang') return antwortVon(200, [{ vorgang: 7, user_id: s.formularTreffer ? UID : null, email: s.formularTreffer ? MAIL : null }]);
@@ -173,6 +174,7 @@ function beendenNetz(o = {}) {
       return antwortVon(a.status, a.daten || {});
     }
     if (url.startsWith('https://api.stripe.com/v1/charges?')) return s.charges(url);
+    if (url.startsWith('https://api.stripe.com/v1/charges/')) return antwortVon(200, { amount: 3000, amount_refunded: 0 });
     if (url.startsWith('https://api.stripe.com/v1/refunds?')) return antwortVon(200, { data: [] });
     if (url === 'https://api.stripe.com/v1/refunds') return antwortVon(200, { id: 're_' + aufrufe.length });
     return antwortVon(404, {});

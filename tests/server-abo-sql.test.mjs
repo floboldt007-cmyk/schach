@@ -653,6 +653,132 @@ end $$;`);
     pruefe('Q7-W11: Widerruf gesichert, ein Nachweis je Abo, Abschluss, Rechte', r.ok, r.info);
   }
   {
+    // Codex d1dc4bcf Befund 1: der Eingang wird vor der Zahlungssuche gespeichert; die Null kann danach nachkommen
+    const r = await fall('R31', `${ZEILE('sub_R1', 'cus_R1')}
+do $$ declare a bigint; begin
+  a := public.abo_widerruf_eingang('c3333333-3333-4333-8333-333333333333', 'sub_R1', null);
+  update public.abo_vorgaenge set erstellt_am = now() - interval '5 days' where id = a;
+  if public.abo_widerruf_eingang('c3333333-3333-4333-8333-333333333333', 'sub_R1', 0) <> a then raise exception 'FEHLER R31: zweite Zeile'; end if;
+  if (select erstattet_cent from public.abo_vorgaenge where id = a) is distinct from 0 then raise exception 'FEHLER R31: Null nicht nachgetragen'; end if;
+  if (select erstellt_am from public.abo_vorgaenge where id = a) > now() - interval '4 days' then raise exception 'FEHLER R31: Eingang verschoben'; end if;
+  perform public.abo_widerruf_abschliessen(a, now(), 2700, true);
+  perform public.abo_widerruf_eingang('c3333333-3333-4333-8333-333333333333', 'sub_R1', 0);
+  if (select erstattet_cent from public.abo_vorgaenge where id = a) <> 2700 then raise exception 'FEHLER R31: abgeschlossener Betrag ueberschrieben'; end if;
+end $$;`);
+    pruefe('R3-1: Widerruf-Eingang: Zeitpunkt bleibt, Null nachtragbar, Abgeschlossenes unveraendert', r.ok, r.info);
+  }
+  {
+    // Codex d1dc4bcf Befund 2: Sperre je Auftrag zwischen Automatik und Handerstattung
+    const r = await fall('R32', `${ZEILE('sub_R2', 'cus_R2')}
+do $$ declare u uuid := 'c3333333-3333-4333-8333-333333333333'; begin
+  perform public.abo_erstattung_vormerken(u, 'sub_R2', 'ch_R2', 1403);
+  if not public.abo_erstattung_beanspruchen('sub_R2') then raise exception 'FEHLER R32: Automatik bekommt die Sperre nicht'; end if;
+  if not public.abo_erstattung_beanspruchen('sub_R2') then raise exception 'FEHLER R32: zweiter Automatiklauf ausgesperrt (Idempotency-Key deckt ihn)'; end if;
+  if public.abo_erstattung_von_hand('sub_R2') <> 'warten' then raise exception 'FEHLER R32: Handerstattung waehrend der Automatik'; end if;
+  update public.abo_erstattungen set lauf_bis = now() - interval '1 second';
+  if public.abo_erstattung_von_hand('sub_R2') <> 'hand' then raise exception 'FEHLER R32: nach Ablauf gesperrt'; end if;
+  if public.abo_erstattung_von_hand('sub_R2') <> 'hand' then raise exception 'FEHLER R32: wiederholt'; end if;
+  if public.abo_erstattung_beanspruchen('sub_R2') then raise exception 'FEHLER R32: Automatik trotz Hand'; end if;
+  if (select count(*) from public.abo_erstattung_offen(u) o where o.stand = 'hand') <> 1 then raise exception 'FEHLER R32: Handauftrag unsichtbar'; end if;
+  perform public.abo_erstattung_erledigt('sub_R2', 're_R2');
+  if public.abo_erstattung_von_hand('sub_R2') <> 'erledigt' or public.abo_erstattung_beanspruchen('sub_R2') then raise exception 'FEHLER R32: erledigt'; end if;
+  if public.abo_erstattung_von_hand('sub_Fehlt') <> 'unbekannt' or public.abo_erstattung_beanspruchen('sub_Fehlt') then raise exception 'FEHLER R32: unbekannt'; end if;
+  perform public.abo_erstattung_vormerken(u, 'sub_R3', 'ch_R3', 10);
+  perform public.abo_erstattung_pruefen('sub_R3', 're_R3');
+  if (select e.stand || e.refund_id from public.abo_erstattungen e where e.abo_id = 'sub_R3') <> 'pruefenre_R3' or public.abo_erstattung_beanspruchen('sub_R3') then raise exception 'FEHLER R32: pruefen'; end if;
+  if public.abo_erstattung_von_hand('sub_R3') <> 'pruefen' then raise exception 'FEHLER R32: pruefen von Hand'; end if;
+  if has_function_privilege('anon', 'public.abo_erstattung_von_hand(text)', 'execute') or has_function_privilege('authenticated', 'public.abo_erstattung_beanspruchen(text)', 'execute')
+    or has_function_privilege('authenticated', 'public.abo_erstattung_pruefen(text, text)', 'execute') or not has_function_privilege('service_role', 'public.abo_erstattung_beanspruchen(text)', 'execute') then raise exception 'FEHLER R32 Rechte'; end if;
+end $$;`);
+    pruefe('R3-2: Sperre je Auftrag: Automatik, warten, Hand, erledigt, pruefen, Rechte', r.ok, r.info);
+  }
+  {
+    // Codex d1dc4bcf Befund 4: Handpruefungs-Antraege verdraengen die echte Kuendigung nicht, bleiben aber begrenzt
+    const EIN = (tag) => `select * into z from public.abo_formular_eingang('codex@example.invalid', null, 'ordentlich', null, ${tag}, 'x');`;
+    const SPAET = "(now() + interval '400 days')::date";
+    const r = await fall('R34', `${ZEILE('sub_R4', 'cus_R4')}
+do $$ declare z record; n int; t text := ''; begin
+  for n in 1..6 loop ${EIN(SPAET)}
+    t := t || case when z.ausfuehren then 'j' else 'n' end;
+    if z.ausfuehren then perform public.abo_kuendigung_abschliessen(z.vorgang, 'fehlgeschlagen', null, false, null); end if;
+  end loop;
+  if t <> 'jjjnnn' then raise exception 'FEHLER R34: Handpruefung nicht begrenzt (%)', t; end if;
+  ${EIN("(now() + interval '2 days')::date")}
+  if not z.ausfuehren then raise exception 'FEHLER R34: Kuendigung zu einem Tag vor dem Periodenende verdraengt'; end if;
+  ${EIN('null')}
+  if not z.ausfuehren then raise exception 'FEHLER R34: echte Kuendigung zum naechsten Termin verdraengt'; end if;
+  ${EIN('null')}
+  if z.ausfuehren then raise exception 'FEHLER R34: zweite gleiche in 24 Stunden'; end if;
+  ${EIN(SPAET)}
+  if (select count(*) from public.abo_vorgaenge where abo_id = 'sub_R4') <> 10 then raise exception 'FEHLER R34: Erklaerung verloren'; end if;
+end $$;`);
+    pruefe('R3-4: drei spaete Wuensche eines Fremden verdraengen die echte Kuendigung nicht und bleiben begrenzt', r.ok, r.info);
+    const r2 = await fall('R34b', `${ZEILE('sub_R5', 'cus_R5')}
+do $$ declare z record; begin
+  insert into public.abo_vorgaenge (user_id, art, weg, abo_id, mail_gesendet, kuendigung_art, stand, freigegeben, formular_klasse)
+  select null, 'kuendigung', 'formular', 'sub_X' || g, false, 'ordentlich', 'fehlgeschlagen', true, 'spaet' from generate_series(1, 100) g;
+  ${EIN(SPAET)}
+  if z.ausfuehren then raise exception 'FEHLER R34b: Gesamtbremse fuer spaete Wuensche fehlt'; end if;
+  ${EIN('null')}
+  if not z.ausfuehren then raise exception 'FEHLER R34b: 100 spaete Wuensche anderer Abos sperren alle echten Kuendigungen'; end if;
+end $$;`);
+    pruefe('R3-4: auch die Gesamtbremse je Stunde gilt je Klasse', r2.ok, r2.info);
+    const r3 = await fall('R34c', `${ZEILE('sub_R6', 'cus_R6')}
+do $$ declare z record; n int; begin
+  for n in 1..3 loop ${EIN('null')} perform public.abo_kuendigung_abschliessen(z.vorgang, 'fehlgeschlagen', null, false, null); end loop;
+  ${EIN('null')}
+  if z.ausfuehren then raise exception 'FEHLER R34c: vierter Versuch sofort'; end if;
+  update public.abo_vorgaenge set erstellt_am = erstellt_am - interval '61 minutes';
+  ${EIN('null')}
+  if not z.ausfuehren then raise exception 'FEHLER R34c: drei Fehlversuche (Stripe gestoert) sperren einen ganzen Tag'; end if;
+end $$;`);
+    pruefe('R3-4: drei Handpruefungen bei gestoertem Stripe sperren nur eine Stunde, nicht den Tag', r3.ok, r3.info);
+  }
+  {
+    // Codex d1dc4bcf Befund 3 und Verdacht: Rueckweg sichert jeden Bezug und sperrt vor dem Kopieren gegen Schreiben
+    const zur = lies('supabase/abo-codex334-zurueck.sql');
+    const r = await fall('R33', `${ZEILE('sub_R7', 'cus_R7')}
+do $$ declare r text; begin
+  ${BUCHE('evt_r7', 'charge.dispute.created', 'now()', 'sub_R7', 'cus_R7', 'strittig', 'now()', `'{"streit_id":"dp_R7","rechnung_id":"in_R7"}'`)}
+  if r <> 'neu' then raise exception 'FEHLER R33 Aufbau %', r; end if;
+end $$;
+create temp table soll on commit drop as select e.id, e.bezug from public.stripe_ereignisse e where e.bezug is not null;
+${zur}
+do $$ begin
+  if not exists (select 1 from soll) then raise exception 'FEHLER R33 Aufbau leer'; end if;
+  if exists (select s.id, s.bezug from soll s except select k.zeile ->> 'id', k.zeile -> 'bezug' from public.abo_rueckweg_sicherung k where k.tabelle = 'stripe_ereignisse.bezug') then
+    raise exception 'FEHLER R33: Bezug eines verarbeiteten Ereignisses verloren'; end if;
+end $$;`);
+    pruefe('R3-3: Rueckweg sichert ALLE Bezuege (auch verarbeitete Ereignisse)', r.ok, r.info);
+    const kopf = zur.slice(0, zur.indexOf('create table'));
+    const sperre = await fall('R33s', `create table public.abo_rueckweg_sicherung (id bigserial primary key, tabelle text not null, zeile jsonb not null, gesichert_am timestamptz not null default now());
+create table public.r33_gesehen (n int);
+create function public.r33_wache() returns trigger language plpgsql as $f$ begin
+  insert into public.r33_gesehen select count(distinct l.relation) from pg_locks l where l.mode = 'AccessExclusiveLock' and l.granted and l.relation in
+    ('public.abo_erstattungen'::regclass, 'public.abo_zahlungen'::regclass, 'public.abo_streite'::regclass, 'public.stripe_ereignisse'::regclass, 'public.abos'::regclass, 'public.abo_vorgaenge'::regclass);
+  return new; end $f$;
+create trigger r33 before insert on public.abo_rueckweg_sicherung for each row execute function public.r33_wache();
+${ZEILE('sub_R8', 'cus_R8')}
+select public.abo_erstattung_vormerken('c3333333-3333-4333-8333-333333333333', 'sub_R8', 'ch_R8', 1234);
+${zur}
+do $$ begin
+  if not exists (select 1 from public.r33_gesehen) or (select min(n) from public.r33_gesehen) <> 6 then
+    raise exception 'FEHLER R33s: beim Kopieren gesperrt: % von 6 Tabellen', (select min(n) from public.r33_gesehen); end if;
+end $$;`);
+    pruefe('R3-Verdacht: Rueckweg haelt beim Kopieren alle sechs Tabellen gesperrt (kein paralleles Schreiben)', sperre.ok, sperre.info);
+    const block = (zur.match(/do \$\$[\s\S]*?\$\$;/g) || []).find((b) => /lock table/i.test(b)) || '';
+    pruefe('R3-Verdacht: Sperren, Kopieren und Loeschen stehen in EINER Anweisung (gilt auch ohne umschliessende Transaktion)',
+      /lock table/i.test(block) && /insert into public\.abo_rueckweg_sicherung/i.test(block) && /drop table/i.test(block) && /drop column if exists bezug/i.test(block)
+      && !/^(drop table|alter table public\.stripe_ereignisse)/im.test(zur.replace(block, '')));
+    // Befund 5: Anleitung nennt die passende Serverfassung aller drei Functions
+    const anl = lies('supabase/ANLEITUNG.md');
+    for (const [name, text] of [['Kopf der Datei', kopf], ['ANLEITUNG.md', anl.slice(anl.indexOf('5b. **'), anl.indexOf('6. **Bereitstellen:** `npx supabase functions deploy abo-beenden'))]]) {
+      pruefe(`R3-5: ${name} nennt fuer den Rueckweg Commit und alle drei Functions`, /8aa982dfdf8c4ffb88f53189b79594255e5493f9/.test(text)
+        && ['stripe-webhook', 'abo-kasse', 'abo-beenden'].every((x) => text.includes(`functions deploy ${x}`)));
+    }
+    pruefe('R3-2: ANLEITUNG verlangt vor jeder Handerstattung die Sperre und nennt das Restfenster', /abo_erstattung_von_hand\('<abo_id>'\)/.test(anl) && /Restfenster/.test(anl));
+  }
+  {
     // Rueckweg: offene Erstattung (Geld des Kunden) wird vor dem Loeschen dauerhaft gesichert
     let zurueck = '';
     try { zurueck = lies('supabase/abo-codex334-zurueck.sql'); } catch (e) { /* unten rot */ }

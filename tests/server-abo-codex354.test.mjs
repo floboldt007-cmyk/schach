@@ -1,7 +1,7 @@
 // Codex-Proben an #354 (02.12.2026, Kopf 7d20af8e, Vault "Codex-Pruefung Abo 354"): Server-Logik der Punkte 6, 7, 9 (und Q3 C, D)
 // und P6 (Freitext). Die Datenbank-Punkte stehen in tests/server-abo-sql.test.mjs ("#354-..."). Laeuft ohne Netz, ohne Deno:
 //   node tests/server-abo-codex354.test.mjs
-import { verarbeite as beenden, kuendigungsParameter, TAG_MS } from '../supabase/functions/_gemeinsam/abo-beenden.js';
+import { verarbeite as beenden, kuendigungsParameter, erstattungCent, TAG_MS } from '../supabase/functions/_gemeinsam/abo-beenden.js';
 import { RESEND_API } from '../supabase/functions/_gemeinsam/mail.js';
 
 let ok = 0;
@@ -44,10 +44,18 @@ function netz(o = {}) {
       if (s.eingangFehler) return ant(503, {});
       let w = s.widerrufe.find((x) => x.abo_id === d.p_abo);
       if (!w) { w = { id: s.vorgang++, abo_id: d.p_abo, erstattet_cent: d.p_erstattet, erstellt_am: new Date(T0 - 3600000).toISOString(), stand: 'eingegangen' }; s.widerrufe.push(w); }
+      if (w.stand === 'eingegangen') w.erstattet_cent = w.erstattet_cent ?? d.p_erstattet;
       return ant(200, w.id);
     }
     if (name === 'abo_widerruf_abschliessen') { s.widerrufe.forEach((x) => { if (x.id === d.p_id) Object.assign(x, { stand: 'ausgefuehrt', erstattet_cent: d.p_erstattet, mail: d.p_mail }); }); return ant(204); }
-    if (name === 'abo_erstattung_offen') return ant(200, auftraege.filter((x) => x.stand === 'offen'));
+    if (name === 'abo_erstattung_offen') return ant(200, auftraege.filter((x) => ['offen', 'hand'].includes(x.stand)));
+    if (name === 'abo_erstattung_beanspruchen') {
+      if (s.claimFehler) return ant(s.claimFehler, {});
+      const x = auftraege.find((y) => y.abo_id === d.p_abo && y.stand === 'offen');
+      if (x) x.lauf = true;
+      return ant(200, !!x);
+    }
+    if (name === 'abo_erstattung_pruefen') { auftraege.forEach((x) => { if (x.abo_id === d.p_abo) x.stand = 'pruefen'; }); return ant(204); }
     if (name === 'abo_erstattung_vormerken') {
       if (!auftraege.some((x) => x.abo_id === d.p_abo)) auftraege.push({ abo_id: d.p_abo, charge_id: d.p_charge, betrag_cent: d.p_betrag, stand: 'offen' });
       return ant(200, auftraege.filter((x) => x.abo_id === d.p_abo));
@@ -80,23 +88,31 @@ function netz(o = {}) {
       return ant(200, sub);
     }
     if (url.includes('/v1/charges?')) {
-      return ant(200, { data: [{ id: 'ch_Neu1', paid: true, status: 'succeeded', amount: 3000, amount_refunded: 0, ...s.zahlung, created: START + 5, subscription: 'sub_Neu1' }], has_more: false });
+      return s.chargesFehler ? ant(503, {}) : ant(200, { data: [...(s.spaeteZahlung ? [s.spaeteZahlung] : []), { id: 'ch_Neu1', paid: true, status: 'succeeded', amount: 3000, amount_refunded: 0, ...s.zahlung, created: START + 5, subscription: 'sub_Neu1' }], has_more: false });
     }
-    if (url.includes('/v1/refunds?')) return s.refundsFehler ? ant(503, {}) : ant(200, { data: s.refunds, has_more: !!s.mehr });
+    if (url.includes('/v1/charges/')) return s.chargeFehler ? ant(503, {}) : ant(200, { id: url.split('/').pop(), amount: s.chargeBetrag || 3000, amount_refunded: s.schonZurueck || 0 });
+    if (url.includes('/v1/refunds?')) {
+      if (s.refundsFehler) return ant(503, {});
+      const data = [...s.refunds];
+      if (s.nachListe) s.nachListe(s, auftraege);
+      return ant(200, { data, has_more: !!s.mehr });
+    }
     if (url.endsWith('/v1/refunds')) {
       const schluessel = opt.headers['Idempotency-Key'];
       const p = new URLSearchParams(opt.body);
       if (p.get('charge') === 'ch_Alt1' && s.altFehler) return ant(503, {});
       await pause(5);
+      if (s.vorPost) s.vorPost(s);
       if (!s.gezahlt.has(schluessel)) s.gezahlt.set(schluessel, Number(p.get('amount')));
-      return ant(200, { id: 're_1', status: s.neuStatus || 'succeeded' });
+      return ant(200, { id: 're_1', status: s.neuStatus || 'succeeded',
+        charge: p.get('expand[]') === 'charge' ? { id: p.get('charge'), amount_refunded: (s.schonZurueck || 0) + Number(p.get('amount')) } : p.get('charge') });
     }
     return ant(404, {});
   };
   const log = [];
-  const lauf = (daten, { anon = false, hintergrund, warte } = {}) => beenden(
+  const lauf = (daten, { anon = false, hintergrund, warte, jetzt = T0 } = {}) => beenden(
     { methode: 'POST', koerper: JSON.stringify(daten), autorisierung: anon ? '' : `Bearer ${JWT}` }, UMG,
-    { fetch: f, jetzt: T0, zufall: (b) => b.fill(7), hintergrund, warte, protokoll: (z) => log.push(z) });
+    { fetch: f, jetzt, zufall: (b) => b.fill(7), hintergrund, warte, protokoll: (z) => log.push(z) });
   return { s, aufrufe, auftraege, lauf, log, mails: () => aufrufe.filter((a) => a.url === RESEND_API).map((a) => JSON.parse(a.body)),
     refunds: () => aufrufe.filter((a) => a.url.endsWith('/v1/refunds')).map((a) => new URLSearchParams(a.body).get('charge')) };
 }
@@ -422,6 +438,112 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
   const d = netz();
   await Promise.all([d.lauf(W), d.lauf(W)]);
   pruefe('Q7-W11/W12: zwei gleichzeitige Widerrufe -> ein Nachweis', d.s.widerrufe.length === 1);
+}
+
+// Codex d1dc4bcf Befund 1: rechtzeitig gespeicherter Widerruf wird nach Fristende weitergefuehrt (Eingang am Server zaehlt)
+{
+  const W = { aktion: 'widerrufen' };
+  const SPAET = { jetzt: START * 1000 + 17 * TAG_MS };
+  for (const status of [503, 500]) {
+    const n = netz({ delOhneWirkung: status });
+    const a = await n.lauf(W);
+    n.s.delOhneWirkung = null;
+    const b = await n.lauf(W, SPAET);
+    const c = await n.lauf(W, SPAET);
+    pruefe(`R3-1: rechtzeitig gespeichert, Beenden scheitert (${status}), nach Fristende -> beendet, einmal erstattet (Betrag vom Eingang), Nachweis und Mail mit Eingang`,
+      a.status === 503 && b.status === 200 && json(b).erstattet_cent === 2700 && json(b).eingang === n.s.widerrufe[0].erstellt_am && n.s.subStatus === 'canceled'
+      && n.s.gezahlt.size === 1 && n.s.widerrufe.length === 1 && n.s.widerrufe[0].stand === 'ausgefuehrt' && n.mails().length === 1 && c.status === 409,
+      { a: a.status, b, w: n.s.widerrufe, c: c.status });
+  }
+  {
+    const n = netz({ chargesFehler: true });
+    const a = await n.lauf(W);
+    n.s.chargesFehler = false;
+    const b = await n.lauf(W, SPAET);
+    pruefe('R3-1: schon die Zahlung war nicht lesbar -> Erklaerung trotzdem gespeichert, nach Fristende weiter', a.status === 503 && n.s.subStatus === 'canceled' && b.status === 200, { a, b });
+    pruefe('R3-1: ohne Vormerkung zaehlt der Eingang fuer den anteiligen Betrag, nicht der zweite Klick',
+      json(b).erstattet_cent === erstattungCent({ bezahlt: 3000, periodeStart: START, periodeEnde: ENDE, jetztS: (T0 - 3600000) / 1000 }), json(b));
+  }
+  {
+    const n = netz();
+    const a = await n.lauf(W, SPAET);
+    pruefe('R3-1: nie erklaert, nach Fristende -> weiter 409, nichts gespeichert, nichts beendet', a.status === 409 && json(a).fehler === 'frist_vorbei' && n.s.widerrufe.length === 0 && n.s.subStatus === 'active');
+    const zu = netz({ widerrufe: [{ id: 3, abo_id: 'sub_Neu1', erstattet_cent: null, erstellt_am: new Date(SPAET.jetzt - 3600000).toISOString(), stand: 'eingegangen' }] });
+    pruefe('R3-1: gespeichert, aber Eingang erst nach der Frist -> 409', (await zu.lauf(W, SPAET)).status === 409 && zu.s.subStatus === 'active');
+    const les = netz({ lesenFehler: true });
+    pruefe('R3-1: gespeicherte Erklaerung nicht lesbar -> 503 statt "Frist vorbei"', (await les.lauf(W, SPAET)).status === 503 && les.s.subStatus === 'active');
+  }
+  {
+    // Die Frist lief am Eingang noch, die Speicherzeit der Datenbank liegt Sekunden dahinter
+    const grenze = START * 1000 + 15 * TAG_MS;
+    const n = netz({ widerrufe: [{ id: 3, abo_id: 'sub_Neu1', erstattet_cent: null, erstellt_am: new Date(grenze + 4000).toISOString(), stand: 'eingegangen' }] });
+    pruefe('R3-1: Eingang in der letzten Sekunde, Speicherzeit knapp danach -> gilt', (await n.lauf(W, { jetzt: grenze + TAG_MS })).status === 200 && n.s.subStatus === 'canceled');
+  }
+  {
+    const n = netz({ delOhneWirkung: 503 });
+    await n.lauf(W);
+    n.s.delOhneWirkung = null;
+    n.s.spaeteZahlung = { id: 'ch_Folge1', paid: true, status: 'succeeded', amount: 3000, amount_refunded: 0, created: START + 31 * 86400, subscription: 'sub_Neu1' };
+    const b = await n.lauf(W, { jetzt: START * 1000 + 32 * TAG_MS });
+    pruefe('R3-1: nach dem Eingang wurde noch abgebucht -> erste Zahlung erstattet, Folgezahlung sichtbar zur Handpruefung, nie "fertig" gemeldet',
+      b.status === 200 && json(b).handpruefung === true && json(b).erstattet_cent === null && n.refunds().join() === 'ch_Neu1' && n.s.subStatus === 'canceled'
+      && n.log.some((z) => /erstattung_handpruefung abo=sub_Neu1 zahlung_nach_widerruf/.test(z)), { b, r: n.refunds(), l: n.log });
+  }
+}
+// Codex d1dc4bcf Befund 2: Handerstattung und Automatik zahlen nie beide
+{
+  const W = { aktion: 'widerrufen' };
+  const ALT = { abo_id: 'sub_Alt1', charge_id: 'ch_Alt1', betrag_cent: 1403, stand: 'offen' };
+  // Flo haelt sich an die Anleitung: erst abo_erstattung_von_hand, zahlen nur bei 'hand'
+  const vonHand = (s, au) => {
+    const x = au.find((y) => y.abo_id === 'sub_Alt1');
+    if (x.lauf) return;
+    x.stand = 'hand';
+    s.refunds.push({ id: 're_hand', amount: 1403, status: 'succeeded', metadata: {} });
+    s.schonZurueck = 1403;
+  };
+  const summe = (n) => [...n.s.gezahlt.values()].reduce((a, b) => a + b, 0) + n.s.refunds.reduce((a, b) => a + b.amount, 0);
+  {
+    const n = netz({ vorgemerkt: [ALT], subStatus: 'canceled', refunds: [], nachListe: vonHand });
+    const a = await n.lauf(W);
+    pruefe('R3-2: Automatik hat die leere Liste gelesen, dann Handerstattung nach Anleitung -> genau einmal 1403', summe(n) === 1403 && a.status === 200, { s: summe(n), a });
+  }
+  {
+    const n = netz({ vorgemerkt: [{ ...ALT, stand: 'hand' }], subStatus: 'canceled', refunds: [] });
+    const a = await n.lauf(W);
+    pruefe('R3-2: Auftrag in Flos Hand -> Automatik zahlt nie, 200 mit Handpruefung', a.status === 200 && json(a).handpruefung === true && json(a).erstattet_cent === null && n.s.gezahlt.size === 0 && n.auftraege[0].stand === 'hand', a);
+  }
+  {
+    // Nicht nach Anleitung (Dashboard ohne Sperre) zwischen Liste und Charge: der frisch gelesene Rest bremst
+    const n = netz({ vorgemerkt: [ALT], subStatus: 'canceled', refunds: [], nachListe: (s) => { s.schonZurueck = 1403; } });
+    const a = await n.lauf(W);
+    pruefe('R3-2: Charge direkt vor dem Refund neu gelesen, schon etwas zurueck -> nichts zahlen, Handpruefung', n.s.gezahlt.size === 0 && json(a).handpruefung === true && n.auftraege[0].stand === 'offen', a);
+    const m = netz({ vorgemerkt: [ALT], subStatus: 'canceled', chargeBetrag: 1000 });
+    await m.lauf(W);
+    pruefe('R3-2: Auftrag groesser als der Rest der Zahlung -> nichts zahlen', m.s.gezahlt.size === 0);
+    const o = netz({ vorgemerkt: [ALT], subStatus: 'canceled', chargeFehler: true });
+    await o.lauf(W);
+    pruefe('R3-2: Charge nicht lesbar -> nichts zahlen', o.s.gezahlt.size === 0 && o.auftraege[0].stand === 'offen');
+    for (const claimFehler of [503, 404]) {
+      const p = netz({ vorgemerkt: [ALT], subStatus: 'canceled', claimFehler });
+      await p.lauf(W);
+      pruefe(`R3-2: Sperre nicht zu bekommen (${claimFehler}) -> nichts zahlen`, p.s.gezahlt.size === 0 && p.auftraege[0].stand === 'offen');
+    }
+  }
+  {
+    // Restfenster (Stripe hat keine Sperre): Dashboard ohne Sperre zwischen letztem Lesen und Refund -> wenigstens sichtbar
+    const n = netz({ vorgemerkt: [ALT], subStatus: 'canceled', vorPost: (s) => { s.schonZurueck = 1403; } });
+    const a = await n.lauf(W);
+    pruefe('R3-2: Restfenster getroffen -> nicht still erledigt, sondern stand pruefen, Protokoll, Handpruefung', n.auftraege[0].stand === 'pruefen'
+      && json(a).handpruefung === true && n.log.some((z) => /erstattung_doppelt_pruefen abo=sub_Alt1/.test(z)), { a, au: n.auftraege, l: n.log });
+  }
+  {
+    const n = netz();
+    await n.lauf(W);
+    const i = (re, m) => n.aufrufe.findIndex((x) => re.test(x.url) && (!m || x.methode === m));
+    pruefe('R3-2: Reihenfolge Sperre, Refund-Liste, Charge, Refund', i(/beanspruchen$/) > 0 && i(/beanspruchen$/) < i(/v1\/refunds\?/)
+      && i(/v1\/refunds\?/) < i(/v1\/charges\/ch_/) && i(/v1\/charges\/ch_/) < i(/v1\/refunds$/, 'POST'));
+  }
 }
 
 console.log(`\n${ok}/${gesamt} bestanden`);

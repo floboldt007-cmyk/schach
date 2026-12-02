@@ -60,6 +60,7 @@ function netz(o = {}) {
     if (url === `${BASIS}/rest/v1/rpc/abo_kuendigung_eingang`) return antwort(s.eingang ?? 200, 7);
     if (url === `${BASIS}/rest/v1/rpc/abo_kuendigung_abschliessen`) return antwort(204, null);
     if (url === `${BASIS}/rest/v1/rpc/abo_erstattung_vormerken`) return antwort(200, []);
+    if (url === `${BASIS}/rest/v1/rpc/abo_erstattung_beanspruchen`) return antwort(200, true);
     if (url === `${BASIS}/rest/v1/rpc/abo_erstattung_offen`) return antwort(200, []);
     if (url === `${BASIS}/rest/v1/rpc/abo_erstattung_erledigt`) return antwort(204, null);
     if (url === `${BASIS}/rest/v1/rpc/abo_link_anlegen`) return antwort(200, s.linkAnlegen);
@@ -73,6 +74,7 @@ function netz(o = {}) {
       return antwort(a.status, a.daten || {});
     }
     if (url.startsWith('https://api.stripe.com/v1/charges?')) return antwort(s.charges.status, s.charges.daten);
+    if (url.startsWith('https://api.stripe.com/v1/charges/')) return antwort(200, { amount: 3000, amount_refunded: 0 });
     if (url.startsWith('https://api.stripe.com/v1/refunds?')) return antwort(200, { data: [] });
     if (url === 'https://api.stripe.com/v1/refunds') return antwort(s.erstattung.status, s.erstattung.daten);
     if (url === 'https://api.stripe.com/v1/invoices/in_Probe1') return antwort(200, { id: 'in_Probe1', parent: { subscription_details: { subscription: 'sub_Probe1' } } });
