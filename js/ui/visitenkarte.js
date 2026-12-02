@@ -38,9 +38,12 @@ if (typeof document !== 'undefined' && !document.querySelector('link[data-css="v
 }
 const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+// Sonder-Banner (T-054): nur mit Sonderstueck, Beleg in banner_besitz mit quelle 'sonder' (supabase/erfinder-banner-schema.sql
+// karte_sonder_banner); nie vergebbar, in der Sammlung nur sichtbar, wenn es dem Konto gehoert
+export const SONDER_BANNER = Object.freeze(['erfinder-blatt-0']);
 // Banner, die Menschen tragen koennen (Vorrat assets/banner/vorrat.json ohne Shop: kaufen kommt spaeter, Konzept 5c)
 export const MENSCHEN_BANNER = Object.freeze(['start', 'saison-holz', 'saison-bronze', 'saison-silber', 'saison-gold', 'saison-diamant',
-  'saison-krone', 'erfolg-raetselmeister', 'erfolg-seriensieger', 'erfolg-turmbezwinger']);
+  'saison-krone', 'erfolg-raetselmeister', 'erfolg-seriensieger', 'erfolg-turmbezwinger', ...SONDER_BANNER]);
 export const BOT_BANNER = Object.freeze(['bot-schaltkreis', 'bot-zahnwerk', 'bot-datenstrom']);
 const BEKANNT = new Set([...MENSCHEN_BANNER, ...BOT_BANNER]);
 

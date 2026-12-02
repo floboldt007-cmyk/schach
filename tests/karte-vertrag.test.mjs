@@ -10,7 +10,8 @@ import { FAMILIEN, TALER_JE_STUFE, STUFEN } from '../js/pakete/sammlung/stufen.j
 import { ERFOLGS_TITEL, KOENNEN_TITEL, titelListe } from '../js/pakete/sammlung/titel.js';
 import { MOTIVE, NUR_ERFINDER, GRUENDE, RAHMEN } from '../js/profil.js';
 import { KARTE_MOTIVE, KARTE_RAHMEN, KARTE_SONDER_RAHMEN } from '../js/karte.js';
-import { MENSCHEN_BANNER, BOT_BANNER } from '../js/ui/visitenkarte.js';
+import { MENSCHEN_BANNER, BOT_BANNER, SONDER_BANNER } from '../js/ui/visitenkarte.js';
+import { BANNER } from '../js/pakete/sammlung/erfinder.js';
 import { ERFINDER } from '../js/sonderstuecke.js';
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -77,7 +78,17 @@ pruefe('karte-schema.sql: Fassung gleich dem Rueckweg (die alte Liste)', konstan
   pruefe('sonder.rahmen = KARTE_SONDER_RAHMEN, je mit dem Erfinder-Banner', gleich(sonder('rahmen').map((x) => x[0]), KARTE_SONDER_RAHMEN) && sonder('rahmen').every((x) => x[1] === ERFINDER.banner), sonder('rahmen'));
   const liga = liste('liga_banner');
   const gold = FAMILIEN.filter((f) => f.gold.banner).map((f) => f.gold.banner);
-  pruefe('Banner der Menschen = Start + Liga + Gold-Erfolge', gleich(MENSCHEN_BANNER, ['start', ...liga, ...gold]), MENSCHEN_BANNER);
+  // T-054: Sonder-Banner (Beleg in banner_besitz mit quelle 'sonder', supabase/erfinder-banner-schema.sql karte_sonder_banner)
+  const sonderSql = ohneKommentare(lies('supabase/erfinder-banner-schema.sql'));
+  const sonderBanner = [...((sonderSql.match(/function public\.karte_sonder_banner\(\)[\s\S]*?jsonb_build_object\(([^)]*)\)/) || [])[1] || '')
+    .matchAll(/'([^']+)',\s*'([^']+)'/g)].map((x) => [x[1], x[2]]);
+  pruefe('SONDER_BANNER = Banner aus karte_sonder_banner, Stueck = ERFINDER.banner',
+    gleich(SONDER_BANNER, sonderBanner.map((x) => x[1])) && sonderBanner.every((x) => x[0] === ERFINDER.banner) && sonderBanner.length === 1, sonderBanner);
+  pruefe('Banner der Menschen = Start + Liga + Gold-Erfolge + Sonder-Banner', gleich(MENSCHEN_BANNER, ['start', ...liga, ...gold, ...SONDER_BANNER]), MENSCHEN_BANNER);
+  pruefe('Sonder-Banner stehen nicht in karte_konstanten (Verwaltung kann sie nicht vergeben)', SONDER_BANNER.every((b) => !k.includes(`'${b}'`) || KARTE_SONDER_RAHMEN.includes(b)));
+  // die Datei ist das Bild "Blatt 0" aus js/pakete/sammlung/erfinder.js, zeichengleich bis auf xmlns statt class/aria
+  const blatt = BANNER.replace(' class="er-banner-bild" aria-hidden="true"', '').replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ') + '\n';
+  pruefe('assets/banner/erfinder-blatt-0.svg = BANNER aus erfinder.js', (() => { try { return lies('assets/banner/erfinder-blatt-0.svg') === blatt; } catch (e) { return false; } })());
   pruefe('Keine Saison-Ende-Vergabe aus dem Kronen-Archiv (Konzept 5a)', !/insert into public\.banner_besitz[^;]*kronen_archiv/.test(sql));
   pruefe('Liga-Banner-Gutschrift ohne Recht fuer das Geraet', /create or replace function public\.karte_banner_gutschreiben\(/.test(sql)
     && !/grant[^;]*karte_banner_gutschreiben/.test(sql));
