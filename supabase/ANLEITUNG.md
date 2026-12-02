@@ -619,6 +619,30 @@ Zeit. Dieselbe Datei bringt dafür eine neue Spalte (`fertig_am`) und eine neue 
 Duelle bleiben, wie sie sind. Die Spalte `fertig_am` bleibt stehen, sie stört die alten Fassungen nicht. Die App
 spielt ohne die neue Funktion weiter wie bisher (dann wartet sie wieder auf das Ende beider Uhren).
 
+## Rätsel-Duell merkt sich gesehene Rätsel (Stand 29.11.2026, vorbereitet, noch nicht eingespielt)
+
+Bisher konnte dasselbe Rätsel in mehreren Duellen hintereinander kommen. Jetzt merkt sich der Server je Konto, welche
+Rätsel es im Duell gezeigt bekam, und wählt für ein neues Duell zuerst Rätsel, die keiner der beiden Spieler kennt.
+Sind im passenden Schwierigkeitsbereich alle schon bekannt, kommt das, was am längsten her ist. Ein Duell bricht
+dadurch nie ab, und beide Spieler bekommen weiter dieselben Rätsel.
+
+1. **SQL Editor** → den ganzen Inhalt von `supabase/raetsel-duell-gesehen-schema.sql` → **Run**. Die Datei kommt
+   **nach** `raetsel-duell-schema.sql` und lässt sich gefahrlos zweimal einspielen.
+   Sie bringt die Datenauskunft (`meine_daten`) gleich mit, `daten-schema.sql` muss nicht noch einmal laufen.
+2. Prüfen: den ganzen Inhalt von `supabase/raetsel-duell-gesehen-rls-test.sql` ausführen. Erwartung: kein `FEHLER:`,
+   Ende mit `ROLLBACK`.
+
+**Wichtig:** Läuft `raetsel-duell-schema.sql` noch einmal, danach `raetsel-duell-gesehen-schema.sql` wieder
+einspielen. Sonst wählen neue Duelle wieder ohne Gedächtnis.
+
+**Datenschutz:** Gespeichert wird je Konto nur die Kennung des Rätsels und der Zeitpunkt, an dem es zuletzt im Duell
+gezeigt wurde. Lesen darf jedes Konto nur seine eigenen Zeilen, schreiben nur der Server. Die Zeilen gehen mit dem
+Konto (Löschung über `auth.users`) und stehen in der Datenauskunft unter `raetsel_duell.gesehen`.
+
+**Rückweg:** `supabase/raetsel-duell-gesehen-zurueck.sql` stellt `duell_anlegen` und `duell_beitreten` wortgleich
+wieder her und entfernt den Trigger und die neue Funktion. Die Tabelle `duell_gesehen` bleibt stehen (kein
+Datenverlust), wer sie wirklich entfernen will, steht als Befehl in der Datei.
+
 ## Pionier-Titel für die ersten 100 Konten (Stand 01.11.2026)
 
 Flo: „Die ersten 100 Spieler bekommen einen Titel freigeschaltet.“ Die Datei `supabase/pionier-schema.sql` gibt den
