@@ -100,7 +100,7 @@
       "text": "Kräftiges Blau mit winzigen Sternen.",
       "datei": "assets/shop/bretter/mitternacht.svg",
       "hell": "#C9CFE6",
-      "dunkel": "#46549B",
+      "dunkel": "#4958A2",
       "rand": "#12152B"
     },
     {
@@ -172,7 +172,7 @@
       "text": "Nordlicht zieht als Schleier um das Brett.",
       "datei": "assets/shop/bretter/aurora.svg",
       "hell": "#E8F1F7",
-      "dunkel": "#375994",
+      "dunkel": "#3A5D9B",
       "rand": "#0D1626"
     },
     {
@@ -184,7 +184,7 @@
       "text": "Sonder-Brett: Karminrot und Gold mit Kronen im Feld.",
       "datei": "assets/shop/bretter/kronsaal.svg",
       "hell": "#F3E3B6",
-      "dunkel": "#A52A3E",
+      "dunkel": "#AD2C41",
       "rand": "#B8862B"
     },
     {

@@ -52,7 +52,8 @@
 //   klang.stille()                alle laufenden Stimmen sanft beenden
 //   klang.setzeOrt(ort)           'spiel' | 'lobby' | null (R26); sonst setzt ihn app:screen ueber ortVonScreen.
 //                                 In der Lobby klingt immer LOBBY_PAKET (arcade), die Wahl gilt nur im Spiel;
-//                                 null (noch kein Screen, Node) = die Wahl gilt ueberall -> aktives Paket
+//                                 null (noch kein Screen, Node) = die Wahl gilt ueberall -> aktives Paket.
+//                                 Bedienklaenge (klick, zurueck, schalter, wechsel) immer LOBBY_PAKET (T-025)
 //   ortVonScreen(name, params)    -> 'spiel' | 'lobby' (rein)
 //   klang.vorrat()                { paket, gewaehlt, ort, aktiv, dateien, dekodiert, fehlt, laedt, fremd, stimmen,
 //                                 master, kontext } (Zustand fuer Einstellungen und Tests); paket = gewaehltes und
@@ -324,6 +325,10 @@ export function ortVonScreen(name, params = {}) {
   return SPIEL_SCREENS.has(name) ? 'spiel' : 'lobby';
 }
 const ortsPaket = () => (ort === 'lobby' && paket ? LOBBY_PAKET : paket);
+// T-025 (Flo 24.11.2026, "Arcade-Klick ueberall: Ja"): die Bedienklaenge (Gruppe bedienung: klick, zurueck, schalter,
+// wechsel) kommen auch im Spiel (Partie, Lektion, Raetsel, Analyse) aus LOBBY_PAKET; das gewaehlte Set gilt dort nur fuer
+// die Spielklaenge. Derselbe Weg wie die Lobby: die arcade-Datei kommt bei Bedarf in fremd (ohne Netz geschuetzt, ladeEine)
+const paketFuer = (info) => (info && info.gruppe === 'bedienung' && paket ? LOBBY_PAKET : ortsPaket());
 let generation = 0;
 let ladeLauf = null;       // { gen, promise }
 let vorladenAn = false;
@@ -545,6 +550,21 @@ function vorladen() {
   return lauf.promise;
 }
 
+// Abruf fuer ladeEine (T-025 Kaltreview #324): ohne Netz nur aus dem Cache (holeOhneNetz), und ein Netzfehler zaehlt als
+// "spaeter nochmal" statt als fehlende Datei. Nur eine Antwort des Servers ohne ok (z. B. 404) oder eine kaputte Datei
+// wird als null gemerkt.
+const NETZFEHLER = Symbol('netzfehler');
+function holeEine(adresse) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false && typeof caches !== 'undefined') return holeOhneNetz(adresse);
+  // catch hinter dem then: auch ein Abbruch des Datenstroms NACH dem Antwortkopf (r.arrayBuffer() verworfen) ist ein
+  // Netzfehler (Nachpruefung db zu #324), sonst bliebe der verworfene Abruf fuer immer in fremdLaden
+  return fetch(adresse).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => NETZFEHLER);
+}
+const wartetOnline = new Set();   // Schluessel, die beim Ereignis online noch einmal geholt werden
+// nach einem Netzfehler hoechstens alle NEU_VERSUCH_MS ein neuer Abruf, sonst holte jeder Klick die Datei ins Leere
+const NEU_VERSUCH_MS = 10000;
+const netzSperre = new Map();     // Schluessel -> Zeitpunkt, ab dem wieder geholt wird
+
 // eine Datei bei Bedarf holen (Probe, klangProbe); das aktive Paket landet im normalen Vorrat
 function ladeEine(p, datei) {
   if (!paketVon(p) || !umgebung()) return Promise.resolve(null);
@@ -552,15 +572,31 @@ function ladeEine(p, datei) {
   const schl = p + '/' + datei;
   if (p !== paket && fremd.has(schl)) return Promise.resolve(fremd.get(schl));
   if (fremdLaden.has(schl)) return fremdLaden.get(schl);
+  if (netzSperre.has(schl) && Date.now() < netzSperre.get(schl)) return Promise.resolve(null);
+  netzSperre.delete(schl);
   const gen = generation;
-  const pr = hole(url(p, datei)).then((d) => (d ? dekodiere(d) : null)).then((b) => {
+  const pr = holeEine(url(p, datei)).then((d) => (d === OHNE_NETZ || d === NETZFEHLER ? d : d ? dekodiere(d) : null)).then((b) => {
     fremdLaden.delete(schl);
+    if (b === OHNE_NETZ || b === NETZFEHLER) {
+      // nicht als fehlend merken: ein Klang nach NEU_VERSUCH_MS fragt wieder; wieder online wird die Datei sofort geholt
+      if (b === NETZFEHLER) netzSperre.set(schl, Date.now() + NEU_VERSUCH_MS);
+      if (!wartetOnline.has(schl) && typeof addEventListener === 'function') {
+        wartetOnline.add(schl);
+        addEventListener('online', () => { wartetOnline.delete(schl); netzSperre.delete(schl); ladeEine(p, datei).catch(() => {}); }, { once: true });
+      }
+      return null;
+    }
     if (p === paket && gen === generation) {
       if (b) puffer.set(datei, b);
     } else if (p !== paket) {
       fremd.set(schl, b);
     }
     return b;
+  }).catch(() => {
+    // jeder andere Fehler (z. B. beim Dekodieren): nie haengen lassen, neuer Versuch fruehestens nach NEU_VERSUCH_MS
+    fremdLaden.delete(schl);
+    netzSperre.set(schl, Date.now() + NEU_VERSUCH_MS);
+    return null;
   });
   fremdLaden.set(schl, pr);
   return pr;
@@ -635,15 +671,19 @@ function quelle(name, args, opt, { weiter = true, tiefe = 0 } = {}) {
   if (r) return { art: 'register', fn: r.fn, args };
   const info = KATALOG[name];
   if (info) {
-    const p = opt.paket && paketVon(opt.paket) ? opt.paket : ortsPaket();
+    const p = opt.paket && paketVon(opt.paket) ? opt.paket : paketFuer(info);
     if (p) {
       const datei = variante(name, info, opt, weiter);
-      const b = p === paket ? puffer.get(datei) : fremd.get(p + '/' + datei);
+      let b = p === paket ? puffer.get(datei) : fremd.get(p + '/' + datei);
+      let von = p;
       // Lobby-Klang noch nicht geholt: diesmal der Rueckfall, die Datei kommt fuer das naechste Mal
       if (!b && p !== paket && !fremd.has(p + '/' + datei)) ladeEine(p, datei).catch(() => {});
+      // T-025 Kaltreview #324: ein Bedienklang ohne arcade-Datei (noch nicht geholt, ohne Netz, Abruf gescheitert) klingt
+      // aus dem gewaehlten Paket statt stumm; die arcade-Datei kommt beim naechsten Mal
+      if (!b && p !== paket && !opt.paket && info.gruppe === 'bedienung' && puffer.has(datei)) { b = puffer.get(datei); von = paket; }
       if (b) {
         const stufe = info.tonhoehe ? Math.min(6, Math.max(0, Number(args[0]) || 0)) : 0;
-        return { art: 'datei', buffer: b, datei, paket: p, rate: Math.pow(2, (2 * stufe) / 12) };
+        return { art: 'datei', buffer: b, datei, paket: von, rate: Math.pow(2, (2 * stufe) / 12) };
       }
     }
     if (opt.genau) return null;
@@ -849,7 +889,7 @@ export async function klangProbe(name, ...rest) {
   const { args, opt } = trenne(rest);
   const info = KATALOG[name];
   if (info && !REGISTER.has(name)) {
-    const p = opt.paket && paketVon(opt.paket) ? opt.paket : ortsPaket();
+    const p = opt.paket && paketVon(opt.paket) ? opt.paket : paketFuer(info);
     if (p) await ladeEine(p, variante(name, info, opt, false));
   }
   const q = quelle(name, args, opt, { weiter: false });

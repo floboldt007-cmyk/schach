@@ -165,6 +165,8 @@ export function teileFinisher() {
       } : {}),
       zeile: !frei ? finisherWeg(x) : gewaehlt === x.id ? F('gewaehlt') : F('frei'), labor: erfinder,
       bild: finisherKunst(x.id, figuren) || '',
+      // R32 (Flo 24.11.2026): jeder Finisher, auch ein gesperrter, laesst sich ohne Partie ansehen (Paket sammlung, nachgeladen)
+      ansehen: (ber) => import('../sammlung/ansehen.js').then((m) => m.ansehenFinisher(x.id, F(x.text), ber)),
     };
   });
 }

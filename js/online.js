@@ -91,6 +91,8 @@ export const FEHLER_TEXTE = Object.freeze({
   get ONLINE_ZUG_ILLEGAL() { return O('fehler.ONLINE_ZUG_ILLEGAL'); },
   get ONLINE_STAND_VERALTET() { return O('fehler.ONLINE_STAND_VERALTET'); },
   get ONLINE_PARTIE_DEFEKT() { return O('fehler.ONLINE_PARTIE_DEFEKT'); },
+  // online_strittig mit supabase/strittig-pruefung-schema.sql: gewertete Partie, Stellung passt zu den Zuegen
+  get ONLINE_KEIN_WIDERSPRUCH() { return O('fehler.ONLINE_KEIN_WIDERSPRUCH'); },
   get ONLINE_NICHT_EINGERICHTET() { return O('fehler.ONLINE_NICHT_EINGERICHTET'); },
   get ONLINE_SERVER() { return O('fehler.ONLINE_SERVER'); },
   get ONLINE_ANFRAGE() { return O('fehler.ONLINE_ANFRAGE'); },

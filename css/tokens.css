@@ -21,6 +21,16 @@
   --kopf-hoehe-partie: 76px;
   /* Animationstempo (js/bewegung.js setzt es: langsam 1.5, normal 1, schnell 0.6, aus 0) */
   --tempo: 1;
+  /* EINE Bewegungsregel fuer Bedienteile (R32, T-030; Flo 26.11.: "clean wie Apple, nicht zu schnell, nicht ruckartig").
+     Vorbild ist das Blatt von unten: kommt mit gleiten, geht kuerzer, nie Ueberschwingen; Federn bleiben Brett und Feier.
+     js/bewegung.js BEW nennt dieselben Zahlen (tests/r32-bewegung-regel.test.mjs haelt beide gleich). */
+  --bew-kommt: calc(480ms * var(--tempo));   /* Grosses kommt: Blatt, Bildschirm, Figur beim Abspielen */
+  --bew-karte: calc(320ms * var(--tempo));   /* Kleines kommt: Dialog, Meldung, Hinweis, Coach-Karte */
+  --bew-geht: calc(200ms * var(--tempo));    /* alles geht: kuerzer als es kam */
+  --bew-zustand: calc(200ms * var(--tempo)); /* Farbe, Groesse, Marke, Balken */
+  --kurve-kommt: var(--gleiten);
+  --kurve-geht: var(--sanft);
+  --kurve-zustand: var(--sanft);
 }
 @media (max-width: 700px) {
   :root { --rand: 16px; --kopf-hoehe: 64px; --kopf-hoehe-partie: 52px; }
@@ -399,6 +409,56 @@ html[data-brett="tiefenleuchten"] {
   --zuletzt: rgba(255, 206, 80, .55); --auswahl: rgba(6, 31, 31, .28); --punkt: rgba(6, 31, 31, .24);
   --auswahl-kante: rgba(255, 255, 255, .85);
   --feld-glanz: rgba(170,230,255,.12);
+}
+html[data-brett="sandstein"] {
+  --feld-hell: #F1E1C2; --feld-dunkel: #C4935E;
+  --zuletzt: rgba(255, 206, 80, .55); --auswahl: rgba(110, 74, 42, .28); --punkt: rgba(110, 74, 42, .24);
+  --auswahl-kante: rgba(255, 255, 255, .85);
+}
+html[data-brett="mitternacht"] {
+  --feld-hell: #C9CFE6; --feld-dunkel: #4958A2;
+  --zuletzt: rgba(255, 206, 80, .55); --auswahl: rgba(18, 21, 43, .28); --punkt: rgba(18, 21, 43, .24);
+  --auswahl-kante: rgba(255, 255, 255, .85);
+}
+html[data-brett="bluetenhain"] {
+  --feld-hell: #FBE8EC; --feld-dunkel: #D98AA0;
+  --zuletzt: rgba(255, 206, 80, .55); --auswahl: rgba(107, 46, 62, .28); --punkt: rgba(107, 46, 62, .24);
+  --auswahl-kante: rgba(255, 255, 255, .85);
+}
+html[data-brett="lagune"] {
+  --feld-hell: #E6F4EF; --feld-dunkel: #3E9C9A;
+  --zuletzt: rgba(255, 206, 80, .55); --auswahl: rgba(21, 71, 71, .28); --punkt: rgba(21, 71, 71, .24);
+  --auswahl-kante: rgba(255, 255, 255, .85);
+}
+html[data-brett="nebelstein"] {
+  --feld-hell: #D7DADF; --feld-dunkel: #59606B;
+  --zuletzt: rgba(255, 206, 80, .55); --auswahl: rgba(35, 38, 43, .28); --punkt: rgba(35, 38, 43, .24);
+  --auswahl-kante: rgba(255, 255, 255, .85);
+}
+html[data-brett="honigholz"] {
+  --feld-hell: #F3DDB4; --feld-dunkel: #C98A4B;
+  --zuletzt: rgba(255, 206, 80, .55); --auswahl: rgba(90, 52, 24, .28); --punkt: rgba(90, 52, 24, .24);
+  --auswahl-kante: rgba(255, 255, 255, .85);
+}
+html[data-brett="kupfer"] {
+  --feld-hell: #F2D3B8; --feld-dunkel: #B4643A;
+  --zuletzt: rgba(255, 206, 80, .55); --auswahl: rgba(74, 36, 18, .28); --punkt: rgba(74, 36, 18, .24);
+  --auswahl-kante: rgba(255, 255, 255, .85);
+}
+html[data-brett="aurora"] {
+  --feld-hell: #E8F1F7; --feld-dunkel: #3A5D9B;
+  --zuletzt: rgba(255, 206, 80, .55); --auswahl: rgba(13, 22, 38, .28); --punkt: rgba(13, 22, 38, .24);
+  --auswahl-kante: rgba(255, 255, 255, .85);
+}
+html[data-brett="kronsaal"] {
+  --feld-hell: #F3E3B6; --feld-dunkel: #AD2C41;
+  --zuletzt: rgba(255, 206, 80, .55); --auswahl: rgba(184, 134, 43, .28); --punkt: rgba(184, 134, 43, .24);
+  --auswahl-kante: rgba(255, 255, 255, .85);
+}
+html[data-brett="brett-mitternacht"] {
+  --feld-hell: #e8d9a8; --feld-dunkel: #3b4a7a;
+  --zuletzt: rgba(255, 206, 80, .55); --auswahl: rgba(30, 37, 64, .28); --punkt: rgba(30, 37, 64, .24);
+  --auswahl-kante: rgba(255, 255, 255, .85);
 }
 /* Legendaer: ein leiser Lichtstreif zieht ueber jedes Feld (9 s, ein Drittel davon sichtbar); die Oberflaeche behaelt
    ihren Ausschnitt (--feld-lage, css/board.css) */

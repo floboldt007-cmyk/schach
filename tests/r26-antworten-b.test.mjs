@@ -45,7 +45,12 @@ function pruefe(name, gut, detail = '') { gesamt++; if (gut) ok++; console.log(`
     }
   }
   const brettListe = lies('js/storage.js').match(/brett: Object\.freeze\(\[([\s\S]*?)\]\)/)[1];
-  for (const [, id] of brettListe.matchAll(/'([a-z0-9-]+)'/g)) ids.add(id);
+  // R32 (Flo 28.11.2026): die Shop-Bretter stehen jetzt mit Absicht in der Liste (gesperrt im Inventar, js/ausruestung.js);
+  // gezaehlt wird darum nur der Teil davor, und jede Kennung darf in der Liste nur einmal stehen
+  const brettIds = [...brettListe.matchAll(/'([a-z0-9-]+)'/g)].map((m) => m[1]);
+  pruefe('6 Shop: Brettliste in js/storage.js ohne doppelte Kennung', new Set(brettIds).size === brettIds.length, brettIds.filter((x, i) => brettIds.indexOf(x) !== i));
+  const imVorrat = new Set(vorrat.map((s) => s.id));
+  for (const id of brettIds) if (!imVorrat.has(id)) ids.add(id);
   const gleicherSatz = (s) => s.art === 'figuren' && s.ordner === `assets/pieces/${s.id}` && figurenIds.has(s.id);
   const doppelId = vorrat.filter((s) => !gleicherSatz(s) && ids.has(s.id)).map((s) => s.id);
   pruefe('6 Shop: keine Kennung eines Bretts oder Figurensatzes gibt es auch in der Sammlung', doppelId.length === 0, doppelId);
