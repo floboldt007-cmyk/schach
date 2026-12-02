@@ -29,6 +29,7 @@ registriereTexte('rahmen', {
     'titel.spielhalle': 'Spielhalle',
     'titel.werkstatt': 'Werkstatt',
     'titel.schule': 'Schulmodus',
+    'titel.postfach': 'Postfach',
     'titel.premium': 'Premium',
     bereich: 'Bereich',
     // Reiter-Leiste
@@ -162,6 +163,7 @@ registriereTexte('rahmen', {
     'titel.spielhalle': 'Arcade',
     'titel.werkstatt': 'Workshop',
     'titel.schule': 'School mode',
+    'titel.postfach': 'Mailbox',
     'titel.premium': 'Premium',
     bereich: 'Section',
     'reiter.label': 'Sections',

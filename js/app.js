@@ -100,13 +100,13 @@ const REITER = erweiterungen.REITER;
 
 const SCREENS = ['heim', 'arena', 'partie', 'analyse', 'verlauf', 'einstellungen', 'training', 'start', 'online',
   'bestenliste', 'raetsel', 'lernen', 'lektion', 'ich', 'spielplan', 'spielhalle', 'werkstatt', 'premium', 'lobby',
-  'raetsel-duell', 'schule'];
+  'raetsel-duell', 'postfach', 'schule'];
 const TITEL = {
   heim: 'Start', arena: 'Bots', partie: 'Partie', analyse: 'Spielanalyse', verlauf: 'Verlauf', einstellungen: 'Einstellungen',
   training: 'Lernen', start: 'Willkommen', online: 'Online',
   bestenliste: 'Bestenliste', raetsel: 'Rätsel', lernen: 'Lernen', lektion: 'Lektion', ich: 'Ich', spielplan: 'Spielplan',
   spielhalle: 'Spielhalle', werkstatt: 'Werkstatt', premium: 'Premium', schule: 'Schulmodus', lobby: 'Online',
-  'raetsel-duell': 'Rätsel-Duell',
+  'raetsel-duell': 'Rätsel-Duell', postfach: 'Postfach',
 };
 // Englische Version: TITEL bleibt die deutsche Quelle (gleich js/sprachen/rahmen.js 'titel.<screen>'); gezeigt wird
 // titelVon(name) = t('rahmen.titel.<screen>') beim Zeichnen, null fuer einen unbekannten Screen
@@ -116,7 +116,7 @@ function titelVon(name) {
 // Screens aus Paketen (Runde 4, W0+a): fehlt die Datei, geht es ohne Hinweis zur Arena. Premium-Umbau U2: 'training' ist
 // Kern-Screen (Huelle fuer training:karten) und steht deshalb nicht mehr hier.
 const PAKET_SCREENS = new Set(['start', 'bestenliste', 'raetsel', 'lernen', 'lektion', 'ich', 'spielplan', 'spielhalle',
-  'werkstatt', 'lobby', 'raetsel-duell', 'schule']);
+  'werkstatt', 'lobby', 'raetsel-duell', 'postfach', 'schule']);
 const TEST = typeof location !== 'undefined' && /[?&]test\b/.test(location.search);
 // Design-Proben (R27, Flo 22.11.2026): nur im Testmodus setzt ?test&design=a,b das Attribut html[data-design="a b"], CSS
 // waehlt per html[data-design~="a"]. Nur kleine Namen aus a-z, 0-9 und "-"; ohne Parameter bleibt das Attribut weg.
@@ -410,7 +410,7 @@ const REITER_FEST = new Set(['heim', 'arena']);
 const REITER_FRUEHER = new Set(['training', 'verlauf']);
 // Screens, die zu einem Reiter gehoeren (dort ist die Leiste sichtbar, wenn es sie gibt); verlauf: reiterVon()
 const REITER_VON = { heim: 'heim', arena: 'arena', lobby: 'heim', 'raetsel-duell': 'heim', training: 'heim', raetsel: 'heim', lernen: 'heim', bestenliste: 'bestenliste',
-  ich: 'ich', werkstatt: 'ich' };
+  ich: 'ich', werkstatt: 'ich', postfach: 'heim' };
 // Querformat ab 1021 px (iPad quer, PC): Seitenleiste links (Entwurf ipad-pc-v2 .nav), sonst schwebt sie unten (.dock)
 const OBEN_MQ = '(min-width: 1021px) and (orientation: landscape)';
 
@@ -1253,7 +1253,8 @@ function pruefeKaufBesitz(frisch = false) {
 }
 function beiBesitz() {
   wendeEinstellungenAn(ladeEinstellungen());
-  if (!aktuell || SPIEL_SCREENS.has(aktuell.name) || ladeNr !== ladeFertig) return;
+  // das Postfach zeichnet sich selbst neu (offener Brief und Meldung bleiben stehen)
+  if (!aktuell || aktuell.name === 'postfach' || SPIEL_SCREENS.has(aktuell.name) || ladeNr !== ladeFertig) return;
   zeigeScreen(aktuell.name, aktuell.params || {}, aktuell.hash);
 }
 function pruefeSonderstuecke() {

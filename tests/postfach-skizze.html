@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="de" data-thema="modern">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Postfach Skizze</title>
+<!-- T-029 Auswahlseite: drei grobe Richtungen fuers Postfach, nur Skizze, nicht Teil der App.
+     ?r=p1|p2|p3 &modus=hell|dunkel &brett=sandstein|lagune|nebelstein -->
+<link rel="stylesheet" href="../css/tokens.css">
+<link rel="stylesheet" href="../css/themes/modern.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--grund); color: var(--text); font-family: var(--schrift); font-weight: var(--gw-text); }
+  h1, h2, .titel { font-family: var(--display); font-weight: var(--gw-titel); letter-spacing: -.02em; margin: 0; }
+  .seite { max-width: 1040px; margin: 0 auto; padding: 20px 16px 40px; }
+  .kopf { display: flex; align-items: baseline; gap: 12px; margin-bottom: 16px; }
+  .kopf h1 { font-size: 28px; }
+  .kopf .zahl { font-family: var(--display); font-weight: var(--gw-titel); font-size: 15px; color: var(--auf-gold);
+    background: var(--metall); border-radius: 999px; padding: 4px 12px; }
+  .kopf .zu { font-size: 14px; color: var(--text-2); }
+  .knopf-gold { font: inherit; font-weight: var(--gw-stark); font-size: 16px; border: 0; border-radius: 12px; min-height: 48px; padding: 0 24px;
+    color: var(--auf-gold); background: linear-gradient(180deg, var(--metall-hell), var(--metall) 55%, var(--metall-tief)); cursor: pointer; }
+  .knopf-gold:focus-visible, .knopf-still:focus-visible, button:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+  .knopf-still { font: inherit; font-weight: var(--gw-stark); font-size: 15px; min-height: 44px; padding: 0 16px; border-radius: 12px;
+    background: transparent; color: var(--text); border: 1.5px solid var(--linie-2); cursor: pointer; }
+  .bild { position: relative; flex: none; border-radius: 12px; overflow: hidden; background: var(--flaeche-2); display: grid; place-items: center; }
+  .bild img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .bild.zu img { filter: grayscale(.85) brightness(.55); }
+  .schloss { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; }
+  .schloss svg { width: 34%; height: 34%; filter: drop-shadow(0 1px 3px rgba(0,0,0,.6)); }
+  .gehoert { color: var(--text-2); font-size: 14px; display: inline-flex; gap: 8px; align-items: center; }
+  .gehoert::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--gut); }
+  .satz { color: var(--text-2); font-size: 15px; line-height: 1.4; margin: 4px 0 0; }
+
+  /* ---------- P1 Briefe: eine klare Liste, Bild, Titel, ein Satz ---------- */
+  .p1 .liste { display: grid; gap: 12px; }
+  .p1 .brief { display: flex; align-items: center; gap: 16px; padding: 12px; border-radius: 16px; background: var(--flaeche); border: 1px solid var(--linie); }
+  .p1 .brief.neu { border-color: var(--metall); }
+  .p1 .bild { width: 72px; height: 72px; }
+  .p1 .mitte { flex: 1; min-width: 0; }
+  .p1 .titel { font-size: 18px; }
+  .p1 .von { font-size: 13px; color: var(--text-2); }
+  .p1 .rechts { flex: none; }
+  @media (max-width: 520px) { .p1 .brief { flex-wrap: wrap; } .p1 .rechts { width: 100%; } .p1 .rechts .knopf-gold { width: 100%; } }
+
+  /* ---------- P2 Umschlag: ein Brief gross, das Geschenk in der Mitte ---------- */
+  .p2 .buehne { border-radius: 24px; padding: 24px 20px 24px; text-align: center; color: var(--auf-nacht);
+    background: radial-gradient(120% 80% at 50% 0%, var(--nacht-licht), transparent 60%), linear-gradient(180deg, var(--nacht-oben), var(--nacht-unten)); }
+  .p2 .siegel { width: 54px; height: 54px; margin: 0 auto 12px; border-radius: 50%; display: grid; place-items: center;
+    background: radial-gradient(circle at 35% 30%, var(--metall-hell), var(--metall) 55%, var(--metall-tief)); box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+  .p2 .siegel img { width: 30px; height: 30px; }
+  .p2 .von { font-size: 14px; color: var(--auf-nacht-2); }
+  .p2 h2 { font-size: 26px; margin: 4px 0 16px; }
+  .p2 .geschenk { width: min(240px, 62vw); aspect-ratio: 1; margin: 0 auto 16px; border-radius: 16px; overflow: hidden;
+    box-shadow: 0 18px 36px rgba(0,0,0,.45); animation: schweben 5s ease-in-out infinite; }
+  .p2 .geschenk img { width: 100%; height: 100%; display: block; }
+  .p2 .buehne .satz { color: var(--auf-nacht-2); margin: 0 auto 16px; max-width: 30ch; }
+  .p2 .knopf-gold { min-width: 200px; }
+  .p2 .stapel { display: flex; gap: 12px; justify-content: center; margin-top: 16px; }
+  .p2 .stapel button { width: 64px; height: 64px; padding: 0; border-radius: 12px; border: 2px solid var(--text-2); background: var(--flaeche-2); cursor: pointer; position: relative; overflow: hidden; }
+  .p2 .stapel button[aria-current="true"] { border-color: var(--gold-text); }
+  .p2 .stapel button.neu::after { content: ""; position: absolute; top: 5px; right: 5px; width: 9px; height: 9px; border-radius: 50%; background: var(--metall); box-shadow: 0 0 0 2px var(--grund); }
+  .p2 .stapel img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .p2 .stapel .zu img { filter: grayscale(.85) brightness(.55); }
+  @keyframes schweben { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+
+  /* ---------- P3 Vitrine: Liste links, das Stueck auf dem Sockel rechts ---------- */
+  .p3 .raum { display: grid; grid-template-columns: 1fr; gap: 16px; }
+  @media (min-width: 760px) { .p3 .raum { grid-template-columns: 300px 1fr; } }
+  .p3 .gruppe { font-size: 13px; color: var(--text-2); margin: 12px 4px 8px; }
+  .p3 .zeile + .zeile { margin-top: 8px; }
+  .p3 .zeile { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px; border-radius: 12px; border: 1.5px solid var(--text-2);
+    background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; min-height: 52px; }
+  .p3 .zeile[aria-current="true"] { background: var(--flaeche); border-color: var(--gold-text); }
+  .p3 .zeile .bild { width: 40px; height: 40px; border-radius: 8px; }
+  .p3 .zeile .n { flex: 1; font-weight: var(--gw-stark); font-size: 15px; }
+  .p3 .punkt { width: 9px; height: 9px; border-radius: 50%; background: var(--metall); }
+  .p3 .vitrine { border-radius: 20px; background: var(--flaeche); border: 1px solid var(--linie); padding: 24px 20px; display: grid; justify-items: center; text-align: center; }
+  .p3 .sockel { width: min(260px, 70vw); padding: 16px 16px 24px; border-radius: 18px;
+    background: linear-gradient(180deg, transparent 60%, var(--metall-weich)), var(--flaeche-2); position: relative; overflow: hidden; }
+  .p3 .sockel::after { content: ""; position: absolute; left: 12%; right: 12%; bottom: 10px; height: 6px; border-radius: 3px; background: var(--metall); opacity: .8; }
+  .p3 .sockel::before { content: ""; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 40%, rgba(255,255,255,.22) 50%, transparent 60%);
+    transform: translateX(-120%); animation: licht 1.6s ease-out .4s 1 forwards; }
+  .p3 .sockel img { width: 100%; aspect-ratio: 1; border-radius: 12px; display: block; }
+  .p3 .vitrine h2 { font-size: 24px; margin: 16px 0 0; }
+  .p3 .notiz { font-size: 15px; color: var(--text-2); margin: 8px 0 16px; max-width: 34ch; }
+  @keyframes licht { to { transform: translateX(120%); } }
+  @media (prefers-reduced-motion: reduce) { .p2 .geschenk, .p3 .sockel::before { animation: none; } }
+</style>
+</head>
+<body>
+<main class="seite" id="seite"></main>
+<script type="module">
+const q = new URLSearchParams(location.search);
+const r = ['p1', 'p2', 'p3'].includes(q.get('r')) ? q.get('r') : 'p1';
+if (q.get('modus') === 'dunkel') document.documentElement.dataset.modus = 'dunkel';
+const BRETTER = { sandstein: 'Sandstein', lagune: 'Lagune', nebelstein: 'Nebelstein' };
+const brett = BRETTER[q.get('brett')] ? q.get('brett') : 'sandstein';
+const B = (id) => `../assets/shop/bretter/${id}.svg`;
+const SCHLOSS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+// echte Inhalte: Begruessung (Geschenk), Aufstieg (Liga-Beleg), Kauf (nur lesend), Premium (verschlossen, ohne Uhr)
+const BRIEFE = [
+  { id: 'begruessung', von: 'Crownmate', titel: 'Willkommen bei Crownmate', satz: `Dein erstes Brett: ${BRETTER[brett]}. Es gehört dir.`, bild: B(brett), neu: true, kurz: 'Willkommen' },
+  { id: 'aufstieg', von: 'Liga', titel: 'Aufstieg in Stufe 3', satz: 'Stark gespielt. Dein neues Banner wartet.', bild: '../assets/liga/springer.svg', neu: true, kurz: 'Aufstieg' },
+  { id: 'kauf', von: 'Shop', titel: 'Mitternacht & Gold ist da', satz: 'Danke für deinen Kauf. Es liegt in deiner Sammlung.', bild: B('mitternacht'), fertig: true, kurz: 'Kauf' },
+  { id: 'premium', von: 'Premium', titel: 'Kronsaal wartet auf dich', satz: 'Mit Premium gehört dir dieses Brett.', bild: B('kronsaal'), zu: true, kurz: 'Premium' },
+];
+const offen = BRIEFE.filter((b) => b.neu).length;
+const bildHtml = (b, cls = '') => `<div class="bild ${b.zu ? 'zu' : ''} ${cls}"><img src="${b.bild}" alt="">${b.zu ? `<span class="schloss" aria-label="verschlossen">${SCHLOSS}</span>` : ''}</div>`;
+// nur EIN goldener Knopf je Ansicht: am ersten offenen Brief
+const aktion = (b, erster) => b.fertig ? '<span class="gehoert">Gehört dir</span>'
+  : b.zu ? '<button class="knopf-still">Premium ansehen</button>'
+  : erster ? '<button class="knopf-gold">Abholen</button>' : '<button class="knopf-still">Abholen</button>';
+const kopf = `<div class="kopf"><h1>Postfach</h1><span class="zahl" aria-label="${offen} neu">${offen}</span><span class="zu">neu</span></div>`;
+const S = document.getElementById('seite');
+S.className = 'seite ' + r;
+if (r === 'p1') {
+  S.innerHTML = kopf + '<div class="liste">' + BRIEFE.map((b, i) => `<article class="brief ${b.neu ? 'neu' : ''}">${bildHtml(b)}
+    <div class="mitte"><div class="von">${b.von}</div><div class="titel">${b.titel}</div><p class="satz">${b.satz}</p></div>
+    <div class="rechts">${aktion(b, i === 0)}</div></article>`).join('') + '</div>';
+} else if (r === 'p2') {
+  const b = BRIEFE[0];
+  S.innerHTML = kopf + `<section class="buehne"><div class="siegel"><img src="../assets/icons/favicon.svg" alt=""></div>
+    <div class="von">Von ${b.von}</div><h2>${b.titel}</h2><div class="geschenk"><img src="${b.bild}" alt="Brett ${BRETTER[brett]}"></div>
+    <p class="satz">${b.satz}</p><button class="knopf-gold">Abholen</button></section>
+    <nav class="stapel" aria-label="Briefe">${BRIEFE.map((x, i) => `<button class="${x.neu ? 'neu' : ''} ${x.zu ? 'zu' : ''}" aria-label="${x.kurz}" ${i === 0 ? 'aria-current="true"' : ''}><img src="${x.bild}" alt=""></button>`).join('')}</nav>`;
+} else {
+  const b = BRIEFE[0];
+  const zeile = (x, i) => `<button class="zeile" ${i === 0 ? 'aria-current="true"' : ''}>${bildHtml(x)}<span class="n">${x.kurz === 'Kauf' ? 'Mitternacht & Gold' : x.titel}</span>${x.neu ? '<span class="punkt" aria-label="neu"></span>' : ''}</button>`;
+  S.innerHTML = kopf + `<div class="raum"><div><div class="gruppe">Geschenke</div>${[0, 1, 3].map((i) => zeile(BRIEFE[i], i)).join('')}
+    <div class="gruppe">Käufe</div>${zeile(BRIEFE[2], 2)}</div>
+    <section class="vitrine"><div class="sockel"><img src="${b.bild}" alt="Brett ${BRETTER[brett]}"></div>
+    <h2>${b.titel}</h2><p class="notiz">${b.satz}</p><button class="knopf-gold">Abholen</button></section></div>`;
+}
+</script>
+</body>
+</html>

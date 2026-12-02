@@ -67,6 +67,10 @@
     "pionier-schema.sql": {
       "pflicht": "jetzt"
     },
+    "postfach-schema.sql": {
+      "pflicht": "warnung",
+      "pflicht_ab": "Postfach (T-029) eingespielt; danach jetzt (bis dahin fehlen postfach_abholen und postfach_konstanten)"
+    },
     "raetsel-duell-schema.sql": {
       "pflicht": "jetzt"
     },

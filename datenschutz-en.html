@@ -185,7 +185,7 @@
   We then immediately delete everything associated with your account in our database: the account and authentication
   data (including the Google or Apple link), username, friendships, requests, invite code and weekly score, cloud progress, shared games and usage data, the
   authentication log and the administration log, plus everything named in the sections below (player card, league,
-  seasons, world ranking, puzzle duels, online games, school mode), your subscription status (section 7) and the coach counters (section 8).
+  seasons, world ranking, mailbox, puzzle duels, online games, school mode), your subscription status (section 7) and the coach counters (section 8).
   Exception for the subscription: technical payment events from Stripe (section 7) remain without your account ID but
   with the Stripe customer number until they are deleted at the next incoming payment event after 90 days. A running
   subscription does not end with the account; cancel it first (with an active subscription the app points this out when
@@ -297,6 +297,24 @@
   is deleted with your account and is included in Download my data.</p>
 
   <!-- stage B (puzzle duel), as of 14.11.2026: review by a qualified person is still pending -->
+  <!-- mailbox (T-029), as of 02.12.2026, valid only together with supabase/postfach-schema.sql; sources: see
+       .code-guardian-rechtsbelege.md. Review by a qualified person is still pending. -->
+  <h3>Mailbox (letters and welcome gift)</h3>
+  <p>With an account, the server places letters in a mailbox in the app: once you have a profile with a username, one welcome
+  letter with a board as a gift, and at most one letter per league and tier when you are promoted at the end of a week and
+  receive a banner for it (see "League with crowns and weekly groups"). For each letter we store its link to your account, an ID of its own,
+  the type of letter, for a promotion the league, tier and week, for the welcome letter the board (ID and type), for a promotion only the type "banner" (the banner itself comes from the league, not from the letter), whether the letter
+  requires the premium subscription, and when it was created and collected. Once you collect the board, the welcome letter is also the
+  record that it belongs to you. The mailbox contains no free text and no messages from other users, and it is not
+  used for advertising.</p>
+  <p><b>Who sees what:</b> Only you see your letters; other users have no access to them. This data is necessary to show
+  you your rewards, to hand out the board exactly once and to assign it to your account (Art. 6 Abs. 1 lit. b DSGVO, GDPR). It is stored
+  with Supabase in Frankfurt, just like your account (see "Where and by whom"). If creating a letter fails, your account
+  ID appears with the technical error message in the server logs (retention period above under "Legal basis and
+  retention").</p>
+  <p>Letters do not expire: they are stored until you delete your account and are then deleted automatically, together
+  with the board. Download my data includes all your letters.</p>
+
   <h3>Puzzle duel</h3>
   <p>In the puzzle duel, two players solve the same chess puzzles for three minutes. With an account, we store for each
   duel the type (rated, between friends or against the AI), the account IDs of both players, for a duel between friends

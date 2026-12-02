@@ -1022,6 +1022,7 @@ fuelle(...) -> { anzahl, verlasse(), fertig, wartend }
 ```
 | Ort | Art | Host (Datei, Behaelter) | Kontext | Reihenfolge (Paket) |
 |---|---|---|---|---|
+| `heim:kopf` | DOM | `heim.js`: `.heim-kopf-ort` im Kopf der Startseite, vor Hell/Dunkel (T-029) | `{ app }` | postfach (Umschlag) |
 | `heim:naechstes` | DOM | `heim.js`: `.heim-naechstes > .heim-liste` unter den Wegen (Variante A, 08.11.2026), danach die Liga-Zeile; ohne Zeile `hidden`. Sichtbar je nach Hoehe 1 bis 3 Zeilen (`css/heim.css`) | `{ app, tag, zeile({ symbol, titel, text, label, beiTipp, paket }) }` | Klassen-Aufgabe 5 · Wochen-Boss 6 · Funken-Wochenende 7 (Boss, `data-art="event"`) · Neu fuer dich 8 (T-3, 09.11.2026) · Serie 10 · Tagesraetsel 20 · Kartei 25; die Reihenfolge ist die Prioritaet, wenn nur 1 bis 3 Zeilen passen |
 | `arena:steckbrief` | DOM | `arena.js` `zeigeSteckbrief()` (T-3, 09.11.2026): Blatt `.sheet-karte.steckbrief` beim Antippen des Gegnerbilds (`button.av[data-aktion="steckbrief"]`), `.ort-steckbrief` nach den Merkmal-Kacheln; ohne Zeilen `hidden`, beim Schliessen abgeraeumt | `{ app, bot, fortschritt }` | Erzfeind 20 (gedaechtnis) |
 | `arena:heute` | DOM | **seit Variante A (08.11.2026) ohne Host**, Anbieter bleiben angemeldet. Vorher `arena.js` `zeigeDetail()`: `section.heute-karte` direkt nach `.ort-panel-oben`, Kopf „Heute · Donnerstag“, Zeilen in `.ort-heute`; ohne Zeilen `hidden` | `{ app, bot, fortschritt, tag, woche }` | Serie 10 (S1-4) · Tagesraetsel 20 (S1-5) · Boss 30 (S1-6) · Klassen-Aufgabe 35 (B3) · Tagesaufgaben 40 (S1-4) · Rueckenwind 50 (S1-1) · Neu fuer dich 70 (S2-7); der Ueberhol-Kompass 60 (S3-7) ist nur geplant, es gibt keinen Anbieter. Boss und Neu fuer dich stehen seit T-3 auch unter `heim:naechstes` |
@@ -2945,3 +2946,14 @@ kommt. Andere Konten sehen keine Karte, `#lernen` und `#lektion` fuehren sie sti
 - Ort `training:karten` (reihenfolge 3); Speicher im Modul `lernen` (`{ lek: { <id>: { s, z } } }`); nach einem Matt
   `lektion:beendet { id: 'matt-<id>', ringe }` (1 Stern gelernt, 2 sicher, 3 gemeistert), daraus bucht funken Lern-Funken.
 - Test: `tests/lernen.test.mjs` (Daten, Sterne, Speicher; Browser als Erfinder und ohne Labor).
+
+# Postfach (T-029, Paket postfach)
+
+- `js/postfach.js` (ohne DOM): Briefe aus `postfach_briefe`, Kaeufe nur lesend aus `besitz`, Premium nur lesend aus `js/abo.js`.
+  `postfachStand()` ist null ohne Anmeldung oder ohne `postfach-schema.sql` (404): dann zeigt die App nichts. Merker
+  `schach-arena:konto:postfach` je Konto, `js/konto.js` loescht ihn beim Abmelden. Ereignis `schach:postfach`.
+- Abholen nur ueber `rpc/postfach_abholen` (genau einmal). Danach `ladeBesitz()`; `besitzQuelle('postfach')` meldet die
+  abgeholten Stuecke, ohne SQL eine leere Liste. In `ladeBesitz()` schreibt nur die zuletzt begonnene Ladung.
+- `js/pakete/postfach/index.js`: Eingaenge in der Liste `EINGAENGE` (Umschlag `heim:kopf`, Zeile `ich:kopf`); Seite
+  `js/ui/postfach.js`, Optik `css/pakete/postfach.css`. Kein Preis, keine Uhr, kein Kaufknopf.
+- Test: `tests/postfach-app.test.mjs` (Browser mit nachgestelltem Server).

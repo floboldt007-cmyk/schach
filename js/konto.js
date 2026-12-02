@@ -208,6 +208,8 @@ function meldeLokalAb() {
   try { lager().removeItem(SITZUNG_SCHLUESSEL); lager().removeItem(ABGEGLICHEN_SCHLUESSEL); lager().removeItem(NAME_SCHLUESSEL); } catch (e) { /* egal */ }
   // Kauf-Besitz (R32, js/ausruestung.js BESITZ_SCHLUESSEL; kein Import, sonst Kreis): geteiltes Geraet, Kaltreview 28.11.
   try { lager().removeItem('schach-arena:konto:kaufbesitz'); } catch (e) { /* egal */ }
+  // Briefe des Postfachs (T-029, js/postfach.js POSTFACH_SCHLUESSEL), derselbe Grund
+  try { lager().removeItem('schach-arena:konto:postfach'); } catch (e) { /* egal */ }
 }
 export function istAbgeglichen(s = sitzung()) {
   try { return !!s && !!userId(s) && lager().getItem(ABGEGLICHEN_SCHLUESSEL) === userId(s); } catch (e) { return false; }

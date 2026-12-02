@@ -532,6 +532,11 @@ export function zeigeHeim(app, { jetzt = new Date() } = {}) {
       ${shopLeiste()}
     </div>`;
   s._orte = fuelle('heim:naechstes', s.querySelector('.heim-liste'), { app, tag: tagSchluessel(jetzt), zeile: paketZeile });
+  // Knoepfe aus Paketen im Kopf (Umschlag des Postfachs, T-029)
+  const kopfOrt = document.createElement('div');
+  kopfOrt.className = 'heim-kopf-ort';
+  s.querySelector('.haupt-kopf .kopf-chips').after(kopfOrt);
+  s._kopfOrt = fuelle('heim:kopf', kopfOrt, { app });
   zeichneLiga(s, ersteLage());
   // Rueckkehr nach einer Pause: als erste Zeile (die Reihenfolge ist die Prioritaet, css/heim.css blendet von unten aus)
   let zurueck = null;
@@ -626,6 +631,7 @@ export function zeige(root, params, app) {
       weg = true;
       try { kopf.verlasse(); } catch (e) { /* egal */ }
       try { s._orte.verlasse(); } catch (e) { /* egal */ }
+      try { s._kopfOrt.verlasse(); } catch (e) { /* egal */ }
       if (s._brett) s._brett.zerstoere();
     },
   };

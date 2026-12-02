@@ -137,6 +137,8 @@ jobs:
         run: node tests/server-benutzername-sperre.test.mjs
       - name: Benutzername-Haken pruefen (nicht eingespielt; Haken + Frist beim Bestaetigen, name_frei, Verwaltung, RLS-Test, Rueckweg)
         run: node tests/server-benutzername-bestaetigt.test.mjs
+      - name: Postfach-SQL pruefen (nicht eingespielt; Briefe nur vom Server, Abholen genau einmal, RLS, Rueckweg)
+        run: node tests/server-postfach.test.mjs
       - name: Strittig-Pruefung pruefen (nicht eingespielt; gewertete Partie nur mit echter Abweichung strittig, Rueckweg)
         run: node tests/server-strittig-pruefung.test.mjs
       - name: Namensfilter pruefen (eingespielt 28.11.2026; Liste wie die App, Trigger vor der Monats-Sperre, RLS-Test, Rueckweg)
