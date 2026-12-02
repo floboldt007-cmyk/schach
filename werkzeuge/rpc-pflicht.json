@@ -74,8 +74,7 @@
       "pflicht": "jetzt"
     },
     "raetsel-duell-gesehen-schema.sql": {
-      "pflicht": "warnung",
-      "pflicht_ab": "T-077 eingespielt (Stand 29.11.2026: vorbereitet, nicht eingespielt); danach jetzt"
+      "pflicht": "jetzt"
     },
     "raetsel-duell-ki-sofort-schema.sql": {
       "pflicht": "warnung",
