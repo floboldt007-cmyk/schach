@@ -25,6 +25,11 @@
 -- gewertet. Ein Fertig-Melden haelt den Gegner nie an: er spielt seine eigene Zeit, jeder Spieler hat seine eigene Uhr.
 -- Ersetzt zusaetzlich: duell_zug_verbuchen und duell_stand (Fassungen aus raetsel-duell-schema.sql, je nur um fertig_am
 -- ergaenzt). Neu: Spalte duell_spieler.fertig_am, Helfer duell_spieler_offen_bis, RPC duell_ich_fertig.
+--
+-- T-034 Wer 0 Zuege hat, verliert (Flo 22.11.2026): gegen Menschen gewinnt, wer mindestens einen Zug hat, wenn der
+-- andere keinen hat (fertig gemeldet oder nie gespielt); im gewerteten Duell mit Kronen und Raetsel-Elo wie bei einem
+-- normalen Sieg (Paar-Tagesgrenze wie immer). Beide 0 Zuege: keine Wertung wie bisher; KI-Duelle unveraendert.
+-- Rueckweg nur fuer diese Regel: supabase/raetsel-duell-null-zuege-zurueck.sql (R26/R27 bleiben).
 
 -- Neu (R27): Zeitpunkt, ab dem ein Spieler keinen Zug mehr abgibt (null = nicht gemeldet). Additiv, Rueckweg laesst sie
 -- stehen (die alten Funktionen lesen sie nicht).
@@ -122,11 +127,21 @@ begin
   ga := sa.geloest;
   fa := sa.fehler;
   erg := case when ga > gb then 'a' when gb > ga then 'b' when fa < fb then 'a' when fb < fa then 'b' else 'remis' end;
+  -- T-034 (Flo 22.11.2026): gegen Menschen verliert, wer 0 Zuege hat (fertig gemeldet oder nie gespielt), sobald der
+  -- andere mindestens einen Zug hat; Nichtstun nimmt dem Gegner nichts weg. Beide 0 Zuege: Ergebnis wie bisher, ohne Wertung.
+  if d.art <> 'ki' then
+    if sa.zuege = 0 and sb.zuege > 0 then
+      erg := 'b';
+    elsif sb.zuege = 0 and sa.zuege > 0 then
+      erg := 'a';
+    end if;
+  end if;
   update public.duelle x set status = 'beendet', ergebnis = erg where x.id = d.id returning * into d;
   if d.art = 'freundschaft' then
     return d;
   end if;
-  if sa.zuege = 0 or (d.art = 'gewertet' and sb.zuege = 0) then
+  -- ohne einen einzigen Zug keine Wertung: im KI-Duell, wenn der Spieler nie zog; gegen Menschen nur, wenn beide nie zogen
+  if sa.zuege = 0 and (d.art = 'ki' or sb.zuege = 0) then
     return d;
   end if;
   if d.art = 'ki' then
