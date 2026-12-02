@@ -76,5 +76,18 @@ pruefe('effekte_von gibt genau figuren, zug, finisher, je nur mit effekte_besitz
 const daten = readFileSync(new URL('../supabase/daten-schema.sql', import.meta.url), 'utf8');
 pruefe('Auskunft: karte_effekte fehlt dort noch (kommt es dazu: Satz "noch nicht enthalten" streichen)', !/karte_effekte/.test(daten));
 
+// Abschnitt 4: was "Abmelden" vom Geraet entfernt, gegen js/konto.js meldeLokalAb (C13). Ein neuer Eintrag dort macht das rot.
+const kontoJs = readFileSync(new URL('../js/konto.js', import.meta.url), 'utf8').replace(/\r/g, '');
+const ab = (kontoJs.match(/function meldeLokalAb\(\) \{([\s\S]*?)\n\}/) || [])[1] || '';
+const weg = [...ab.matchAll(/removeItem\(([^)]+)\)/g)].map((m) => m[1]).join();
+pruefe('meldeLokalAb entfernt genau Sitzung, Abgleich-Merker, Name und Kaufbesitz (sonst Text in Abschnitt 4 anpassen)',
+  weg === "SITZUNG_SCHLUESSEL,ABGEGLICHEN_SCHLUESSEL,NAME_SCHLUESSEL,'schach-arena:konto:kaufbesitz'", weg);
+for (const [datei, muster] of [
+  ['datenschutz.html', [/eine Kopie deines Benutzernamens und der Kennungen deiner gekauften Stücke/, /„Abmelden“ entfernt die Anmeldung, den Abgleich-Merker, die Kopie deines Benutzernamens und die Kennungen deiner gekauften Stücke aus diesem Browser/]],
+  ['datenschutz-en.html', [/a copy of your username and of the IDs of your purchased items/, /“Sign out” removes the sign-in, the sync marker, the copy of your username and the IDs of your purchased items from this browser/]]]) {
+  const text = ohneTags(readFileSync(new URL('../' + datei, import.meta.url), 'utf8'));
+  for (const x of muster) pruefe(`${datei} Abschnitt 4: ${x.source.slice(0, 60)}`, x.test(text));
+}
+
 console.log(`\n${ok}/${gesamt} Pruefungen bestanden`);
 process.exit(ok === gesamt ? 0 : 1);
