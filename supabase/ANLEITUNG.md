@@ -746,7 +746,7 @@ im SQL Editor wie im Abschnitt darüber.
 **Rückweg:** `supabase/benutzername-bestaetigt-zurueck.sql`. Namen und Sperr-Fristen bleiben, nur der Haken ist weg.
 Danach gilt wieder der Stand der Sperr-Datei (erstes Setzen frei).
 
-## Spieler melden (Stand 01.12.2026, vorbereitet, noch nicht eingespielt)
+## Spieler melden (eingespielt 02.12.2026)
 
 Spieler können im Profil-Blatt eines Gegners (laufende Online-Partie, „Letzte Partien“, Weltrangliste) „Spieler melden“
 tippen: Grund (beleidigender Name, Verhalten, etwas anderes) und ein freiwilliger Text bis 300 Zeichen. Höchstens 5
