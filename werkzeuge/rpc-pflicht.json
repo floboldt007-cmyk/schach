@@ -6,6 +6,10 @@
     "abo-beenden-schema.sql": {
       "pflicht_ab": "Abo-Start (Kasse frei)"
     },
+    "abo-codex334-schema.sql": {
+      "pflicht": "warnung",
+      "pflicht_ab": "Abo-Start (Kasse frei), nach abo-beenden und abo-kuendigung-312k von Flo eingespielt; danach jetzt"
+    },
     "abo-kuendigung-312k-schema.sql": {
       "pflicht_ab": "Abo-Start (Kasse frei)"
     },
