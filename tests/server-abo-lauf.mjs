@@ -858,6 +858,7 @@ export async function laufTests(pruefe, PGlite) {
             ['nur gewoehnliche Ereignisse', false, async (w, ein) => { await ereignis(w, 'aktiv', ein - 400); await ereignis(w, 'aktiv', w.s.START2); }],
             ['Ereignis eines anderen Abos', false, async (w, ein) => { await ereignis(w, 'gekuendigt', ein + 60); await db.exec(`update public.stripe_ereignisse set abo_id = 'sub_Anderes'`); }],
             ['Kuendigung erst nach der Verlaengerung, noch gesetzt', false, async (w) => { await ereignis(w, 'gekuendigt', w.s.START2 + 50); Object.assign(w.s.sub, { cancel_at: w.s.ENDE2, cancel_at_period_end: true, canceled_at: w.s.START2 + 50 }); }],
+            ['ein Wunschtag steht noch (B18 P3)', false, async (w, ein) => { await ereignis(w, 'gekuendigt', ein - 500); Object.assign(w.s.sub, { cancel_at: w.s.ENDE2 + 30 * 86400, canceled_at: w.s.START - 500 }); }],
             ['Kuendigung erst nach der Verlaengerung, zurueckgenommen', true, async (w) => { await ereignis(w, 'gekuendigt', w.s.START2 + 50); await ereignis(w, 'aktiv', w.s.START2 + 60); }],
           ];
           for (const [name, zweifel, tu] of faelle15) {
@@ -869,6 +870,44 @@ export async function laufTests(pruefe, PGlite) {
             const g = await hand(w);
             pruefe(`B15: ${name} -> ${zweifel ? 'Handpruefung' : 'sofort beendet wie bisher'}`, zweifel ? g.ok : w.s.sub.status === 'canceled' && g.v.pruefgrund === VG, g);
           }
+          // B18: P1 neue Kuendigung nach der Verlaengerung, erst der Wiederholer fuehrt sie aus; P2 alter Vorgang nie Anlass fuer DELETE
+          for (const [name, d] of [['angemeldet', K], ['Formular', F]]) {
+            const w = await halb(K);
+            imPortalZurueck(w);
+            await verlaengere(w);
+            await w.lauf(d, { tor: ohneStripe });
+            await db.exec("update public.abo_vorgaenge set nachhol_ab = null where id = 1");
+            await nach(w);
+            const v = await w.vorgaenge();
+            pruefe(`B18 P1 ${name}: nach der Verlaengerung neu erklaert, Wiederholer -> Periodenende, haengt nicht`, w.s.sub.status === 'active' && w.s.sub.cancel_at === w.s.ENDE2 && v[1].stand === 'ausgefuehrt' && v[1].pruefgrund === null && v[0].stand === 'eingegangen', v);
+          }
+          const p1 = await halb(K);
+          imPortalZurueck(p1);
+          await verlaengere(p1);
+          await p1.lauf(K, abschlussWeg);
+          imPortalZurueck(p1);
+          await db.exec("update public.abo_vorgaenge set nachhol_ab = null where id = 1");
+          await nach(p1);
+          const vp1 = await p1.vorgaenge();
+          pruefe('B18 P1: die neue hat selbst gewirkt und wurde aufgehoben -> Hand', p1.s.sub.cancel_at === null && p1.s.sub.status === 'active' && vp1[1].pruefgrund === 'ende_aufgehoben', vp1);
+          const p2 = await welt();
+          await p2.lauf(K, { tor: ohneStripe });
+          await verlaengere(p2);
+          const ein2 = +(await p2.vorgaenge())[0].erstellt_am / 1000;
+          await ereignis(p2, 'gekuendigt', ein2 + 60); await ereignis(p2, 'aktiv', ein2 + 120);
+          await nach(p2);
+          await db.exec('delete from public.stripe_ereignisse');
+          await p2.lauf(K);
+          const vp2 = await p2.vorgaenge();
+          pruefe('B18 P2: Hand-Vorgang ende_aufgehoben, Spuren weg, neue Kuendigung -> Periodenende statt sofort', p2.s.sub.status === 'active' && p2.s.sub.cancel_at === p2.s.ENDE2 && vp2[0].stand === 'eingegangen' && vp2[0].pruefgrund === 'ende_aufgehoben' && vp2[1].stand === 'ausgefuehrt', vp2);
+          const p5 = await halb(F);
+          imPortalZurueck(p5);
+          await p5.lauf(K, { tor: ohneStripe });
+          await verlaengere(p5);
+          await nach(p5); await ablaufen(); await nach(p5);
+          const m5 = anBetreiber(p5).filter((m) => /nachholen/.test(m.subject) && /Vorgang 2 /.test(m.subject));
+          pruefe('B18 P5: Formular aufgehoben, danach echte Kuendigung -> Hand, die Meldung sagt es richtig', p5.s.sub.status === 'active' && (await p5.vorgaenge())[1].pruefgrund === 'ende_aufgehoben' && m5.length === 1
+            && /frühere/.test(m5[0].text) && /Formular/.test(m5[0].text) && /Reihenfolge/.test(m5[0].text), { m5, v: await p5.vorgaenge() });
           const u = await welt();
           await u.lauf(K, { tor: ohneStripe });
           await verlaengere(u);
