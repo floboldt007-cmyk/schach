@@ -55,6 +55,9 @@
     "liga-bild-schema.sql": {
       "pflicht": "jetzt"
     },
+    "melden-schema.sql": {
+      "pflicht": "jetzt"
+    },
     "namen-filter-schema.sql": {
       "pflicht": "jetzt"
     },

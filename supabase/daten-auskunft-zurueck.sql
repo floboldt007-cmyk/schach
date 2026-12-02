@@ -5,6 +5,9 @@
 -- sie ab, damit Abzeichen und Titel nicht still aus der Datenauskunft fallen: zuerst supabase/saison-zurueck.sql.
 -- Dasselbe gilt fuer die Weltrangliste (18.11.2026): Solange weltrang_teilnahme besteht, zuerst supabase/weltrang-zurueck.sql
 -- (entfernt die Tabelle samt den Zustimmungen), sonst fiele die Zustimmung still aus der Datenauskunft.
+-- Spieler melden (T-012 Teil B, 01.12.2026): Diese Fassung kennt public.meldungen nicht. Solange die Tabelle besteht (auch
+-- leer: spaetere Meldungen kaemen sonst still nicht in die Datenauskunft), bricht sie ab. melden-zurueck.sql laesst die
+-- Tabelle MIT den Meldungen stehen; ob sie entfernt wird, entscheidet Flo (Kopf von melden-zurueck.sql).
 do $$
 begin
   if pg_catalog.to_regclass('public.saison_abzeichen') is not null then
@@ -12,6 +15,9 @@ begin
   end if;
   if pg_catalog.to_regclass('public.weltrang_teilnahme') is not null then
     raise exception 'ZUERST supabase/weltrang-zurueck.sql einspielen: diese Fassung von meine_daten() kennt die Weltrangliste nicht';
+  end if;
+  if pg_catalog.to_regclass('public.meldungen') is not null then
+    raise exception 'ZUERST ueber public.meldungen entscheiden (melden-zurueck.sql, Entscheid Flo): diese Fassung von meine_daten() kennt die Meldungen nicht';
   end if;
 end;
 $$;

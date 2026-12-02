@@ -139,6 +139,8 @@ jobs:
         run: node tests/server-benutzername-bestaetigt.test.mjs
       - name: Strittig-Pruefung pruefen (nicht eingespielt; gewertete Partie nur mit echter Abweichung strittig, Rueckweg)
         run: node tests/server-strittig-pruefung.test.mjs
+      - name: Spieler-melden pruefen (nicht eingespielt; niemand liest Meldungen, 5 je Tag, Partie-Weg, Speicherdauer, Rueckweg)
+        run: node tests/server-melden.test.mjs
       - name: Namensfilter pruefen (eingespielt 28.11.2026; Liste wie die App, Trigger vor der Monats-Sperre, RLS-Test, Rueckweg)
         run: node tests/server-namen-filter.test.mjs
       - name: Wochenwertung-Obergrenze pruefen (eingespielt 28.11.2026; 50.000 je Partie, Zahl aus der Formel, Rechte, Rueckweg)

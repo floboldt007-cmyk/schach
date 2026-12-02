@@ -179,5 +179,23 @@ for (const datei of ['supabase/verwaltung-schema.sql', 'supabase/verwaltung-zuru
     pruefe('danach erfinder-banner-schema.sql: Beleg wieder da', !e && (await besitz(db, F)).length === 1, e);
   }
   await db.close();
+  // Ohne 'sonder'-Zeilen laeuft die Datei durch, der Trigger bliebe aber mit einem Check ohne 'sonder' zurueck
+  const leer = (await neueDb()).db;
+  await leer.exec(SCHEMA);
+  e = await lauf(leer, datei, lies(datei));
+  pruefe(`${datei} laeuft bei 0 Zeilen auch ohne Rueckweg durch`, !e, e);
+  e = await gibStueck(leer, F).then(() => null, (x) => x.message);
+  pruefe(`${datei} ohne Rueckweg: danach scheitert das Vergeben am Check`, /banner_besitz_quelle/.test(e || ''), e || 'lief durch');
+  await leer.close();
+  const gut = (await neueDb()).db;
+  await gut.exec(SCHEMA);
+  e = await lauf(gut, ZURUECK, lies(ZURUECK)) || await lauf(gut, datei, lies(datei)) || await gibStueck(gut, F).then(() => null, (x) => x.message);
+  pruefe(`${datei} nach dem Rueckweg bei 0 Zeilen: Vergeben geht`, !e, e);
+  await gut.close();
+}
+{
+  const a = lies('supabase/ANLEITUNG.md');
+  const t = a.slice(a.indexOf('**Erfinder-Banner (eingespielt'), a.indexOf('**Rückweg:** `supabase/verwaltung-zurueck.sql`'));
+  pruefe('ANLEITUNG: Rueckweg immer zuerst, ohne Bedingung', /immer, ohne\s+Bedingung/.test(t) && !/Bei mehr als 0/.test(t));
 }
 ende();

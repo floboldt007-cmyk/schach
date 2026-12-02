@@ -662,10 +662,10 @@ nicht ändern, das geht nur in Stripe. Taler, Kronen, Liga und Sonderstücke ble
 Kein Konto kann sich selbst eintragen oder die Liste lesen. Ohne Anmeldung gibt es gar keinen Aufruf.
 
 **Erfinder-Banner (eingespielt 02.12.2026): zuerst `erfinder-banner-zurueck.sql`.** `verwaltung-schema.sql` (erneut) und
-`verwaltung-zurueck.sql` setzen den Check `banner_besitz_quelle` ohne `sonder`. Beide scheitern, solange in
-`banner_besitz` Zeilen mit `quelle = 'sonder'` stehen. Vorher nachsehen:
-`select count(*) from public.banner_besitz where quelle = 'sonder';`
-Bei mehr als 0 zuerst `erfinder-banner-zurueck.sql` ausführen (löscht nur diese Belege, das Sonderstück bleibt). Nach
+`verwaltung-zurueck.sql` setzen den Check `banner_besitz_quelle` ohne `sonder`. Deshalb **immer, ohne
+Bedingung**, zuerst `erfinder-banner-zurueck.sql` ausführen (wiederholbar, löscht nur diese Belege, das Sonderstück bleibt):
+Stehen Zeilen mit `quelle = 'sonder'` da, scheitern beide sofort. Steht keine da, laufen sie durch, aber der Trigger bleibt, und
+das nächste Vergeben des Erfinder-Banners scheitert am Check `banner_besitz_quelle`. Nach
 `verwaltung-schema.sql` danach `erfinder-banner-schema.sql` wieder einspielen, es legt die Belege neu an.
 
 **Rückweg:** `supabase/verwaltung-zurueck.sql` (vorher die Sicherungszeilen oben in der Datei lesen). Freigeschaltetes
@@ -717,6 +717,69 @@ im SQL Editor wie im Abschnitt darüber.
 
 **Rückweg:** `supabase/benutzername-bestaetigt-zurueck.sql`. Namen und Sperr-Fristen bleiben, nur der Haken ist weg.
 Danach gilt wieder der Stand der Sperr-Datei (erstes Setzen frei).
+
+## Spieler melden (eingespielt 02.12.2026)
+
+Spieler können im Profil-Blatt eines Gegners (laufende Online-Partie, „Letzte Partien“, Weltrangliste) „Spieler melden“
+tippen: Grund (beleidigender Name, Verhalten, etwas anderes) und ein freiwilliger Text bis 300 Zeichen. Höchstens 5
+Meldungen je Konto und Tag, denselben Spieler einmal am Tag. Niemand liest Meldungen über die App; nur du im Dashboard.
+Es passiert nichts von selbst. Ohne diese Datei zeigt die App keinen Melde-Knopf.
+
+**Reihenfolge, wichtig, genau so:**
+
+1. Im **SQL Editor** den ganzen Inhalt von `supabase/melden-schema.sql` ausführen. Die Datei darf mehrfach laufen.
+2. Danach den ganzen Inhalt von `supabase/daten-schema.sql` **neu** ausführen. Erst damit stehen die eigenen
+   Meldungen in „Meine Daten herunterladen“ (sonst fehlen sie in der Datenauskunft).
+3. `notify pgrst, 'reload schema';` ausführen.
+4. Prüfen: den Inhalt von `supabase/melden-rls-test.sql` ausführen. Er muss **ohne** eine Meldung „FEHLER: …“
+   durchlaufen (der SQL Editor zeigt dann nur „Success“). Nichts bleibt zurück, der Test endet mit ROLLBACK.
+5. **Pflicht vor dem Live-Gang:** prüfen, ob das tägliche Aufräumen eingeplant ist. Die Datenschutzerklärung sagt,
+   dass alte Meldungen einmal am Tag gelöscht werden; das stimmt nur mit diesem Job:
+   ```sql
+   select jobname, schedule, active from cron.job where jobname = 'meldungen-aufraeumen';
+   ```
+   Erwartet: genau eine Zeile mit `30 4 * * *` und `active = true`. Kommt ein Fehler (`cron` unbekannt) oder keine
+   Zeile: pg_cron unter Database, Extensions einschalten und Schritt 1 wiederholen. Ohne den Job **nicht** live gehen.
+6. Claude stellt `melden-schema.sql` in `werkzeuge/rpc-pflicht.json` von „warnung“ auf „jetzt“ (eigener Commit).
+7. **Erst dann** geht der PR live (Spieler melden, PR #346). Die neue Datenschutzerklärung (Abschnitt „Spieler melden“)
+   gehört dazu und darf nicht vorher live gehen, sonst beschreibt sie einen Knopf, den es noch nicht gibt.
+
+**Zusammen mit Postfach (#315) und gemerkten Rätseln (#340), Stand 02.12.2026:** Alle drei liefern eine eigene Fassung
+von `meine_daten()`. Es gilt immer die **zuletzt** eingespielte. Nur die Fassung aus #346 (`daten-schema.sql`,
+gleich in `saison-schema.sql` und `weltrang-schema.sql`) kennt alle drei Teile; fehlt eine Tabelle, überspringt sie
+den Teil. Die Kopien in `postfach-schema.sql` (#315) und `raetsel-duell-gesehen-schema.sql` (#340) kennen Meldungen nicht.
+
+1. `postfach-schema.sql` (#315)
+2. `raetsel-duell-gesehen-schema.sql` (#340)
+3. `melden-schema.sql` (#346)
+4. **Immer zuletzt:** `daten-schema.sql` (#346), danach `notify pgrst, 'reload schema';`
+
+Fehlt etwas davon noch, den Schritt auslassen. Schritt 4 bleibt der letzte, **auch wenn Schritt 1 oder 2 erst später
+nachkommt oder wiederholt wird**. Nie `daten-`, `saison-`, `weltrang-schema.sql` oder einen Rückweg aus einem älteren
+Stand danach ausführen. Prüfen, erwartet dreimal `true`:
+
+```sql
+select f like '%public.meldungen%' as meldungen, f like '%public.postfach_briefe%' as postfach,
+       f like '%public.duell_gesehen%' as gesehen
+from (select pg_get_functiondef('public.meine_daten()'::regprocedure) as f) x;
+```
+
+**Meldungen ansehen:** Table Editor → `meldungen`, Filter `stand = offen`, sortiert nach `am`. Überblick je Spieler:
+
+```sql
+select gemeldeter_name, count(*) as meldungen, count(distinct melder) as melder, max(am) as zuletzt,
+       array_agg(distinct grund) as gruende
+from public.meldungen where stand = 'offen'
+group by gemeldeter_name order by melder desc, zuletzt desc;
+```
+
+Abhaken: `update public.meldungen set stand = 'erledigt' where gemeldeter_name = '…' and stand = 'offen';`
+(oder `'abgelehnt'`). Meldungen werden nach 6 Monaten gelöscht und mit dem Konto des Melders oder des Gemeldeten.
+
+**Rückweg:** `supabase/melden-zurueck.sql` entfernt Funktionen und Cron-Job, der Knopf verschwindet. Die Tabelle
+bleibt **mit allen Meldungen** stehen. Ob sie gelöscht wird, entscheidest du (`drop table` steht im Kopf der Datei);
+ohne Cron-Job läuft dann aber auch die 6-Monats-Löschung nicht mehr. `daten-auskunft-zurueck.sql` bricht ab, solange
+die Tabelle besteht (auch leer).
 
 ## Google-Anmeldung einrichten
 
