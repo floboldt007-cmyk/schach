@@ -1062,7 +1062,7 @@ Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft. Reihenfolge:
    die Erklärungen sichern, siehe Kopf der Datei). Fehlt die Datei, kündigt die Function trotzdem und trägt den
    Vorgang ohne diese Angaben ein (Protokoll `nachweis_ohne_312k`). Geprüft in PGlite: `tests/server-abo-sql.test.mjs`.
 5b. **Codex-Befunde #334 (T-063, 02.12.2026), muss mit Flo eingespielt werden:** NACH allen Dateien oben
-   `abo-codex334-schema.sql` ausführen, danach zur Probe `abo-rls-test.sql` und `abo-beenden-rls-test.sql` (beide
+   `abo-codex334-schema.sql` ausführen (ganz, in einem Aufruf), danach zur Probe `abo-rls-test.sql` und `abo-beenden-rls-test.sql` (beide
    müssen weiter „erfolgreich“ melden). Neu: offene Bezahlseiten (`abo_kassen`, gegen Doppelabos), vorgemerkte
    Erstattungen aus Widerrufen (`abo_erstattungen`), Erklärung vor Stripe speichern (`abo_vorgaenge.stand`),
    Kündigungsformular ohne Anmeldung (`weg = 'formular'`). Seit Codex #351 (Runde 2): Zahlungen je Rechnung mit
@@ -1088,8 +1088,10 @@ Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft. Reihenfolge:
    `abo_vorgaenge` und muss von Hand nachgezogen werden (die Erklärung ist trotzdem eingegangen). (d) Ein Doppelabo
    (zweites, ungekündigtes Abo desselben Kunden) wird nicht automatisch aufgelöst, es erscheint als `konflikt`.
    (e) Eine gescheiterte Erstattung holt nur der nächste Widerruf nach, kein Zeitplan. Regelmäßig nachsehen:
-   `select * from public.abo_erstattungen where stand = 'offen';` (Protokoll `erstattung_alt_offen`). (f) Nicht
-   ausgeführte Kündigungen (Bremse: einmal je Abo in 24 Stunden, 100 je Stunde; Protokoll `formular_handpruefung`)
+   `select * from public.abo_erstattungen where stand = 'offen';` (Protokoll `erstattung_alt_offen`, `erstattung_handpruefung`). Bei Handprüfung liegt bei
+   Stripe schon ein Refund der Zahlung (oder die Liste war nicht lesbar): im Dashboard die Zahlung ansehen, fehlenden
+   Rest dort erstatten, dann `select public.abo_erstattung_erledigt('<abo_id>', '<refund_id>');`. (f) Nicht
+   ausgeführte Kündigungen (Bremse: einmal je Abo in 24 Stunden, nach Fehlschlag bis 3 Versuche, 100 je Stunde; Protokoll `formular_handpruefung`)
    mindestens täglich nachsehen: `select * from public.abo_vorgaenge where stand in ('eingegangen', 'fehlgeschlagen',
    'ohne_vertrag') order by erstellt_am;`
 6. **Bereitstellen:** `npx supabase functions deploy abo-beenden --no-verify-jwt` (die Function prüft die Anmeldung

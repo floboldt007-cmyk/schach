@@ -1,6 +1,7 @@
 -- Folge-Datei zur Codex-Pruefung des Sammel-Abos #334 (02.12.2026, T-063). MUSS MIT FLO EINGESPIELT WERDEN.
 -- Reihenfolge im Supabase SQL Editor: schema.sql, abo-schema.sql (seit 28.11.2026 live), abo-beenden-schema.sql,
--- abo-kuendigung-312k-schema.sql, DANN diese Datei. Wiederholbar. Rueckweg: abo-codex334-zurueck.sql.
+-- abo-kuendigung-312k-schema.sql, DANN diese Datei, immer GANZ in einem Aufruf (dann ist sie eine Transaktion; mit psql:
+-- psql -1 -v ON_ERROR_STOP=1). Kein begin/commit hier: ein Abbruch liesse die Verbindung sonst haengen. Wiederholbar. Rueckweg: abo-codex334-zurueck.sql.
 -- abo-schema.sql selbst bleibt unveraendert (live); diese Datei ersetzt zwei seiner Funktionen mit gleicher Signatur und
 -- ergaenzt Spalten, Tabellen und Funktionen. Danach im SQL Editor abo-rls-test.sql und abo-beenden-rls-test.sql laufen
 -- lassen. Die Edge Functions abo-stripe-webhook, abo-kasse und abo-beenden gehoeren zur selben Lieferung: Der Webhook
@@ -629,6 +630,8 @@ $$;
 -- Befunde 9 und 10: Kuendigung zuerst sichern, Formular ohne Anmeldung
 -- ---------------------------------------------------------------------------
 alter table public.abo_vorgaenge add column if not exists stand text;
+-- Formular: die Ausfuehrung bei Stripe wurde freigegeben (nur sie zaehlt fuer die Bremse)
+alter table public.abo_vorgaenge add column if not exists freigegeben boolean not null default false;
 alter table public.abo_vorgaenge drop constraint if exists abo_vorgaenge_stand;
 alter table public.abo_vorgaenge add constraint abo_vorgaenge_stand
   check (stand is null or stand in ('eingegangen', 'ausgefuehrt', 'fehlgeschlagen', 'ohne_vertrag'));
@@ -668,7 +671,8 @@ $$;
 -- Kuendigung ohne Anmeldung (Paragraf 312k Abs. 2). Speichert JEDE Erklaerung (auch ohne passendes Konto: dann user_id
 -- null und Flo prueft von Hand). Konto = bestaetigte Adresse mit einem Stripe-Abo. mail_frei: Bremse der
 -- Bestaetigungsmail (#354 Punkt 7: fremde Antraege duerfen den Pflichtweg nicht sperren). ausfuehren: gleich bei Stripe
--- kuendigen, hoechstens einmal je Abo in 24 Stunden und 100 je Stunde insgesamt; sonst bleibt der Vorgang 'eingegangen'
+-- kuendigen, hoechstens einmal je Abo in 24 Stunden (nach Fehlschlag erneut, 3 Versuche) und 100 je Stunde insgesamt. Nur
+-- freigegebene zaehlen, sonst sperren fremde Antraege den Weg; sonst bleibt der Vorgang 'eingegangen'
 -- und Flo prueft von Hand (Abfrage: ANLEITUNG).
 drop function if exists public.abo_formular_eingang(text, text, text, text, date, text);
 create function public.abo_formular_eingang(
@@ -695,13 +699,14 @@ begin
     limit 1;
   perform pg_advisory_xact_lock(hashtextextended('abo_formular', 0));
   v_aus := v_user is not null
-    and not exists (select 1 from public.abo_vorgaenge v where v.weg = 'formular' and v.abo_id = v_abo and v.erstellt_am > now() - interval '24 hours')
-    and (select count(*) from public.abo_vorgaenge v where v.weg = 'formular' and v.user_id is not null and v.erstellt_am > now() - interval '1 hour') < 100;
+    and not exists (select 1 from public.abo_vorgaenge v where v.freigegeben and v.abo_id = v_abo and v.stand <> 'fehlgeschlagen' and v.erstellt_am > now() - interval '24 hours')
+    and (select count(*) from public.abo_vorgaenge v where v.freigegeben and v.abo_id = v_abo and v.erstellt_am > now() - interval '24 hours') < 3
+    and (select count(*) from public.abo_vorgaenge v where v.freigegeben and v.erstellt_am > now() - interval '1 hour') < 100;
   insert into public.abo_vorgaenge (user_id, art, weg, abo_id, mail_gesendet, kuendigung_art, grund, name,
-    wunsch_zum, bestaetigung_an, pruefung, erklaerung, stand)
+    wunsch_zum, bestaetigung_an, pruefung, erklaerung, stand, freigegeben)
   values (v_user, 'kuendigung', 'formular', v_abo, false, coalesce(p_kuendigung_art, 'ordentlich'), nullif(p_grund, ''),
     nullif(p_name, ''), p_wunsch_zum, v_adresse, p_kuendigung_art = 'ausserordentlich', p_erklaerung,
-    case when v_user is null then 'ohne_vertrag' else 'eingegangen' end)
+    case when v_user is null then 'ohne_vertrag' else 'eingegangen' end, v_aus)
   returning id into v_id;
   return query select v_id, v_user, v_email, v_abo, v_user is not null and public.abo_versand_frei(v_adresse, 'formular'), v_aus;
 end;

@@ -591,7 +591,7 @@ do $$ declare z record; n int; m int := 0; begin
   update public.abo_vorgaenge set erstellt_am = now() - interval '25 hours';
   insert into public.abo_vorgaenge (user_id, art, weg, abo_id, mail_gesendet, kuendigung_art, stand)
   select 'c3333333-3333-4333-8333-333333333333', 'kuendigung', 'formular', 'sub_K' || (g + 100), false, 'ordentlich', 'eingegangen' from generate_series(1, 100) g;
-  update public.abo_vorgaenge set freigegeben = true where abo_id like 'sub_K1__';
+  update public.abo_vorgaenge set freigegeben = true where abo_id like 'sub_K___';
   select * into z from public.abo_formular_eingang('codex@example.invalid', null, 'ordentlich', null, null, 'x');
   if z.vorgang is null or z.ausfuehren then raise exception 'FEHLER C: Gesamtbremse fehlt oder sperrt das Speichern'; end if;
 end $$;`);

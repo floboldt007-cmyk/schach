@@ -70,6 +70,7 @@ function netz(o = {}) {
       return antwort(a.status, a.daten || {});
     }
     if (url.startsWith('https://api.stripe.com/v1/charges?')) return antwort(s.charges.status, s.charges.daten);
+    if (url.startsWith('https://api.stripe.com/v1/refunds?')) return antwort(200, { data: [] });
     if (url === 'https://api.stripe.com/v1/refunds') return antwort(s.erstattung.status, s.erstattung.daten);
     if (url === 'https://api.stripe.com/v1/invoices/in_Probe1') return antwort(200, { id: 'in_Probe1', parent: { subscription_details: { subscription: 'sub_Probe1' } } });
     return antwort(404, {});
@@ -283,7 +284,7 @@ const mails = (n) => zu(n, RESEND_API).map((a) => JSON.parse(a.body));
 {
   const n = netz();
   const d = json(await lauf(n, { aktion: 'widerrufen' }));
-  const er = zu(n, 'api.stripe.com/v1/refunds')[0];
+  const er = zu(n, 'api.stripe.com/v1/refunds').find((a) => a.method === 'POST');
   const erwartet = Math.floor(3000 * (1 - (T0 / 1000 - START_S) / (ENDE_S - START_S)));
   pruefe('widerrufen am Tag 3: Abo sofort beendet (DELETE)', zu(n, 'subscriptions/sub_Probe1').some((a) => a.method === 'DELETE'));
   pruefe('widerrufen: Erstattung des nicht genutzten Teils (27 von 30 Tagen)', er && new URLSearchParams(er.body).get('amount') === String(erwartet)

@@ -190,7 +190,7 @@ const zu = (n, teil) => n.aufrufe.filter((a) => a.url.includes(teil));
   // Befund 3: Widerruf von sub_Neu1 darf nicht ch_Altabo1 (neueste Zahlung des Kunden, anderes Abo) erstatten
   const n = beendenNetz();
   const e = await lauf(n, { aktion: 'widerrufen' });
-  const r = zu(n, 'https://api.stripe.com/v1/refunds')[0];
+  const r = zu(n, 'https://api.stripe.com/v1/refunds').find((a) => !a.url.includes('?'));
   pruefe('Befund 3: Widerruf erstattet die Zahlung des widerrufenen Abos (ch_Neu1), nicht die neuere Altabo-Zahlung',
     e.status === 200 && r && new URLSearchParams(r.body).get('charge') === 'ch_Neu1', { s: e.status, charge: r && new URLSearchParams(r.body).get('charge') });
 }
