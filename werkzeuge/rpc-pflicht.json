@@ -18,6 +18,9 @@
     "daten-schema.sql": {
       "pflicht": "jetzt"
     },
+    "freunde-grenze-schema.sql": {
+      "pflicht": "jetzt"
+    },
     "freunde-schema.sql": {
       "pflicht": "jetzt"
     },
@@ -53,6 +56,9 @@
       "pflicht": "warnung",
       "pflicht_ab": "Spieler melden (T-012 Teil B, R34) von Flo eingespielt; danach jetzt"
     },
+    "namen-filter-schema.sql": {
+      "pflicht": "jetzt"
+    },
     "online-elo-schema.sql": {
       "pflicht": "jetzt"
     },
@@ -79,8 +85,7 @@
       "pflicht": "jetzt"
     },
     "strittig-pruefung-schema.sql": {
-      "pflicht": "warnung",
-      "pflicht_ab": "Strittig-Pruefung (#337) von Flo eingespielt; danach jetzt"
+      "pflicht": "jetzt"
     },
     "verwaltung-schema.sql": {
       "pflicht": "jetzt"

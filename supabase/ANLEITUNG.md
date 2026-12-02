@@ -737,6 +737,26 @@ Es passiert nichts von selbst. Ohne diese Datei zeigt die App keinen Melde-Knopf
 7. **Erst dann** geht der PR live (Spieler melden, PR #346). Die neue Datenschutzerklärung (Abschnitt „Spieler melden“)
    gehört dazu und darf nicht vorher live gehen, sonst beschreibt sie einen Knopf, den es noch nicht gibt.
 
+**Zusammen mit Postfach (#315) und gemerkten Rätseln (#340), Stand 02.12.2026:** Alle drei liefern eine eigene Fassung
+von `meine_daten()`. Es gilt immer die **zuletzt** eingespielte. Nur die Fassung aus #346 (`daten-schema.sql`,
+gleich in `saison-schema.sql` und `weltrang-schema.sql`) kennt alle drei Teile; fehlt eine Tabelle, überspringt sie
+den Teil. Die Kopien in `postfach-schema.sql` (#315) und `raetsel-duell-gesehen-schema.sql` (#340) kennen Meldungen nicht.
+
+1. `postfach-schema.sql` (#315)
+2. `raetsel-duell-gesehen-schema.sql` (#340)
+3. `melden-schema.sql` (#346)
+4. **Immer zuletzt:** `daten-schema.sql` (#346), danach `notify pgrst, 'reload schema';`
+
+Fehlt etwas davon noch, den Schritt auslassen. Schritt 4 bleibt der letzte, **auch wenn Schritt 1 oder 2 erst später
+nachkommt oder wiederholt wird**. Nie `daten-`, `saison-`, `weltrang-schema.sql` oder einen Rückweg aus einem älteren
+Stand danach ausführen. Prüfen, erwartet dreimal `true`:
+
+```sql
+select f like '%public.meldungen%' as meldungen, f like '%public.postfach_briefe%' as postfach,
+       f like '%public.duell_gesehen%' as gesehen
+from (select pg_get_functiondef('public.meine_daten()'::regprocedure) as f) x;
+```
+
 **Meldungen ansehen:** Table Editor → `meldungen`, Filter `stand = offen`, sortiert nach `am`. Überblick je Spieler:
 
 ```sql

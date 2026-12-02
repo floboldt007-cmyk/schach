@@ -10,7 +10,7 @@
 //
 // WICHTIG: Die Auth-Attrappe bildet Supabase nur naeherungsweise nach (wie in tests/server-kronen.test.mjs). Ein gruener
 // Lauf hier ersetzt NICHT den einmaligen Lauf von daten-rls-test.sql im Supabase SQL Editor vor dem Einspielen.
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -222,6 +222,34 @@ pruefe('danach ist die volle Auskunft wieder da', d && 'coach' in d && 'schule' 
 f = await lauf(db, 'melden-schema.sql (nach Rueckweg)', lies('supabase/melden-schema.sql'));
 pruefe('melden-schema.sql laesst sich danach wieder einspielen, die Auskunft hat den Teil meldungen', f === null
   && Array.isArray((await auskunft(A)).meldungen), f);
+
+// Gleichstand mit Postfach (#315) und gemerkten Raetseln (#340): jede Kopie von meine_daten() traegt alle drei Teile, sonst
+// verliert die Auskunft einen davon, je nachdem, welche Datei zuletzt laeuft. Nur daten-auskunft-zurueck.sql ist bewusst alt.
+const kopien = readdirSync(path.join(WURZEL, 'supabase')).filter((x) => x.endsWith('.sql') && x !== 'daten-auskunft-zurueck.sql'
+  && /function public\.meine_daten\(/.test(lies('supabase/' + x)));
+pruefe('Kopien von meine_daten() gefunden', kopien.length >= 5, kopien.join());
+for (const x of kopien) {
+  const s = lies('supabase/' + x);
+  const teil = s.slice(s.indexOf('function public.meine_daten('));
+  const fehlt = ['meldungen', 'postfach_briefe', 'duell_gesehen'].filter((t) => !teil.includes(`to_regclass('public.${t}')`));
+  pruefe(`meine_daten() in ${x}: Meldungen, Postfach und gemerkte Raetsel`, fehlt.length === 0, fehlt.join());
+}
+// Ausgefuehrt, mit Tabellen in der Form von #315 und #340 (dort noch nicht eingespielt): nur eigene Zeilen
+d = await auskunft(A);
+pruefe('ohne die Tabellen: postfach leer, gesehen fehlt', Array.isArray(d.postfach) && d.postfach.length === 0 && !('gesehen' in d.raetsel_duell),
+  JSON.stringify([d.postfach, d.raetsel_duell]));
+f = await lauf(db, 'Tabellen wie #315 und #340', `
+create table if not exists public.postfach_briefe (id uuid primary key default gen_random_uuid(), user_id uuid not null, art text not null,
+  erstellt_am timestamptz not null default now());
+create table if not exists public.duell_gesehen (user_id uuid not null, raetsel text not null, zuletzt_am timestamptz not null default now());
+insert into public.postfach_briefe (user_id, art) values ('${A}', 'begruessung'), ('${B}', 'aufstieg');
+insert into public.duell_gesehen (user_id, raetsel) values ('${A}', 'r-anna'), ('${B}', 'r-bert');
+insert into public.meldungen (melder, gemeldet, grund, tag) values ('${A}', '${B}', 'name', '2026-12-02');`);
+pruefe('Tabellen wie #315 und #340 angelegt', f === null, f);
+d = await auskunft(A);
+pruefe('alle drei Teile zusammen, nur eigene', d.postfach?.length === 1 && d.postfach[0].art === 'begruessung' && !('user_id' in d.postfach[0])
+  && d.raetsel_duell?.gesehen?.length === 1 && d.raetsel_duell.gesehen[0].raetsel === 'r-anna' && d.meldungen?.length === 1,
+  JSON.stringify([d.postfach, d.raetsel_duell?.gesehen, d.meldungen]));
 
 console.log(`\n${ok}/${gesamt} bestanden`);
 process.exit(ok === gesamt ? 0 : 1);
