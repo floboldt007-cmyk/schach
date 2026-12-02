@@ -220,6 +220,7 @@ else {
     const text = lies(d);
     pruefe(`${d}: Rueckweg warnt vor der Kasse ohne Riegel`, /NICHT aus diesem Commit|nicht aus diesem Commit/.test(text) && /kauf_link`?\s+leeren/.test(text) && !/deploy abo-kasse\s+\(erst|erst zum Weiterverkaufen/.test(text));
   }
+  for (const d of ['supabase/abo-codex334-zurueck.sql', 'supabase/ANLEITUNG.md']) pruefe(`${d}: kauf_link ist das Wirksame, aktiv nur Zusatz`, /liest\s+(?:--\s+)?nur `?kauf_link/.test(lies(d)));
   pruefe('ANLEITUNG: alte Zahlungslinks deaktivieren', /Alte Zahlungslinks gehen am Riegel vorbei/.test(lies('supabase/ANLEITUNG.md')));
 }
 // ---------- Pruefung Rechtstexte ----------
@@ -233,7 +234,7 @@ if (V) {
     ['Klasse ohne Anfuehrungszeichen', '<div class=entwurf>x</div>'], ['Stand-Zeile "Entwurf, Stand"', '<p class="stand">Entwurf, Stand 26. November</p>'], ['englisch Draft', '<p>Draft, as of November</p>'], ['leer', ''],
     ['ENTWURF', '<h1>ENTWURF</h1>'], ['DRAFT', '<p>DRAFT</p>'], ['entwurf klein', '<p>(entwurf)</p>'], ['Entwurfsfassung', '<p>Entwurfsfassung vom November</p>'], ['drafted version', '<p>draft-version</p>'],
     ['TODO', '<p>todo: Preis</p>'], ['XX,XX', '<p>XX,XX EUR</p>'], ['xx.xx', '<p>EUR xx.xx</p>'], ['{{NAME}}', '<p>{{NAME}}</p>'], ['[...]', '<p>Preis [...]</p>'], ['[…]', '<p>Preis […]</p>'],
-    ['____', '<p>Datum: ____</p>'], ['ueber Tags verteilt', '<p>Ent<b>wurf</b></p>'], ['Entity', '<p>Entwur&#102;</p>']]) {
+    ['____', '<p>Datum: ____</p>'], ['ueber Tags verteilt', '<p>Ent<b>wurf</b></p>'], ['Entity', '<p>Entwur&#102;</p>'], ['ungueltige Entity', '<p>&#9999999999;</p>'], ['ungueltige Hex-Entity', '<p>&#xFFFFFFFFF;</p>']]) {
     pruefe(`Texte: ${n} -> Fund`, f(t).length > 0);
   }
   pruefe('Texte: die Pflichtseiten des Repos werden gelesen, fehlende Datei ist ein Fund', V.SEITEN.length >= 7 && V.SEITEN.every((s) => lies(s)) && V.funde({ 'agb.html': null }).length > 0);

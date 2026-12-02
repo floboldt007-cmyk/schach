@@ -22,13 +22,16 @@ export function funde(texte) {
     if (!text || !text.trim()) { aus.push(`${datei}: fehlt oder leer`); continue; }
     const html = text.replace(/<!--[\s\S]*?-->/g, '').replace(/<(style|script)\b[\s\S]*?<\/\1>/gi, '');
     const klasse = (k) => (html.match(new RegExp(`class\\s*=\\s*(?:"[^"]*\\b${k}\\b|'[^']*\\b${k}\\b|${k}\\b)`, 'gi')) || []).length;
-    const klar = (s) => s.replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, z) => String.fromCodePoint(Number(z))).replace(/&hellip;/g, '…').replace(/&nbsp;/g, ' ');
+    let kaputt = false; // ungueltige Zeichennummer: fromCodePoint wirft, hier zaehlt sie als Fund
+    const zeichen = (z) => { try { return String.fromCodePoint(z); } catch (e) { kaputt = true; return '\uFFFD'; } };
+    const klar = (s) => s.replace(/&#x([0-9a-f]+);/gi, (_, h) => zeichen(parseInt(h, 16))).replace(/&#(\d+);/g, (_, z) => zeichen(Number(z))).replace(/&hellip;/g, '…').replace(/&nbsp;/g, ' ');
     const sicht = klar(html.replace(/<[^>]+>/g, ' '));
     // Zeichenauszeichnung innerhalb eines Worts zaehlt nicht als Trennung
     const eng = klar(html.replace(/<\/?(b|i|em|strong|span|u|mark|a|small|wbr)\b[^>]*>/gi, '').replace(/<[^>]+>/g, ' '));
     const kasten = klasse('entwurf');
     const platz = klasse('platz');
     const klammern = sicht.match(/\[[A-Za-zÄÖÜäöü][^\]]{2,}\]|\[\s*(?:\.{2,}|…)\s*\]|\{\{[^}]*\}\}|_{3,}|\bX{1,3}[.,]X{2}\b/gi) || [];
+    if (kaputt) aus.push(`${datei}: ungueltiges Zeichen`);
     if (kasten) aus.push(`${datei}: Entwurf-Kasten`);
     if (platz || klammern.length) aus.push(`${datei}: ${Math.max(platz, klammern.length)} Platzhalter`);
     if ([sicht, eng].some((s) => /(?<![\p{L}])(Entwurf|Draft\b|TODO\b)/iu.test(s))) aus.push(`${datei}: nennt sich Entwurf oder TODO`);

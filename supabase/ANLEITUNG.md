@@ -1089,7 +1089,7 @@ Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft. Reihenfolge:
    Serverfassung** (Commit `8aa982dfdf8c4ffb88f53189b79594255e5493f9`, im eigenen Arbeitsbaum) für
    `npx supabase functions deploy stripe-webhook --no-verify-jwt`. **`abo-kasse` nicht aus diesem Commit bereitstellen:** Er kennt den
    Verkaufsriegel nicht und verkauft auch bei `zu`. Die Kasse bleibt aus; geht es gar nicht anders, vorher `produkte.kauf_link`
-   leeren und `aktiv` = `false` (dann verweigert auch die alte Kasse). Die Server-Probe meldet eine Kasse ohne Riegel als frei.
+   leeren. Nur das wirkt, denn die alte Kasse liest nur `kauf_link`; `aktiv` = `false` ist bloß ein Zusatz für die Anzeige. Die Server-Probe meldet eine Kasse ohne Riegel als frei.
    `abo-beenden` bleibt in der **aktuellen** Fassung und wird umgeschaltet: `npx supabase secrets set ABO_RUECKWEG=1`
    (zurück: `npx supabase secrets unset ABO_RUECKWEG`). Dann wird jede Kündigung (auch das Formular ohne Anmeldung) und jeder Widerruf
    nur gespeichert und per Mail an `ABO_MAIL_ABSENDER` gemeldet (höchstens 20 Meldungen je Stunde). Ohne den Schalter antworten beide mit 503.
