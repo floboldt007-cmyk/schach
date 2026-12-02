@@ -30,7 +30,7 @@
 
 import { dienstKopf, META_ABO_NUTZER } from './stripe.js';
 import { KOPF, bearer, stripeAufruf, stripeArt, rueckkehrAus } from './werkstatt.js';
-import { verkaufFrei } from './verkauf.js';
+import { verkaufStufe, seiteErlaubt } from './verkauf.js';
 
 export const MAX_KOERPER = 4096;
 export const FENSTER_MS = 10 * 60 * 1000;
@@ -228,7 +228,8 @@ export async function verarbeite({ methode, koerper, autorisierung } = {}, umgeb
   if (!uid) return fehler(401, 'anmeldung');
 
   // Verkaufsriegel (B6): vor jedem Weg, auch vor einer schon gemerkten Bezahlseite. Zu oder unlesbar = kein Verkauf.
-  if (!await verkaufFrei(f, basis, dienst)) { log('abo-kasse verkauf_zu'); return fehler(503, 'nicht_eingerichtet'); }
+  let stufe = await verkaufStufe(f, basis, dienst, art);
+  if (!stufe) { log('abo-kasse verkauf_zu ' + art); return fehler(503, 'nicht_eingerichtet'); }
   // Schluessel und Schalter muessen zum selben Modus gehoeren (sonst zeigte die App "Testmodus" bei echtem Geld)
   const schalter = await schalterModus(f, basis, dienst);
   if (!schalter.ok) return fehler(503, 'server');
@@ -261,6 +262,7 @@ export async function verarbeite({ methode, koerper, autorisierung } = {}, umgeb
   if (!offen.ok) { log('abo-kasse kasse_offen_fehlt'); return fehler(503, 'server'); }
   const alte = Array.isArray(offen.wert) ? offen.wert[0] : null;
   if (alte && typeof alte.kassen_url === 'string' && MUSTER.kasse.test(alte.kassen_url)) {
+    if (!seiteErlaubt(stufe, alte.kassen_url)) { log('abo-kasse verkauf_zu gemerkte_seite'); return fehler(503, 'nicht_eingerichtet'); }
     log('abo-kasse offene_seite ' + art);
     return antwort(200, { kassen_url: alte.kassen_url });
   }
@@ -270,7 +272,8 @@ export async function verarbeite({ methode, koerper, autorisierung } = {}, umgeb
   const parameter = kassenParameter({ uid, preis, kunde: bisher.kunde, email, rueckkehr, ablauf });
   const schluessel = `crownmate-abo-${uid}-${Math.floor(t / FENSTER_MS)}`;
   // noch einmal direkt vor Stripe: waehrend des Laufs geschlossen
-  if (!await verkaufFrei(f, basis, dienst)) { log('abo-kasse verkauf_zu'); return fehler(503, 'nicht_eingerichtet'); }
+  stufe = await verkaufStufe(f, basis, dienst, art);
+  if (!stufe) { log('abo-kasse verkauf_zu ' + art); return fehler(503, 'nicht_eingerichtet'); }
   let s = await stripeAufruf(f, '/checkout/sessions', parameter, umgebung.ABO_STRIPE_RK, schluessel);
   if (!s.ok && s.wiederholen) {
     log('abo-kasse stripe_wiederholung ' + (s.status || 'netz'));
@@ -293,6 +296,7 @@ export async function verarbeite({ methode, koerper, autorisierung } = {}, umgeb
       const weg = await stripeAufruf(f, `/checkout/sessions/${id}/expire`, new URLSearchParams(), umgebung.ABO_STRIPE_RK, `crownmate-abo-ende-${id}`);
       log(`abo-kasse ${gilt ? 'zweite_seite_beendet' : 'merken_fehlt'} ${weg.ok ? 'ok' : (weg.status || 'netz')}`);
       if (!gilt) return fehler(503, 'server');
+      if (!seiteErlaubt(stufe, gilt)) return fehler(503, 'nicht_eingerichtet');
       return antwort(200, { kassen_url: gilt });
     }
     log('abo-kasse ok ' + art);

@@ -69,7 +69,7 @@
 //   jetzt immer in Millisekunden (Date.now()).
 // Protokoll (protokoll(zeile)): nur Kennungen und Statuszahlen, nie Nutzer-IDs, E-Mails, Schluessel oder Adressen.
 import { pruefeSignatur, dienstKopf } from './stripe.js';
-import { verkaufFrei } from './verkauf.js';
+import { verkaufStufe, seiteErlaubt } from './verkauf.js';
 
 export const KASSE_S = 31 * 60;
 export const MAX_KOERPER_KASSE = 4096;
@@ -347,7 +347,8 @@ export async function verarbeiteKasse({ methode, koerper, autorisierung } = {}, 
   if (!bestaetigt) return fehler(403, 'email');
 
   // Verkaufsriegel (B6): zu oder unlesbar = nichts reservieren, keine Bezahlseite
-  if (!await verkaufFrei(f, basis, dienst)) { log('werkstatt-kasse verkauf_zu'); return fehler(409, 'gesperrt'); }
+  const stufe = await verkaufStufe(f, basis, dienst, art);
+  if (!stufe) { log('werkstatt-kasse verkauf_zu'); return fehler(409, 'gesperrt'); }
   const res = await rpc(f, basis, dienst, 'edition_reserviere', {
     nutzer: uid, produkt: p.eingabe.produkt, textversion: p.eingabe.textversion, zustimmung_sofort: true, kenntnis_widerruf: true,
   });
@@ -372,6 +373,7 @@ export async function verarbeiteKasse({ methode, koerper, autorisierung } = {}, 
   // checkout.session.expired gleich und gibt das Stueck frei.
   if (typeof r.kassen_url === 'string' && r.kassen_url) {
     if (!MUSTER.kasse.test(r.kassen_url)) return fehler(503, 'server');
+    if (!seiteErlaubt(stufe, r.kassen_url)) return fehler(409, 'gesperrt');
     if (Number.isInteger(r.kasse_bis_s) && r.kasse_bis_s * 1000 > t) {
       return antwort(200, { kassen_url: r.kassen_url, reservierung: r.reservierung, kasse_bis: new Date(r.kasse_bis_s * 1000).toISOString(), neu: false });
     }
@@ -387,7 +389,7 @@ export async function verarbeiteKasse({ methode, koerper, autorisierung } = {}, 
   const parameter = kassenParameter({ reservierung: r.reservierung, produkt: p.eingabe.produkt, projekt,
     stripe_preis: r.stripe_preis, ablauf_s: r.stripe_ablauf_s, rueckkehr });
   const schluessel = `crownmate-kasse-${r.reservierung}`;
-  if (!await verkaufFrei(f, basis, dienst)) {
+  if (!await verkaufStufe(f, basis, dienst, art)) {
     const a = await rpc(f, basis, dienst, 'edition_kasse_abbrechen', { reservierung: r.reservierung });
     log('werkstatt-kasse verkauf_zu ' + (a.ok ? a.wert : 'db_fehler'));
     return fehler(409, 'gesperrt');

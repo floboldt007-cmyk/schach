@@ -139,9 +139,9 @@ for (const [name, schalter] of AUS) {
   const alle = readdirSync(path.join(WURZEL, g)).filter((d) => d.endsWith('.js')).map((d) => [d, lies(g + d)]);
   const huellen = readdirSync(path.join(WURZEL, 'supabase/functions')).filter((d) => d !== '_gemeinsam').map((d) => [d, lies(`supabase/functions/${d}/index.ts`)]);
   const mit = [...alle, ...huellen].filter(([, t]) => /checkout\/sessions['`]|payment_links|billing_portal/.test(t)).map(([d]) => d).sort();
-  pruefe('genau zwei Dateien legen Bezahlseiten an, beide fragen den Riegel (neuer Weg: hier eintragen)', mit.join() === 'abo-kasse.js,werkstatt.js' && mit.every((d) => /verkaufFrei\(/.test(lies(g + d))), mit);
-  pruefe('Kuendigung, Widerruf, Erstattung und Webhooks haengen nicht am Riegel', ['abo-beenden.js', 'stripe.js'].every((d) => !/verkauf_stand|verkaufFrei/.test(lies(g + d)))
-    && !/verkaufFrei/.test(lies(g + 'werkstatt.js').split('export async function verarbeiteWebhook')[1] || 'verkaufFrei'));
+  pruefe('genau zwei Dateien legen Bezahlseiten an, beide fragen den Riegel (neuer Weg: hier eintragen)', mit.join() === 'abo-kasse.js,werkstatt.js' && mit.every((d) => /verkaufStufe\(/.test(lies(g + d))), mit);
+  pruefe('Kuendigung, Widerruf, Erstattung und Webhooks haengen nicht am Riegel', ['abo-beenden.js', 'stripe.js'].every((d) => !/verkauf_stand|verkaufStufe/.test(lies(g + d)))
+    && !/verkaufStufe/.test(lies(g + 'werkstatt.js').split('export async function verarbeiteWebhook')[1] || 'verkaufStufe'));
 }
 // ---------- SQL ----------
 let PGlite = null;

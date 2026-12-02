@@ -4,7 +4,7 @@
 
 begin;
 
-drop function if exists public.verkauf_freigegeben();
+drop function if exists public.verkauf_stand();
 drop table if exists public.verkauf_schalter;
 
 commit;

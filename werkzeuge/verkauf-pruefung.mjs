@@ -1,7 +1,7 @@
 // Verkauf-Pruefung (B6, 02.12.2026): rot, solange Rechtstexte noch Entwurf-Kasten oder Platzhalter tragen UND der Verkauf
 // auf dem Server frei ist (oder sich das nicht klaeren laesst). Bewertet keinen Text rechtlich.
 //   node werkzeuge/verkauf-pruefung.mjs                 fragt den Server (oeffentlicher Schluessel, nur lesen)
-//   node werkzeuge/verkauf-pruefung.mjs --stand frei    ohne Netz, so tun als ob (frei | zu | unklar), z. B. vor dem Oeffnen
+//   node werkzeuge/verkauf-pruefung.mjs --stand frei    ohne Netz, so tun als ob (frei | test | zu | unklar), z. B. vor dem Oeffnen
 // Ausgang 0 = ok, 1 = rot. Laeuft taeglich in .github/workflows/server-probe.yml.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -33,28 +33,31 @@ export function funde(texte) {
   return aus;
 }
 
-// 'frei' | 'zu' | 'unklar'. Ist der Riegel nicht eingespielt, zaehlt, ob ein Produkt kaeuflich ist (die alte Kasse verkauft dann)
+// 'frei' | 'test' | 'zu' | 'unklar'. Stufe test ist nur dann harmlos, wenn kein Produkt mit echtem Kauf-Link aktiv ist. Ist der Riegel nicht eingespielt, zaehlt, ob ein Produkt kaeuflich ist (die alte Kasse verkauft dann)
 export async function verkaufsStand(basis, schluessel, holen = fetch) {
   try {
     const kopf = { apikey: schluessel };
-    const r = await holen(`${basis}/rest/v1/rpc/verkauf_freigegeben`, { method: 'GET', headers: kopf, signal: AbortSignal.timeout(10000) });
+    const r = await holen(`${basis}/rest/v1/rpc/verkauf_stand`, { method: 'GET', headers: kopf, signal: AbortSignal.timeout(10000) });
     const w = await r.json();
-    if (r.ok) return w === true ? 'frei' : w === false ? 'zu' : 'unklar';
-    if (r.status !== 404 || !w || w.code !== 'PGRST202') return 'unklar';
-    const p = await holen(`${basis}/rest/v1/produkte?select=id&aktiv=eq.true&kauf_link=not.is.null&limit=1`, { method: 'GET', headers: kopf, signal: AbortSignal.timeout(10000) });
+    const test = r.ok && w === 'test';
+    if (r.ok && !test) return w === 'offen' ? 'frei' : w === 'zu' ? 'zu' : 'unklar';
+    if (!test && (r.status !== 404 || !w || w.code !== 'PGRST202')) return 'unklar';
+    const p = await holen(`${basis}/rest/v1/produkte?select=kauf_link&aktiv=eq.true&kauf_link=not.is.null`, { method: 'GET', headers: kopf, signal: AbortSignal.timeout(10000) });
     const d = p.ok ? await p.json() : null;
-    return Array.isArray(d) ? (d.length ? 'frei' : 'zu') : 'unklar';
+    if (!Array.isArray(d)) return 'unklar';
+    if (test) return d.every((x) => /^https:\/\/buy\.stripe\.com\/test_/.test(String(x && x.kauf_link))) ? 'test' : 'frei';
+    return d.length ? 'frei' : 'zu';
   } catch (e) {
     return 'unklar';
   }
 }
 
-export const urteil = (stand, liste) => (liste.length && stand !== 'zu' ? 1 : 0);
+export const urteil = (stand, liste) => (liste.length && !['zu', 'test'].includes(stand) ? 1 : 0);
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const i = process.argv.indexOf('--stand');
   const vorgabe = i > 0 ? process.argv[i + 1] : null;
-  if (i > 0 && !['frei', 'zu', 'unklar'].includes(vorgabe)) { console.error('--stand frei | zu | unklar'); process.exitCode = 2; } else {
+  if (i > 0 && !['frei', 'test', 'zu', 'unklar'].includes(vorgabe)) { console.error('--stand frei | test | zu | unklar'); process.exitCode = 2; } else {
     const stand = vorgabe || await verkaufsStand(BASIS, oeffentlicherSchluessel());
     const liste = funde(lade());
     process.exitCode = urteil(stand, liste);
