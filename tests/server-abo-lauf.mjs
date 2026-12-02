@@ -869,11 +869,11 @@ export async function laufTests(pruefe, PGlite) {
             const g = await hand(w);
             pruefe(`B15: ${name} -> ${zweifel ? 'Handpruefung' : 'sofort beendet wie bisher'}`, zweifel ? g.ok : w.s.sub.status === 'canceled' && g.v.pruefgrund === VG, g);
           }
-          const u = await halb(K);
-          imPortalZurueck(u);
+          const u = await welt();
+          await u.lauf(K, { tor: ohneStripe });
           await verlaengere(u);
           await nach(u, { tor: async (q, url) => (url.includes('abo_kuendigung_aufgehoben') ? 'fehler' : null) });
-          pruefe('B15: Pruefung nicht lesbar -> nichts geschrieben, bleibt offen', u.s.sub.status === 'active' && u.s.posts.length === 1 && (await u.vorgaenge())[0].stand === 'eingegangen', await u.vorgaenge());
+          pruefe('B15: Pruefung nicht lesbar -> nichts geschrieben, bleibt offen', u.s.sub.status === 'active' && u.s.posts.length === 0 && (await u.vorgaenge())[0].stand === 'eingegangen', await u.vorgaenge());
           const rb = await welt();
           await rb.lauf(K, { tor: ohneStripe });
           await verlaengere(rb);

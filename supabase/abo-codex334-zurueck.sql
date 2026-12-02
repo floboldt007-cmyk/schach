@@ -104,6 +104,7 @@ drop function if exists public.abo_meldung_offen();
 drop function if exists public.abo_nachhol_erstattung();
 drop function if exists public.abo_nachhol_faellig(interval);
 drop function if exists public.abo_lauf_darf(text, uuid, integer, bigint, boolean);
+drop function if exists public.abo_kuendigung_aufgehoben(text, bigint, timestamptz, bigint, boolean);
 drop function if exists public.abo_kuendigung_verlaengert_fertig(bigint, uuid, timestamptz, timestamptz, text, text);
 drop function if exists public.abo_kuendigung_verlaengert(text, bigint, timestamptz);
 drop function if exists public.abo_kuendigung_alte(text, bigint, timestamptz);

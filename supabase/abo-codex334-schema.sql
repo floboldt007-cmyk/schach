@@ -950,6 +950,26 @@ as $$
     from public.abo_kuendigung_alte(p_abo, p_vorgang, p_start) v) x;
 $$;
 
+-- B15 (S2): true = eine gesetzte Kuendigung wurde wohl aufgehoben (Stripe-Portal), nie automatisch beenden. p_marke: Vorgang, dessen
+-- Kuendigung bei Stripe zuletzt gewirkt hat; p_steht: bei Stripe ist jetzt ein Ende gesetzt. Nur Abo-Ereignisse zaehlen
+-- (invoice.paid sagt nichts ueber eine Kuendigung). Beim Eingang schon gekuendigt, zwischen Eingang und Verlaengerung
+-- gekuendigt (dann haette sich nichts verlaengert) oder danach gekuendigt und jetzt nicht mehr.
+create or replace function public.abo_kuendigung_aufgehoben(p_abo text, p_vorgang bigint, p_start timestamptz, p_marke bigint, p_steht boolean)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(p_marke >= x.erste, false)
+    or exists (select 1 from public.stripe_ereignisse e where e.abo_id = p_abo and e.status = 'gekuendigt'
+      and e.typ like 'customer.subscription.%' and e.erstellt >= date_trunc('second', x.eingang) and (e.erstellt <= p_start or not p_steht))
+    or coalesce((select e.status = 'gekuendigt' from public.stripe_ereignisse e where e.abo_id = p_abo
+      and e.typ like 'customer.subscription.%' and e.erstellt < date_trunc('second', x.eingang)
+      order by e.erstellt desc, (e.status = 'gekuendigt') desc limit 1), false)
+  from (select min(v.id) erste, min(v.erstellt_am) eingang from public.abo_kuendigung_alte(p_abo, p_vorgang, p_start) v) x;
+$$;
+
 -- Abschluss. p_wirksam null: sofort beendet, wirksam zum Eingang; sonst laeuft das Abo bis p_wirksam (B14). In EINER
 -- Transaktion: dieser Vorgang und die alten sind ausgefuehrt (bei p_wirksam nur alte Formulare, Angemeldetes bleibt offen), Grund, Betreibermeldung. Geld bewegt hier nichts: die Erstattung ist Handarbeit.
 create or replace function public.abo_kuendigung_verlaengert_fertig(p_id bigint, p_lauf uuid, p_start timestamptz, p_wirksam timestamptz, p_erklaerung text, p_meldung text)
@@ -1577,6 +1597,8 @@ revoke all on function public.abo_kuendigung_alte(text, bigint, timestamptz) fro
 revoke all on function public.abo_kuendigung_verlaengert(text, bigint, timestamptz) from anon, authenticated, public;
 revoke all on function public.abo_kuendigung_verlaengert_fertig(bigint, uuid, timestamptz, timestamptz, text, text) from anon, authenticated, public;
 grant execute on function public.abo_kuendigung_verlaengert(text, bigint, timestamptz) to service_role;
+revoke all on function public.abo_kuendigung_aufgehoben(text, bigint, timestamptz, bigint, boolean) from anon, authenticated, public;
+grant execute on function public.abo_kuendigung_aufgehoben(text, bigint, timestamptz, bigint, boolean) to service_role;
 grant execute on function public.abo_kuendigung_verlaengert_fertig(bigint, uuid, timestamptz, timestamptz, text, text) to service_role;
 revoke all on function public.abo_meldung_fertig(bigint, text) from anon, authenticated, public;
 revoke all on function public.abo_meldung_offen() from anon, authenticated, public;

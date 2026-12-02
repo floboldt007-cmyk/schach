@@ -645,6 +645,7 @@ async function zahlungenNach(k, z, eingang) {
   }
   return aus.join('; ') || 'keine bei Stripe gefunden, bitte offene Rechnungen ansehen';
 }
+const MARKE = 'crownmate_kuendigung';
 const VERLAENGERT_GRUND = 'verlaengert_nach_eingang';
 async function kuendigeMitLauf(k, { z, weg, ein, art, grund, p, spaeter, pruefung, zweit, an, id, lauf, mailFrei, nurGespeichert, nachholen }) {
   const { f, basis, dienst, rk, t, log, umgebung } = k;
@@ -679,9 +680,23 @@ async function kuendigeMitLauf(k, { z, weg, ein, art, grund, p, spaeter, pruefun
   const startIso = new Date(start * 1000).toISOString();
   const alt = await rpc(f, basis, dienst, 'abo_kuendigung_verlaengert', { p_abo: z.zeile.abo, p_vorgang: id, p_start: startIso });
   if (!alt.ok) return offenWegen(503, 'server', 'server');
-  const seit = Date.parse((alt.wert && alt.wert.eingang) || '') || null;
+  let seit = Date.parse((alt.wert && alt.wert.eingang) || '') || null;
   const meldungText = async (stand) => `Das Abo hat sich nach dem Eingang der Kündigung verlängert und ${stand} Abo ${z.zeile.abo}. Eingang ${zeitText(seit)}. Beginn der neuen Periode ${zeitText(start * 1000)}. `
-    + `Zahlungen nach dem Eingang: ${await zahlungenNach(k, z.zeile, seit)}. Bitte von Hand bei Stripe erstatten und offene Rechnungen stornieren (ANLEITUNG 5b, verlaengert_nach_eingang).`;
+    + `Zahlungen nach dem Eingang: ${await zahlungenNach(k, z.zeile, seit)}. Bitte von Hand bei Stripe erstatten und offene Rechnungen stornieren (ANLEITUNG 5b, verlaengert_nach_eingang). Auch Rechnungen im Entwurf prüfen und am nächsten Tag noch einmal nachsehen.`;
+  // B15 (S2): Hat der Kunde eine schon gesetzte Kuendigung selbst aufgehoben (Stripe-Portal), will er bleiben. Spuren: die Marke
+  // aus unserem POST und die Abo-Ereignisse. Im Zweifel beendet und kuendigt der Wiederholer nicht (Handpruefung); eine neue
+  // Erklaerung des Kunden gilt zum Periodenende, die alte bleibt offen.
+  const beendet = ['canceled', 'incomplete_expired'].includes(sub.status);
+  const steht = Number(sub.cancel_at) > 0 || sub.cancel_at_period_end === true;
+  const marke = Number(sub.metadata && sub.metadata[MARKE]) || 0;
+  let aufgehoben = !!nachholen && !beendet && !steht && marke === id;
+  if (seit && !beendet && !aufgehoben) {
+    const a = await rpc(f, basis, dienst, 'abo_kuendigung_aufgehoben', { p_abo: z.zeile.abo, p_vorgang: id, p_start: startIso, p_marke: marke, p_steht: steht });
+    if (!a.ok || typeof a.wert !== 'boolean') return offenWegen(503, 'server', 'server');
+    aufgehoben = a.wert;
+  }
+  if (aufgehoben && !nachholen) { seit = null; aufgehoben = false; }
+  if (aufgehoben && !(seit && alt.wert.sofort === true) && !steht) return nurGespeichert('ende_aufgehoben');
   if (seit && alt.wert.sofort === true) return beendeVerlaengert();
   if (['canceled', 'incomplete_expired'].includes(sub.status)) return keinAbo();
 
@@ -692,6 +707,7 @@ async function kuendigeMitLauf(k, { z, weg, ein, art, grund, p, spaeter, pruefun
       if (darf.ok && darf.wert === 'erledigt') return { status: 0 };
       if (darf.ok && ['spaeter', 'ausgefuehrt'].includes(darf.wert)) return nurGespeichert('spaetere_erklaerung');
       if (!darf.ok || darf.wert !== 'ok' || Date.now() > lauf.bis) return nurGespeichert('lauf_abgelaufen');
+      if (aufgehoben) return nurGespeichert('ende_aufgehoben');
       // Ohne Parameter: Stripe rechnet nichts anteilig ab und schreibt nichts gut
       const del = await stripe(f, 'DELETE', `/subscriptions/${z.zeile.abo}`, null, rk);
       if (!(del.ok && del.daten && del.daten.status === 'canceled')) {
@@ -759,6 +775,7 @@ async function kuendigeMitLauf(k, { z, weg, ein, art, grund, p, spaeter, pruefun
     if (darf.ok && darf.wert === 'ausgefuehrt') { d = { ...sub, cancel_at: bisher }; s = { ok: true, daten: d }; log('abo-beenden kuendigung_spaetere_gilt'); }
     else {
       if (!darf.ok || darf.wert !== 'ok') return nurGespeichert('lauf_abgelaufen');
+      p.set(`metadata[${MARKE}]`, String(id)); // im selben Aufruf: zeigt spaeter, dass DIESE Kuendigung gewirkt hat
       s = await schreibe(k, lauf, `/subscriptions/${z.zeile.abo}`, p, schluessel);
       if (s.verpasst) return nurGespeichert('lauf_abgelaufen');
     }

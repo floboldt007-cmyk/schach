@@ -1136,9 +1136,15 @@ Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft. Reihenfolge:
    (`zurueckgenommen`: nichts erstatten). Liegt daneben eine offene angemeldete Kündigung, kommt sie als `spaetere_erklaerung`. Der Vorgang steht als `ausgefuehrt` mit `pruefgrund =
    'verlaengert_nach_eingang'`, du bekommst eine Meldung, der Kunde liest, dass die Kündigung zum Eingang gilt und eine spätere
    Abbuchung erstattet wird. **Das Geld bewegt nie die Automatik:** im Dashboard alle Abbuchungen dieses Abos nach dem Eingang
-   (Uhrzeit steht in der Meldung) erstatten, offene Rechnungen stornieren, dem Kunden schreiben, dann `pruefgrund = null`. Alte, noch offene
+   (Uhrzeit steht in der Meldung) erstatten, offene Rechnungen stornieren, dabei auch **Entwürfe** von Rechnungen
+   (Stripe schließt sie erst etwa eine Stunde nach der Verlängerung ab) prüfen und **am nächsten Tag noch einmal nachsehen**, dem Kunden
+   schreiben, dann `pruefgrund = null`. Alte, noch offene
    Kündigungen desselben Abos schließt derselbe Lauf mit. Stürzt er genau zwischen Beenden und Abschluss ab und der Kunde kauft
    vor dem nächsten Lauf neu, endet es als `anderes_abo` mit Meldung: dann auch die Bestätigung von Hand schicken.
+   **`ende_aufgehoben` (B15):** Eine schon gesetzte Kündigung ist bei Stripe wieder weg (meist im Kundenportal zurückgenommen), unser Vorgang war
+   noch offen. Nichts wird beendet oder erneut gekündigt: Kunden fragen, dann von Hand ausführen oder erledigen. Erkannt an der Marke
+   `crownmate_kuendigung` am Abo und an den gespeicherten Abo-Ereignissen. **Restfenster:** kündigt der Kunde selbst im Portal und nimmt es
+   zurück, während Stripe uns kein Ereignis zustellt (oder es ist über 90 Tage alt), fehlt die Spur.
    `periode_unlesbar`: Stripe nannte keinen Periodenbeginn, nichts ausgeführt, von Hand ausführen.
    **Nachgeholte Erstattung (B13):** Zahlt der Wiederholer einen Widerruf nach, trägt er `erstattet_cent` ein und schickt dem Kunden
    eine zweite Mail (`abo_meldungen`, Art `kunde_erstattet`).
