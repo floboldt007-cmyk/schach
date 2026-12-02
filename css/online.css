@@ -396,3 +396,21 @@ html[data-bewegung="aus"] .on-ring-rest { transition: none; }
   .on-inhalt > .on-freunde-karte { grid-row: 6; margin-bottom: 0; }
   .on-inhalt > .on-freunde { grid-row: 8; }
 }
+/* T-012 B (R34): Spieler melden, leiser Knopf unter der Karte im Gegner-Profil und das Melde-Blatt (js/ui/melden.js).
+   Ohne melden-schema.sql auf dem Server bleibt .melden-ort leer und kostet keine Hoehe */
+.melden-ort:empty { display: none; }
+.melden-ort { display: flex; justify-content: center; margin-top: 10px; }
+.melden-knopf { min-height: 44px; padding: 8px 14px; border: 0; background: transparent; color: var(--text-2);
+  font: inherit; font-size: var(--fs-klein); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.melden-knopf:focus-visible { outline: var(--fokus); outline-offset: 2px; border-radius: 8px; }
+.melden-form { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; text-align: left; }
+.melden-frage, .melden-hinweis { margin: 0; }
+.melden-hinweis { color: var(--text-2); font-size: var(--fs-klein); }
+.melden-gruende { display: flex; flex-direction: column; gap: 6px; }
+.melden-grund { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border: 1px solid var(--linie);
+  border-radius: 12px; background: var(--flaeche-2); cursor: pointer; }
+.melden-grund:has(input:checked) { border-color: var(--text-2); }
+.melden-grund input { margin: 0; }
+.melden-notiz { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-klein); color: var(--text-2); }
+.melden-notiz textarea { box-sizing: border-box; width: 100%; padding: 8px 10px; border: 1px solid var(--linie); border-radius: 10px;
+  background: var(--flaeche); color: var(--text); font: inherit; resize: vertical; }

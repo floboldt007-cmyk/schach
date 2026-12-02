@@ -15,7 +15,7 @@ import { anbieten } from '../../orte.js';
 import { t, datum } from '../../sprache.js';
 import { sheet } from '../../ui/bauteile.js';
 import { sitzung, userId } from '../../konto.js';
-import { MENSCHEN_BANNER } from '../../ui/visitenkarte.js';
+import { MENSCHEN_BANNER, SONDER_BANNER } from '../../ui/visitenkarte.js';
 import '../sammlung/karte-texte.js';
 import './texte.js';
 import { istVerwalter, vergissVerwalter, konten, kaeufe, setzePremium, setzeName, setzeBanner, protokoll, hebeNamensSperreAuf } from '../../verwaltung.js';
@@ -24,8 +24,9 @@ const V = (k, w) => t('p-verwaltung.' + k, w);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const tag = (x) => (x ? datum(new Date(x), { dateStyle: 'medium' }) : '');
 const TAG_MS = 24 * 60 * 60 * 1000;
-// Banner, die die Verwaltung vergeben kann: alle, die Menschen tragen, ausser dem Start-Banner (hat jeder)
-export const VERGEBBAR = Object.freeze(MENSCHEN_BANNER.filter((b) => b !== 'start'));
+// Banner, die die Verwaltung vergeben kann: alle, die Menschen tragen, ausser dem Start-Banner (hat jeder) und den
+// Sonder-Bannern (Beleg nur ueber das Sonderstueck; verwaltung_banner_gueltig lehnt sie auch auf dem Server ab)
+export const VERGEBBAR = Object.freeze(MENSCHEN_BANNER.filter((b) => b !== 'start' && !SONDER_BANNER.includes(b)));
 const bannerName = (b) => { const n = t('p-karte.b.' + b); return n && n !== 'p-karte.b.' + b ? n : b; };
 
 export function kontoZeile(k) {

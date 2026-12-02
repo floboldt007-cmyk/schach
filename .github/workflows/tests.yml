@@ -131,12 +131,16 @@ jobs:
         run: node tests/server-karte-titel.test.mjs
       - name: Gegner-sieht-Besitz-Vorschlag pruefen (nicht eingespielt; Koenig, Kronli, Erfinder-Rahmen nur mit Stueck, Sperr-Rueckweg)
         run: node tests/server-karte-besitz-sicht.test.mjs
+      - name: Erfinder-Banner pruefen (eingespielt 02.12.2026; Beleg in banner_besitz nur ueber das Sonderstueck, RLS-Test, Rueckweg)
+        run: node tests/server-erfinder-banner.test.mjs
       - name: Benutzername-Monatssperre pruefen (nicht eingespielt; Sperre, Besitzer frei, RLS-Test, Rueckweg)
         run: node tests/server-benutzername-sperre.test.mjs
       - name: Benutzername-Haken pruefen (nicht eingespielt; Haken + Frist beim Bestaetigen, name_frei, Verwaltung, RLS-Test, Rueckweg)
         run: node tests/server-benutzername-bestaetigt.test.mjs
       - name: Strittig-Pruefung pruefen (nicht eingespielt; gewertete Partie nur mit echter Abweichung strittig, Rueckweg)
         run: node tests/server-strittig-pruefung.test.mjs
+      - name: Spieler-melden pruefen (nicht eingespielt; niemand liest Meldungen, 5 je Tag, Partie-Weg, Speicherdauer, Rueckweg)
+        run: node tests/server-melden.test.mjs
       - name: Namensfilter pruefen (eingespielt 28.11.2026; Liste wie die App, Trigger vor der Monats-Sperre, RLS-Test, Rueckweg)
         run: node tests/server-namen-filter.test.mjs
       - name: Wochenwertung-Obergrenze pruefen (eingespielt 28.11.2026; 50.000 je Partie, Zahl aus der Formel, Rechte, Rueckweg)

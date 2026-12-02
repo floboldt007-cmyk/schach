@@ -241,7 +241,9 @@ pruefe('zahl(): Ausgabe unveraendert, Sprachwechsel wirkt', d.gleich && d.en ===
 
 // E) Pille beim Drehen (Kaltreview f2): der ResizeObserver-Weg laeuft schon im Bild und setzt die Pille sofort. Gelesen wird
 // je Bild NACH dem Rendern (MessageChannel aus dem rAF), also das, was gemalt wurde; kein Bild nach dem Drehen darf die
-// Pille neben dem aktiven Reiter zeigen (die Lage wechselt seite -> unten, die Pille springt dabei ohne Gleiten)
+// Pille neben dem aktiven Reiter zeigen (die Lage wechselt seite -> unten, die Pille springt dabei ohne Gleiten).
+// Die Breite gilt so, wie sie im rAF dieses Bilds war: innerWidth springt schon zwischen zwei Bildern um, vor Media-Query
+// und rAF. Beim Lesen abgefragt, zaehlte ein nie gemalter Zustand (Breite 820, Lage noch seite) als Bild: der Test wackelte
 const kE = await browser.newContext({ viewport: { width: 1180, height: 820 }, deviceScaleFactor: 1, serviceWorkers: 'block', locale: 'de-DE' });
 await kE.route('**/*.supabase.co/**', (route) => route.abort());
 const sE = await kE.newPage();
@@ -254,16 +256,16 @@ await warte(1200);
 await sE.evaluate(() => {
   const log = (window.__pilleBilder = []);
   const p = document.querySelector('.reiter-pille');
-  const lies = () => {
+  const lies = (breite) => {
     const k = document.querySelector('nav [aria-current="page"]');
     const a = p.getBoundingClientRect(), c = k.getBoundingClientRect(), lage = document.documentElement.dataset.reiter;
     const unter = lage === 'seite' ? Math.abs(a.top - c.top) <= 2 : Math.abs(a.left - c.left) <= 2;
-    log.push({ breite: innerWidth, lage, unter });
+    log.push({ breite, lage, unter });
     if (log.length < 30) requestAnimationFrame(nach);
   };
   const mc = new MessageChannel();
-  mc.port1.onmessage = lies;
-  const nach = () => mc.port2.postMessage(0);
+  mc.port1.onmessage = (e) => lies(e.data);
+  const nach = () => mc.port2.postMessage(innerWidth);
   requestAnimationFrame(nach);
 });
 await sE.setViewportSize({ width: 820, height: 1180 });

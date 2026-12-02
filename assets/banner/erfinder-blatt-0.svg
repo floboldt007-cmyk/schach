@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 200" preserveAspectRatio="xMidYMid slice">
+  <rect width="520" height="200" fill="#14161C"/>
+  <path d="M0 0v200M20 0v200M40 0v200M60 0v200M80 0v200M100 0v200M120 0v200M140 0v200M160 0v200M180 0v200M200 0v200M220 0v200M240 0v200M260 0v200M280 0v200M300 0v200M320 0v200M340 0v200M360 0v200M380 0v200M400 0v200M420 0v200M440 0v200M460 0v200M480 0v200M500 0v200M520 0v200M0 0h520M0 20h520M0 40h520M0 60h520M0 80h520M0 100h520M0 120h520M0 140h520M0 160h520M0 180h520M0 200h520" stroke="rgba(120,170,255,.09)" stroke-width="1"/>
+  <g fill="none" stroke="rgba(120,170,255,.28)" stroke-width="1" stroke-dasharray="4 4"><circle cx="260" cy="46" r="38"/><circle cx="162" cy="72" r="24"/><circle cx="358" cy="72" r="24"/><path d="M120 150h280M260 20v150"/></g>
+  <path class="er-krone" d="M150 150 L162 72 L206 112 L260 46 L314 112 L358 72 L370 150 Z" fill="rgba(224,162,43,.10)" stroke="#E0A22B" stroke-width="3" stroke-linejoin="round"/>
+  <g fill="#E0A22B"><circle cx="162" cy="72" r="6"/><circle cx="260" cy="46" r="7"/><circle cx="358" cy="72" r="6"/></g>
+  <path d="M176 136h168" stroke="#E0A22B" stroke-width="2" stroke-dasharray="2 6"/></svg>

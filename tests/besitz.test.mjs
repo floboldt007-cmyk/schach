@@ -63,5 +63,18 @@ pruefe('Server-Banner kommen mit dem Konto dazu', eigeneBanner(ladeBesitz(), 'ko
 pruefe('Kaputter Speicher: sauberer Rueckfall', speichereModul('besitz', { stufen: { siege: 9, x: 1 }, buch: { 'kaputt': 5, 'siege:gold': -1 } }).ok
   && JSON.stringify(ladeBesitz().stufen) === '{}' && talerLokal() === 0);
 
+// T-054: Sonder-Banner (Erfinder) steht in der Sammlung nur mit Beleg vom Server, ohne "So bekommst du es"
+{
+  const { bannerTeile } = await import('../js/pakete/sammlung/profil.js');
+  const konto = 'f1000000-0000-4000-8000-0000000000f1';
+  merkeServer(konto, { taler: 0, stufen: {}, banner: ['start'] });
+  pruefe('Erfinder-Banner ohne Beleg: kein Eintrag in der Sammlung', !bannerTeile(konto).some((x) => x.id === 'banner-erfinder-blatt-0'));
+  merkeServer(konto, { taler: 0, stufen: {}, banner: ['start', 'erfinder-blatt-0'] });
+  const e = bannerTeile(konto).find((x) => x.id === 'banner-erfinder-blatt-0');
+  pruefe('Erfinder-Banner mit Beleg: frei, einzigartig, eigenes Bild', !!e && e.frei && e.seltenheit === 'einzig' && typeof e.wahl === 'function'
+    && /assets\/banner\/erfinder-blatt-0\.svg/.test(e.bild), e);
+  pruefe('anderes Konto sieht den Beleg nicht', !bannerTeile('f2000000-0000-4000-8000-0000000000a2').some((x) => x.id === 'banner-erfinder-blatt-0'));
+}
+
 console.log(`\n${ok}/${ok + fehler} bestanden`);
 process.exit(fehler ? 1 : 0);

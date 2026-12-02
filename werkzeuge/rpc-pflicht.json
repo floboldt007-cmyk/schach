@@ -18,6 +18,9 @@
     "daten-schema.sql": {
       "pflicht": "jetzt"
     },
+    "erfinder-banner-schema.sql": {
+      "pflicht": "jetzt"
+    },
     "freunde-grenze-schema.sql": {
       "pflicht": "jetzt"
     },
@@ -51,6 +54,10 @@
     },
     "liga-bild-schema.sql": {
       "pflicht": "jetzt"
+    },
+    "melden-schema.sql": {
+      "pflicht": "warnung",
+      "pflicht_ab": "Spieler melden (T-012 Teil B, R34) von Flo eingespielt; danach jetzt"
     },
     "namen-filter-schema.sql": {
       "pflicht": "jetzt"
