@@ -299,14 +299,20 @@ export function auswerten(e, erlaubt = null) {
 
 // Codex #351: Bezug der Zahlung fuer abo_stripe_buchen. rechnung_id: die bezahlte bzw. erstattete Rechnung
 // (Periodenentzug nach Rechnung und Leistungszeitraum), periode_ende: Ende ihres Leistungszeitraums (bei Erstattungen
-// laedt verarbeite() die Rechnung nach), streit_id: die Dispute-ID (Zustand je Streit statt Zaehler).
+// laedt verarbeite() die Rechnung nach), streit_id: die Dispute-ID (Zustand je Streit statt Zaehler). Seit #354: bezahlt_am (wann die
+// Rechnung wirklich bezahlt wurde) und streit_beginn (Zuordnung zu einem Streit von vor der Migration).
 const MUSTER_STREIT = /^(dp|du)_[A-Za-z0-9]{1,200}$/;
 function bezugVon(e, o) {
   const b = {};
   if (e.type === 'invoice.paid') {
     if (typeof o.id === 'string' && MUSTER_RECHNUNG.test(o.id)) b.rechnung_id = o.id;
+    const bezahlt = o.status_transitions && Number(o.status_transitions.paid_at);
+    if (bezahlt > 0) b.bezahlt_am = zeitstempel(bezahlt);
   } else if (e.type.startsWith('charge.')) {
-    if (e.type.startsWith('charge.dispute.') && typeof o.id === 'string' && MUSTER_STREIT.test(o.id)) b.streit_id = o.id;
+    if (e.type.startsWith('charge.dispute.') && typeof o.id === 'string' && MUSTER_STREIT.test(o.id)) {
+      b.streit_id = o.id;
+      if (Number(o.created) > 0) b.streit_beginn = zeitstempel(Number(o.created));
+    }
     const charge = o.object === 'charge' ? o : (o.charge && typeof o.charge === 'object' ? o.charge : null);
     const r = charge ? idVon(charge.invoice) : null;
     if (r && MUSTER_RECHNUNG.test(r)) b.rechnung_id = r;

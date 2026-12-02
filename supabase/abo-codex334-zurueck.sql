@@ -8,7 +8,7 @@
 -- wenn es keine Formular-Zeilen gibt, kommt die alte Pruefung des Wegs zurueck.
 --
 -- DANACH, in dieser Reihenfolge: abo-schema.sql und abo-beenden-schema.sql erneut ausfuehren. Sie stellen die alten
--- Fassungen von abo_wende_an, abo_stripe_ereignis und abo_link_anlegen wieder her (beide sind wiederholbar). Erst danach
+-- Fassungen von abo_wende_an, abo_hole_nach, abo_stripe_ereignis und abo_link_anlegen wieder her (beide sind wiederholbar). Erst danach
 -- die alte Fassung des Webhooks (ruft abo_stripe_ereignis) wieder hochladen.
 
 create table if not exists public.abo_rueckweg_sicherung (
@@ -32,6 +32,11 @@ begin
   end if;
   if to_regclass('public.abo_streite') is not null then
     insert into public.abo_rueckweg_sicherung (tabelle, zeile) select 'abo_streite', to_jsonb(s) from public.abo_streite s;
+  end if;
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'stripe_ereignisse' and column_name = 'bezug') then
+    execute $q$insert into public.abo_rueckweg_sicherung (tabelle, zeile)
+      select 'stripe_ereignisse.bezug', jsonb_build_object('id', e.id, 'bezug', e.bezug)
+      from public.stripe_ereignisse e where e.ergebnis in ('wartet', 'fremdes_abo') and e.bezug is not null$q$;
   end if;
   if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'abos' and column_name = 'zahlung_zurueck_am') then
     execute $q$insert into public.abo_rueckweg_sicherung (tabelle, zeile)
@@ -76,4 +81,5 @@ $$;
 -- letzte_zahlung_am und offene_streite legte nur ein frueherer Entwurf dieser Datei an (nie live)
 alter table public.abos drop column if exists letzte_zahlung_am;
 alter table public.abos drop column if exists zahlung_zurueck_am;
+alter table public.stripe_ereignisse drop column if exists bezug;
 alter table public.abos drop column if exists offene_streite;

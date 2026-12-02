@@ -23,7 +23,7 @@
 // Reines ES-Modul wie abo-kasse.js, in Node getestet (tests/server-abo-beenden.test.mjs). Huelle:
 // supabase/functions/abo-beenden/index.ts. Antworten:
 //   200 kuendigen/link_kuendigen { art: 'kuendigung', eingang, wirksam_zum, mail }
-//   200 widerrufen { art: 'widerruf', eingang, erstattet_cent, mail }
+//   200 widerrufen { art: 'widerruf', eingang, erstattet_cent, mail, erstattung_offen? } (offen: alte Auftraege, Anzahl)
 //   200 link_anfordern { ok: true }
 //   204 OPTIONS  400/413 'eingabe'  401 'anmeldung'  405 'methode'  409 'kein_abo' | 'frist_vorbei'
 //   410 'link_ungueltig'  502 'stripe'  503 'nicht_eingerichtet' | 'server' | 'stripe'
@@ -292,7 +292,7 @@ function mailKuendigung({ erklaerung }) {
 async function kurzHash(text) {
   return (await sha256hex(text)).slice(0, 16);
 }
-function mailWiderruf({ eingang, erstattet }) {
+function mailWiderruf({ eingang, erstattet, altOffen = 0 }) {
   return {
     betreff: 'Eingangsbestätigung deines Widerrufs: Crownmate Premium',
     text: [
@@ -306,6 +306,7 @@ function mailWiderruf({ eingang, erstattet }) {
       erstattet != null
         ? `Erstattung: ${euro(erstattet)} über deine Zahlungsart. Für die Tage bis heute bleibt ein anteiliger Betrag (§ 357a Abs. 2 BGB).`
         : 'Den Betrag abzüglich eines anteiligen Betrags für die Tage bis heute (§ 357a Abs. 2 BGB) erstatten wir über deine Zahlungsart, spätestens 14 Tage nach heute.',
+      ...(altOffen ? ['Eine frühere Erstattung steht noch aus. Sie ist bei uns vorgemerkt; frag uns gern, wenn sie nicht ankommt.'] : []),
       '',
       'Das Spiel selbst bleibt für dich gratis.',
       '',
@@ -335,7 +336,8 @@ async function zweitMailsHeute(holen, basis, schluessel, uid, t) {
 // sich nicht speichern, wird nichts gekuendigt und kein Erfolg gemeldet. Danach wird der Vorgang abgeschlossen
 // (ausgefuehrt mit Wirksamkeit und Mail-Status, oder fehlgeschlagen). Codex #351 Punkt 10: Es gibt keinen Rueckfall
 // mehr auf den alten Ablauf (erst Stripe, dann Nachweis). Fehlt abo-codex334-schema.sql (404), antwortet kuendigen 503.
-async function kuendige(k, { uid, email, weg, eingabe, vorgang = null }) {
+// mailFrei false (Formular, Mailbremse): gekuendigt wird, nur die Mail entfaellt.
+async function kuendige(k, { uid, email, weg, eingabe, vorgang = null, mailFrei = true }) {
   const { f, basis, dienst, rk, t, log, umgebung } = k;
   const z = await aboZeile(f, basis, dienst, uid);
   if (!z.ok) return fehler(503, 'server');
@@ -404,11 +406,14 @@ async function kuendige(k, { uid, email, weg, eingabe, vorgang = null }) {
   const an = [];
   for (const a of [zweit, email]) if (a && !an.some((x) => x.toLowerCase() === a.toLowerCase())) an.push(a);
   let mail = false;
-  if (an.length) {
+  if (!mailFrei) log('abo-beenden mail_gebremst');
+  if (an.length && mailFrei) {
     const m = mailKuendigung({ erklaerung });
     const mZweit = mailKuendigung({ erklaerung: ohneLinks(erklaerung) });
     for (const [i, adresse] of an.entries()) {
-      const text = adresse === zweit ? mZweit.text : m.text;
+      // P6 (#354): Das Formular kann jeder fuer eine fremde Adresse abschicken, sein Freitext geht darum ohne Links in
+      // die Mail. Auf der Seite und in abo_vorgaenge steht die Erklaerung woertlich.
+      const text = adresse === zweit || weg === 'formular' ? mZweit.text : m.text;
       const r = await sendeMail(f, umgebung, { an: adresse, betreff: m.betreff, text, idempotenz: `kuendigung-${z.zeile.abo}-${Math.floor(t / 60000)}-${i}` });
       mail = mail || r.ok;
     }
@@ -477,6 +482,11 @@ async function widerrufe(k, { uid, email }) {
   // Codex #351 Punkt 7: offene Erstattungen ALLER Abos dieses Kontos nachholen, auch die eines alten Abos nach einem
   // Neukauf. Das laufende Abo nur, wenn es schon beendet ist (sonst erstattet unten der Widerruf selbst).
   const n = await erstattungenNachholen(k, { uid, ausser: beendet ? null : z.zeile.abo });
+  // Codex #354 Punkt 9: Es gibt keinen Automatismus, der sie spaeter nachholt (nur der naechste Widerruf). Darum sichtbar
+  // machen: Protokoll, Antwort und Mail; der Auftrag bleibt 'offen' in abo_erstattungen.
+  const altOffen = n.ok ? n.offen : 0;
+  if (altOffen) log(`abo-beenden erstattung_alt_offen anzahl=${altOffen}`);
+  else if (!n.ok) log('abo-beenden erstattung_alt_unbekannt');
   if (beendet || sub.status === 'incomplete_expired') {
     if (!n.ok) return n.fehlt ? fehler(409, 'kein_abo') : fehler(503, 'server');
     if (!n.anzahl) return fehler(409, 'kein_abo');
@@ -553,7 +563,7 @@ async function widerrufe(k, { uid, email }) {
 
   let mail = false;
   if (email) {
-    const m = mailWiderruf({ eingang: t, erstattet });
+    const m = mailWiderruf({ eingang: t, erstattet, altOffen });
     mail = (await sendeMail(f, umgebung, { an: email, betreff: m.betreff, text: m.text, idempotenz: `widerruf-${z.zeile.abo}` })).ok;
   }
   const e = await rpc(f, basis, dienst, 'abo_vorgang_eintragen', {
@@ -562,26 +572,26 @@ async function widerrufe(k, { uid, email }) {
   });
   if (!e.ok) log('abo-beenden nachweis_fehlt widerruf');
   log(`abo-beenden widerruf mail=${mail} erstattung=${erstattet == null ? 'offen' : 'ok'}`);
-  return antwort(200, { art: 'widerruf', eingang: new Date(t).toISOString(), erstattet_cent: erstattet, mail });
+  return antwort(200, { art: 'widerruf', eingang: new Date(t).toISOString(), erstattet_cent: erstattet, mail, ...(altOffen ? { erstattung_offen: altOffen } : {}) });
 }
 
 // Codex #351: Wege ohne Anmeldung (Formular, Link anfordern) duerfen an der Laufzeit nicht verraten, ob die Adresse ein
 // Abo hat. Die Arbeit nach dem Treffer (Stripe, Mail) laeuft darum entkoppelt: mit hintergrund (Supabase:
-// EdgeRuntime.waitUntil) nach der Antwort, sonst vor ihr und mit fester Mindestdauer aufgefuellt. Bei einem Nicht-Treffer
+// EdgeRuntime.waitUntil) nach der Antwort, sonst neben einer festen Wartezeit. Bei einem Nicht-Treffer
 // laeuft derselbe Ablauf mit leerer Arbeit.
 async function gleichfoermig({ hintergrund, warte, log }, arbeit) {
   const sicher = () => Promise.resolve().then(arbeit).catch(() => log('abo-beenden hintergrund_fehler'));
   if (typeof hintergrund === 'function') {
     // Erst im naechsten Takt beginnen: vor der Antwort laeuft so bei Treffer und Nicht-Treffer kein einziger Aufruf mehr
     const spaeter = new Promise((weiter) => setTimeout(weiter, 0)).then(sicher);
-    try { hintergrund(spaeter); return; } catch (e) { log('abo-beenden hintergrund_nicht_moeglich'); await spaeter; }
-    const start = Date.now();
-    await warte(Math.max(1, MIN_DAUER_MS - (Date.now() - start)));
-    return;
+    try { hintergrund(spaeter); return; } catch (e) { log('abo-beenden hintergrund_nicht_moeglich'); }
+  } else {
+    sicher();
   }
-  const start = Date.now();
-  await sicher();
-  await warte(Math.max(1, MIN_DAUER_MS - (Date.now() - start)));
+  // Codex #354 (P8): Die Antwort kommt zu einem festen Zeitpunkt und wartet NIE auf die Arbeit, sonst verraet ein
+  // langsamer Maildienst den Treffer. Die Arbeit laeuft weiter; bricht die Umgebung sie ab, steht die Erklaerung schon
+  // als 'eingegangen' in abo_vorgaenge.
+  await warte(MIN_DAUER_MS);
 }
 const schlafe = (ms) => new Promise((fertig) => setTimeout(fertig, ms));
 
@@ -653,12 +663,12 @@ export async function verarbeite({ methode, koerper, autorisierung } = {}, umgeb
     });
     if (!r.ok) { log('abo-beenden formular_eingang_fehlt'); return fehler(503, 'server'); }
     const z = Array.isArray(r.wert) ? r.wert[0] : null;
-    if (!z || z.vorgang == null) return fehler(429, 'zu_oft');
+    if (!z || z.vorgang == null) { log('abo-beenden formular_eingang_leer'); return fehler(503, 'server'); }
     const uid = typeof z.user_id === 'string' && MUSTER.uuid.test(z.user_id) ? z.user_id.toLowerCase() : null;
     await gleichfoermig(takt, async () => {
       if (uid) {
         const konto = typeof z.email === 'string' && MUSTER.email.test(z.email) ? z.email : null;
-        const a = await kuendige(k, { uid, email: konto, weg: 'formular', eingabe, vorgang: Number(z.vorgang) });
+        const a = await kuendige(k, { uid, email: konto, weg: 'formular', eingabe, vorgang: Number(z.vorgang), mailFrei: z.mail_frei !== false });
         log(`abo-beenden formular treffer status=${a.status}`);
       } else {
         log('abo-beenden formular ohne_vertrag');

@@ -26,14 +26,17 @@
 --      gescheiterter Refund spaeter nachgeholt werden kann (#351: auch fuer ein altes Abo nach einem Neukauf).
 --   8  abo_link_anlegen verlangt kein laufendes Premium mehr, nur ein Stripe-Abo (Zahlungsrueckstand = lokal
 --      'abgelaufen', bei Stripe noch kuendbar). Ob es noch laeuft, entscheidet abo-beenden.js bei Stripe.
---   9  abo_formular_eingang nimmt eine Kuendigung OHNE Anmeldung entgegen (Paragraf 312k Abs. 2). #351 Drossel:
---      Formular und Link teilen sich ein Versandbudget je Adresse (3 je Stunde, abo_versand, nur als Hash der Adresse),
---      dazu eine Gesamtgrenze von 300 je Stunde fuer alle Adressen.
+--   9  abo_formular_eingang nimmt eine Kuendigung OHNE Anmeldung entgegen (Paragraf 312k Abs. 2) und speichert JEDE
+--      Erklaerung. Drossel (abo_versand, nur als Hash der Adresse): gebremst werden nur die MAILS, Formular und Link
+--      getrennt (je 3 je Adresse und Stunde, je 300 je Stunde insgesamt). #354: Das gemeinsame Budget verriet, ob es ein
+--      Abo gibt, und drei fremde Antraege sperrten den Pflichtweg.
 --  10  abo_kuendigung_eingang speichert die Erklaerung VOR dem Stripe-Aufruf (stand 'eingegangen'),
 --      abo_kuendigung_abschliessen traegt danach Wirkung, Mail-Status und Endtext nach.
 -- Befunde 2, 3 und 11 sind reine Server-Logik (stripe.js, abo-beenden.js).
 
 alter table public.abos add column if not exists zahlung_zurueck_am timestamptz;
+-- #354 Punkt 2: Rechnung und Streit eines Ereignisses, damit ein wartendes Ereignis sie beim Nachholen noch kennt
+alter table public.stripe_ereignisse add column if not exists bezug jsonb;
 
 -- ---------------------------------------------------------------------------
 -- #351 Periodenentzug: bezahlte Rechnungen je Abo
@@ -62,15 +65,15 @@ create table if not exists public.abo_streite (
   stand text not null,
   eroeffnet_am timestamptz,
   entschieden_am timestamptz,
-  -- dp_/du_ von Stripe; 'altbestand:<konto>' fuer einen Streit von vor dieser Datei; 'ohne_id:evt_...' nur fuer den
-  -- alten Aufruf abo_stripe_ereignis ohne Bezug
-  constraint abo_streite_id check (streit_id ~ '^((dp|du)_[A-Za-z0-9]{1,200}|altbestand:[0-9a-f-]{36}|ohne_id:evt_[A-Za-z0-9]{1,200})$'),
+  -- dp_/du_ von Stripe; 'altbestand:<konto>[:evt_...]' fuer einen Streit von vor dieser Datei; 'ohne_id:evt_...' nur
+  -- fuer den alten Aufruf abo_stripe_ereignis ohne Bezug
+  constraint abo_streite_id check (streit_id ~ '^((dp|du)_[A-Za-z0-9]{1,200}|altbestand:[0-9a-f-]{36}(:evt_[A-Za-z0-9]{1,200})?|ohne_id:evt_[A-Za-z0-9]{1,200})$'),
   constraint abo_streite_stand check (stand in ('offen', 'gewonnen', 'verloren'))
 );
 create index if not exists abo_streite_konto on public.abo_streite (user_id, abo_id) where stand = 'offen';
 
 -- ---------------------------------------------------------------------------
--- #351 Drossel: gemeinsames Versandbudget fuer Formular und Link
+-- Drossel: Mailbudget, je Weg getrennt (#354 Punkte 6 und 7)
 -- ---------------------------------------------------------------------------
 create table if not exists public.abo_versand (
   id bigserial primary key,
@@ -83,8 +86,8 @@ create table if not exists public.abo_versand (
 create index if not exists abo_versand_zeit on public.abo_versand (erstellt_am);
 create index if not exists abo_versand_adresse on public.abo_versand (adresse, erstellt_am);
 
--- true: der Versand ist erlaubt und gezaehlt. Hoechstens 3 je Adresse und Stunde (Formular und Link zusammen) und
--- hoechstens 300 je Stunde insgesamt (gegen wechselnde Fantasieadressen).
+-- true: die Mail ist erlaubt und gezaehlt. Je Weg hoechstens 3 je Adresse und Stunde und 300 je Stunde insgesamt.
+-- Getrennt nach Weg (#354): sonst zeigt der eine Weg, ob der andere ein Abo gefunden hat.
 create or replace function public.abo_versand_frei(p_adresse text, p_weg text)
 returns boolean
 language plpgsql
@@ -96,10 +99,10 @@ declare
 begin
   perform pg_advisory_xact_lock(hashtextextended('abo_versand', 0));
   delete from public.abo_versand v where v.erstellt_am < now() - interval '2 hours';
-  if (select count(*) from public.abo_versand v where v.erstellt_am > now() - interval '1 hour') >= 300 then
+  if (select count(*) from public.abo_versand v where v.weg = p_weg and v.erstellt_am > now() - interval '1 hour') >= 300 then
     return false;
   end if;
-  if (select count(*) from public.abo_versand v where v.adresse = k and v.erstellt_am > now() - interval '1 hour') >= 3 then
+  if (select count(*) from public.abo_versand v where v.weg = p_weg and v.adresse = k and v.erstellt_am > now() - interval '1 hour') >= 3 then
     return false;
   end if;
   insert into public.abo_versand (adresse, weg) values (k, p_weg);
@@ -109,7 +112,8 @@ $$;
 
 -- ---------------------------------------------------------------------------
 -- Befunde 4, 5, 6 und Periodenentzug: abo_wende_bezug. abo_wende_an (gleiche Signatur wie in abo-schema.sql) ruft sie
--- ohne Bezug auf. bezug (jsonb, alles freiwillig): rechnung_id, periode_ende, streit_id, ereignis_id.
+-- ohne Bezug auf. bezug (jsonb, alles freiwillig): rechnung_id, periode_ende, bezahlt_am, streit_id, streit_beginn,
+-- ereignis_id.
 -- ---------------------------------------------------------------------------
 create or replace function public.abo_wende_bezug(
   ziel uuid, art text, zeit timestamptz, abo text, neu_status text, neu_bis timestamptz, neu_plan text, bezug jsonb)
@@ -123,7 +127,11 @@ declare
   v_rechnung text := nullif(bezug ->> 'rechnung_id', '');
   v_ende timestamptz;
   v_rest timestamptz;
+  v_bezahlt timestamptz;
+  v_beginn timestamptz;
+  v_lauf text;
   v_sid text;
+  v_alt text;
   v_entzug boolean := false;
 begin
   select * into a from public.abos t where t.user_id = ziel for update;
@@ -142,14 +150,34 @@ begin
   exception when others then
     v_ende := null;
   end;
+  begin
+    v_bezahlt := (bezug ->> 'bezahlt_am')::timestamptz;
+  exception when others then
+    v_bezahlt := null;
+  end;
+  begin
+    v_beginn := (bezug ->> 'streit_beginn')::timestamptz;
+  exception when others then
+    v_beginn := null;
+  end;
 
   -- Bezahlte Rechnung merken, auch wenn das Ereignis sonst veraltet ist (Periodenentzug braucht jede Zahlung)
   if art = 'invoice.paid' and v_rechnung is not null and v_abo is not null then
     insert into public.abo_zahlungen as z (rechnung_id, user_id, abo_id, periode_ende, bezahlt_am)
-    values (v_rechnung, ziel, v_abo, neu_bis, zeit)
+    values (v_rechnung, ziel, v_abo, neu_bis, coalesce(v_bezahlt, zeit))
     on conflict (rechnung_id) do update
     set periode_ende = greatest(coalesce(z.periode_ende, excluded.periode_ende), excluded.periode_ende),
         bezahlt_am = coalesce(z.bezahlt_am, excluded.bezahlt_am);
+    -- #354 Punkt 3: Rechnungen von vor dieser Datei sind nur als 'altbestand' bekannt. Ist der zurueckgezahlt, gehoert
+    -- eine Rechnung, die vor der Erstattung bezahlt wurde (ohne Zahlzeitpunkt: deren Periode nicht spaeter endet), dazu.
+    update public.abo_zahlungen z
+    set zurueck_am = b.zurueck_am
+    from public.abo_zahlungen b
+    where z.rechnung_id = v_rechnung and z.zurueck_am is null
+      and b.rechnung_id = 'altbestand:' || v_abo and b.zurueck_am is not null
+      and case when v_bezahlt is not null then v_bezahlt <= b.zurueck_am
+               when b.periode_ende is not null then neu_bis <= b.periode_ende
+               else zeit <= b.zurueck_am end;
     if exists (select 1 from public.abo_zahlungen z where z.rechnung_id = v_rechnung and z.zurueck_am is not null) then
       -- das Geld dieser Rechnung ist schon zurueck (verspaetet zugestellt): keine neue Zahlung
       update public.abos t set plan = coalesce(neu_plan, a.plan) where t.user_id = ziel;
@@ -170,15 +198,25 @@ begin
       values (v_sid, ziel, v_abo, 'offen', zeit)
       on conflict (streit_id) do update set eroeffnet_am = coalesce(s.eroeffnet_am, excluded.eroeffnet_am);
     else
-      if v_sid is null or not exists (select 1 from public.abo_streite s where s.streit_id = v_sid) then
-        -- unbekannte ID: ein offener Streit von vor dieser Datei (altbestand) oder ohne ID ist dieser hier
-        select s.streit_id into v_sid from public.abo_streite s
+      -- #354 Punkt 4: Eine unbekannte ID schliesst einen Streit von vor dieser Datei (altbestand, ohne_id) nur, wenn der
+      -- Beginn passt (Stripe nennt ihn im Streit). Sonst kann sie ein ganz anderer Streit sein, dessen 'eroeffnet' noch
+      -- unterwegs ist: gemerkt, aber nichts freigegeben. Ganz ohne ID (alter Aufruf) bleibt es beim aeltesten offenen.
+      if v_sid is null then
+        select s.streit_id into v_alt from public.abo_streite s
         where s.user_id = ziel and s.abo_id is not distinct from v_abo and s.stand = 'offen'
           and (s.streit_id like 'altbestand:%' or s.streit_id like 'ohne_id:%')
         order by s.eroeffnet_am nulls first limit 1;
-        v_sid := coalesce(v_sid, nullif(bezug ->> 'streit_id', ''));
+      elsif v_beginn is not null and not exists (select 1 from public.abo_streite s where s.streit_id = v_sid) then
+        select s.streit_id into v_alt from public.abo_streite s
+        where s.user_id = ziel and s.abo_id is not distinct from v_abo and s.stand = 'offen'
+          and (s.streit_id like 'altbestand:%' or s.streit_id like 'ohne_id:%')
+          and s.eroeffnet_am between v_beginn - interval '10 minutes' and v_beginn + interval '10 minutes'
+        order by abs(extract(epoch from s.eroeffnet_am - v_beginn)) limit 1;
       end if;
-      if v_sid is not null and v_sid ~ '^((dp|du)_[A-Za-z0-9]{1,200}|altbestand:[0-9a-f-]{36}|ohne_id:evt_[A-Za-z0-9]{1,200})$' then
+      update public.abo_streite s
+      set stand = case when neu_status = 'abgelaufen' then 'verloren' else 'gewonnen' end, entschieden_am = zeit
+      where s.streit_id = v_alt and s.stand = 'offen';
+      if v_sid is not null then
         insert into public.abo_streite as s (streit_id, user_id, abo_id, stand, entschieden_am)
         values (v_sid, ziel, v_abo, case when neu_status = 'abgelaufen' then 'verloren' else 'gewonnen' end, zeit)
         on conflict (streit_id) do update
@@ -197,6 +235,9 @@ begin
       on conflict (rechnung_id) do update
       set zurueck_am = coalesce(z.zurueck_am, excluded.zurueck_am), periode_ende = coalesce(z.periode_ende, excluded.periode_ende)
       returning z.periode_ende into v_ende;
+      -- #354 Punkt 1: die altbestand-Zahlung steht fuer dieselbe (oder eine fruehere) Periode und geht mit zurueck
+      update public.abo_zahlungen z set zurueck_am = zeit
+      where z.rechnung_id = 'altbestand:' || v_abo and z.zurueck_am is null and z.periode_ende <= v_ende;
       select max(z.periode_ende) into v_rest from public.abo_zahlungen z
       where z.abo_id = v_abo and z.zurueck_am is null and z.rechnung_id <> v_rechnung;
       if v_ende is not null and v_rest is not null and v_rest > v_ende then
@@ -249,6 +290,25 @@ begin
   end if;
 
   if a.stand_zeit is not null and zeit < a.stand_zeit then
+    -- #354 Punkt 8: Die Folgerechnung trifft erst nach der Erstattung der Vorperiode ein. Sie ist bezahlt und reicht
+    -- weiter als alles Erstattete, also faellt die Sperre. Nicht, wenn die Sperre von einer Erstattung ohne Rechnung
+    -- kommt, ein Streit offen ist oder das Abo inzwischen beendet wurde (juengstes Abo-Ereignis).
+    if art = 'invoice.paid' and v_rechnung is not null and a.status = 'abgelaufen' and neu_bis > now()
+      and exists (select 1 from public.abo_zahlungen z where z.abo_id = v_abo and z.zurueck_am = a.zahlung_zurueck_am)
+      and not exists (select 1 from public.abo_zahlungen z where z.abo_id = v_abo and z.zurueck_am is not null
+                      and (z.periode_ende is null or z.periode_ende >= neu_bis))
+      and not exists (select 1 from public.abo_streite s where s.user_id = ziel and s.abo_id is not distinct from v_abo and s.stand = 'offen') then
+      select p.status into v_lauf from public.stripe_ereignisse p
+      where p.user_id = ziel and p.abo_id = v_abo and p.typ like 'customer.subscription.%' and p.erstellt >= zeit
+      order by p.erstellt desc, (p.typ = 'customer.subscription.deleted') desc, p.eingegangen_am desc limit 1;
+      if v_lauf is distinct from 'abgelaufen' then
+        update public.abos t
+        set status = case when v_lauf = 'gekuendigt' then 'gekuendigt' else 'aktiv' end, gueltig_bis = neu_bis,
+            zahlung_zurueck_am = null, plan = coalesce(neu_plan, a.plan), quelle = 'stripe'
+        where t.user_id = ziel;
+        return 'neu';
+      end if;
+    end if;
     return 'veraltet';
   end if;
   -- Gleiche Sekunde (wie in abo-schema.sql): nur das Ende des Abos nimmt ein laufendes Premium weg
@@ -304,7 +364,7 @@ begin
 end;
 $$;
 
--- Gleiche Signatur wie in abo-schema.sql (abo_hole_nach ruft sie): ohne Bezug
+-- Gleiche Signatur wie in abo-schema.sql: ohne Bezug
 create or replace function public.abo_wende_an(
   ziel uuid, art text, zeit timestamptz, abo text, neu_status text, neu_bis timestamptz, neu_plan text)
 returns text
@@ -312,6 +372,43 @@ language sql
 set search_path = public
 as $$
   select public.abo_wende_bezug(ziel, art, zeit, abo, neu_status, neu_bis, neu_plan, null);
+$$;
+
+-- #354 Punkt 2: wie in abo-schema.sql, aber MIT Bezug (Streit-ID, Rechnung) des wartenden Ereignisses
+create or replace function public.abo_hole_nach(kunde text, abo text default null)
+returns integer
+language plpgsql
+set search_path = public
+as $$
+declare
+  v_ziel uuid;
+  e record;
+  n integer := 0;
+begin
+  if kunde is null or kunde !~ '^cus_[A-Za-z0-9]{1,200}$' or (abo is not null and abo !~ '^sub_[A-Za-z0-9]{1,200}$') then
+    raise exception 'ABO_EREIGNIS_UNGUELTIG';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('abo:' || kunde, 0));
+  select t.user_id into v_ziel from public.abos t where t.kunde_id = kunde for update;
+  if v_ziel is null then
+    raise exception 'ABO_KUNDE_UNBEKANNT';
+  end if;
+  for e in
+    select w.id, w.typ, w.erstellt, w.abo_id, w.status, w.gueltig_bis, w.plan, w.bezug
+    from public.stripe_ereignisse w
+    where w.kunde_id = kunde
+      and (w.ergebnis = 'wartet' or (w.ergebnis = 'fremdes_abo' and abo is not null and w.abo_id = abo))
+    order by w.erstellt, w.eingegangen_am
+  loop
+    update public.stripe_ereignisse t
+    set ergebnis = public.abo_wende_bezug(v_ziel, e.typ, e.erstellt, e.abo_id, e.status, e.gueltig_bis, e.plan,
+          coalesce(e.bezug, '{}'::jsonb) || jsonb_build_object('ereignis_id', e.id)),
+        user_id = v_ziel
+    where t.id = e.id;
+    n := n + 1;
+  end loop;
+  return n;
+end;
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -366,8 +463,8 @@ begin
 
   perform pg_advisory_xact_lock(hashtextextended('abo:' || v_kunde, 0));
 
-  insert into public.stripe_ereignisse as t (id, typ, erstellt, kunde_id, abo_id, status, gueltig_bis, plan)
-  values (v_id, v_typ, v_zeit, v_kunde, v_abo, v_status, v_bis, v_plan)
+  insert into public.stripe_ereignisse as t (id, typ, erstellt, kunde_id, abo_id, status, gueltig_bis, plan, bezug)
+  values (v_id, v_typ, v_zeit, v_kunde, v_abo, v_status, v_bis, v_plan, v_bezug)
   on conflict (id) do nothing;
   get diagnostics n = row_count;
   if n = 0 then
@@ -587,11 +684,12 @@ as $$
 $$;
 
 -- Kuendigung ohne Anmeldung (Paragraf 312k Abs. 2). Speichert JEDE Erklaerung (auch ohne passendes Konto: dann user_id
--- null und Flo prueft von Hand). Konto = bestaetigte Adresse mit einem Stripe-Abo. Bremse: abo_versand_frei (mit dem
--- Link geteilt), sonst vorgang null (nichts gespeichert, der Aufrufer meldet 429).
-create or replace function public.abo_formular_eingang(
+-- null und Flo prueft von Hand). Konto = bestaetigte Adresse mit einem Stripe-Abo. mail_frei = false: gebremst wird nur
+-- die Bestaetigungsmail, nie die Kuendigung (#354 Punkt 7: fremde Antraege duerfen den Pflichtweg nicht sperren).
+drop function if exists public.abo_formular_eingang(text, text, text, text, date, text);
+create function public.abo_formular_eingang(
   p_email text, p_name text, p_kuendigung_art text, p_grund text, p_wunsch_zum date, p_erklaerung text)
-returns table (vorgang bigint, user_id uuid, email text, abo_id text)
+returns table (vorgang bigint, user_id uuid, email text, abo_id text, mail_frei boolean)
 language plpgsql
 security definer
 set search_path = ''
@@ -606,12 +704,6 @@ begin
   if v_adresse is null or char_length(v_adresse) not between 3 and 320 or v_adresse !~ '^[^[:space:]@]+@[^[:space:]@]+\.[a-z]{2,63}$' then
     raise exception 'ABO_FORMULAR_UNGUELTIG';
   end if;
-  -- #351 Drossel: gemeinsames Budget mit dem Link (3 je Adresse und Stunde) und Gesamtgrenze (300 je Stunde). Jeder
-  -- Eingang zaehlt, auch ohne Konto, denn jeder wird gespeichert.
-  if not public.abo_versand_frei(v_adresse, 'formular') then
-    return query select null::bigint, null::uuid, null::text, null::text;
-    return;
-  end if;
   select u.id, u.email, a.abo_id into v_user, v_email, v_abo
     from auth.users u join public.abos a on a.user_id = u.id
     where lower(u.email) = v_adresse and u.email_confirmed_at is not null and a.quelle = 'stripe' and a.abo_id is not null
@@ -622,7 +714,7 @@ begin
     nullif(p_name, ''), p_wunsch_zum, v_adresse, p_kuendigung_art = 'ausserordentlich', p_erklaerung,
     case when v_user is null then 'ohne_vertrag' else 'eingegangen' end)
   returning id into v_id;
-  return query select v_id, v_user, v_email, v_abo;
+  return query select v_id, v_user, v_email, v_abo, v_user is not null and public.abo_versand_frei(v_adresse, 'formular');
 end;
 $$;
 
@@ -659,7 +751,7 @@ begin
   end if;
   delete from public.abo_kuendigungs_links where erstellt_am < now() - interval '1 day';
   -- #351 Drossel: gezaehlt wird nur, wenn wirklich eine Mail rausgeht (Konto mit Abo); eine Fantasieadresse speichert
-  -- hier nichts. Budget mit dem Formular geteilt.
+  -- hier nichts. Die Antwort an den Aufrufer ist immer gleich (abo-beenden.js).
   if not public.abo_versand_frei(lower(trim(p_email)), 'link') then
     return false;
   end if;
@@ -685,6 +777,7 @@ grant select on table public.abo_versand to service_role;
 
 revoke all on function public.abo_wende_an(uuid, text, timestamptz, text, text, timestamptz, text) from anon, authenticated, public, service_role;
 revoke all on function public.abo_wende_bezug(uuid, text, timestamptz, text, text, timestamptz, text, jsonb) from anon, authenticated, public, service_role;
+revoke all on function public.abo_hole_nach(text, text) from anon, authenticated, public, service_role;
 revoke all on function public.abo_versand_frei(text, text) from anon, authenticated, public, service_role;
 revoke all on function public.abo_stripe_ereignis(text, text, timestamptz, text, text, uuid, text, timestamptz, text)
   from anon, authenticated, public;
@@ -721,11 +814,15 @@ select 'altbestand:' || a.abo_id, a.user_id, a.abo_id, max(e.gueltig_bis), max(e
 from public.abos a
 join public.stripe_ereignisse e on e.user_id = a.user_id and e.abo_id = a.abo_id and e.typ = 'invoice.paid'
 where a.abo_id ~ '^sub_[A-Za-z0-9]{1,200}$'
+  -- #354 Punkt 1: nur fuer Abos ohne echte Rechnungszeile, sonst entsteht beim erneuten Einspielen eine Scheinzahlung
+  and not exists (select 1 from public.abo_zahlungen z where z.abo_id = a.abo_id and z.rechnung_id like 'in\_%')
 group by a.user_id, a.abo_id
 on conflict (rechnung_id) do nothing;
 
 -- b) Vollerstattung oder verlorener Streit, nach dem nicht mehr bezahlt wurde: Sperre setzen. Eine Erstattung ohne
--- Abo-ID (alter Webhook) zaehlt nur, wenn der Stripe-Kunde nie ein anderes Abo hatte.
+-- Abo-ID (alter Webhook) zaehlt, wenn der Stripe-Kunde nie ein anderes Abo hatte, oder wenn sie Premium wirklich
+-- genommen hat ('neu') und das heutige Abo nicht erst danach begonnen hat (#354 Punkt 5). Abos mit echten Rechnungs-
+-- zeilen fuehrt abo_wende_bezug selbst, sie werden hier nie angefasst (#354 Punkt 1: erneutes Einspielen).
 with zurueck as (
   select a.user_id, max(e.erstellt) as am
   from public.abos a
@@ -734,8 +831,14 @@ with zurueck as (
     and (e.abo_id = a.abo_id
          or (e.abo_id is null and e.kunde_id = a.kunde_id
              and not exists (select 1 from public.stripe_ereignisse x
-                             where x.kunde_id = a.kunde_id and x.abo_id is not null and x.abo_id <> a.abo_id)))
+                             where x.kunde_id = a.kunde_id and x.abo_id is not null and x.abo_id <> a.abo_id))
+         or (e.abo_id is null and e.kunde_id = a.kunde_id and e.ergebnis = 'neu'
+             and not exists (select 1 from public.stripe_ereignisse x
+                             where x.kunde_id = a.kunde_id and x.abo_id = a.abo_id and x.erstellt > e.erstellt
+                               and x.typ in ('checkout.session.completed', 'customer.subscription.created'))))
+    and coalesce(e.ergebnis, '') <> 'vorperiode'
   where a.quelle = 'stripe' and a.abo_id is not null and a.zahlung_zurueck_am is null
+    and not exists (select 1 from public.abo_zahlungen z where z.abo_id = a.abo_id and z.rechnung_id like 'in\_%')
   group by a.user_id
 )
 update public.abos a
@@ -751,13 +854,41 @@ update public.abo_zahlungen z
 set zurueck_am = a.zahlung_zurueck_am
 from public.abos a
 where z.rechnung_id = 'altbestand:' || a.abo_id and a.zahlung_zurueck_am is not null and z.zurueck_am is null
-  and coalesce(z.bezahlt_am, '-infinity'::timestamptz) <= a.zahlung_zurueck_am;
+  and coalesce(z.bezahlt_am, '-infinity'::timestamptz) <= a.zahlung_zurueck_am
+  and not exists (select 1 from public.abo_zahlungen x where x.abo_id = a.abo_id and x.rechnung_id like 'in\_%');
 
--- d) Ein Streit von vor dieser Datei (status 'strittig', aber keine Dispute-ID bekannt) wird als offener Streit
--- 'altbestand:<konto>' gefuehrt; der naechste entschiedene Streit dieses Abos schliesst ihn (abo_wende_bezug).
-insert into public.abo_streite (streit_id, user_id, abo_id, stand, eroeffnet_am)
-select 'altbestand:' || a.user_id, a.user_id, a.abo_id, 'offen', a.stand_zeit
+-- #354 Punkt 3: auch ohne bekannte Zahlung (Ereignisse aelter als 90 Tage) muss die Erstattung stehen bleiben
+insert into public.abo_zahlungen (rechnung_id, user_id, abo_id, zurueck_am)
+select 'altbestand:' || a.abo_id, a.user_id, a.abo_id, a.zahlung_zurueck_am
 from public.abos a
-where a.status = 'strittig'
-  and not exists (select 1 from public.abo_streite s where s.user_id = a.user_id and s.abo_id is not distinct from a.abo_id and s.stand = 'offen')
+where a.abo_id ~ '^sub_[A-Za-z0-9]{1,200}$' and a.zahlung_zurueck_am is not null
+  and not exists (select 1 from public.abo_zahlungen x where x.abo_id = a.abo_id and x.rechnung_id like 'in\_%')
+on conflict (rechnung_id) do nothing;
+
+-- d) Streite von vor dieser Datei (status 'strittig', Dispute-ID nie gespeichert): je Eroeffnung eine offene Zeile
+-- 'altbestand:<konto>:<ereignis>' mit ihrem Beginn, abzueglich schon entschiedener (die juengsten bleiben offen). Ist
+-- keine Eroeffnung mehr da, eine Zeile 'altbestand:<konto>'. Ein 'gewonnen' schliesst sie nur bei passendem Beginn
+-- (abo_wende_bezug, #354 Punkt 4). Passt keiner, klaert Flo von Hand im Stripe-Dashboard:
+--   select * from public.abo_streite where stand = 'offen' and streit_id like 'altbestand:%';
+with strittig as (
+  select a.user_id, a.abo_id, a.kunde_id, a.stand_zeit
+  from public.abos a
+  where a.status = 'strittig'
+    and not exists (select 1 from public.abo_streite s where s.user_id = a.user_id and s.abo_id is not distinct from a.abo_id and s.stand = 'offen')
+), auf as (
+  select t.user_id, t.abo_id, e.id, e.erstellt,
+    row_number() over (partition by t.user_id order by e.erstellt desc, e.id) as nr,
+    count(*) over (partition by t.user_id)
+      - (select count(*) from public.stripe_ereignisse c where c.user_id = t.user_id and c.typ = 'charge.dispute.closed'
+           and coalesce(c.ergebnis, '') not in ('fremdes_abo', 'wartet') and (c.abo_id is null or c.abo_id = t.abo_id)) as rest
+  from strittig t
+  join public.stripe_ereignisse e on e.user_id = t.user_id and e.typ = 'charge.dispute.created'
+    and coalesce(e.ergebnis, '') not in ('fremdes_abo', 'wartet') and (e.abo_id is null or e.abo_id = t.abo_id)
+)
+insert into public.abo_streite (streit_id, user_id, abo_id, stand, eroeffnet_am)
+select 'altbestand:' || auf.user_id || ':' || auf.id, auf.user_id, auf.abo_id, 'offen', auf.erstellt
+from auf where auf.nr <= greatest(auf.rest, 1)
+union all
+select 'altbestand:' || t.user_id, t.user_id, t.abo_id, 'offen', t.stand_zeit
+from strittig t where not exists (select 1 from auf where auf.user_id = t.user_id)
 on conflict (streit_id) do nothing;

@@ -341,7 +341,7 @@ do $$ declare u text; v bigint; z record; n int; begin
   if z.user_id is not null or z.vorgang is null then raise exception 'FEHLER: Formular ohne Konto nicht gespeichert (%)', row_to_json(z); end if;
   for n in 1..3 loop perform public.abo_formular_eingang('flut@example.invalid', null, 'ordentlich', null, null, 'x'); end loop;
   select * into z from public.abo_formular_eingang('flut@example.invalid', null, 'ordentlich', null, null, 'x');
-  if z.vorgang is not null then raise exception 'FEHLER: Formular ohne Bremse (4. Eingang in einer Stunde gespeichert)'; end if;
+  if z.vorgang is null or z.mail_frei then raise exception 'FEHLER: 4. Eingang ohne Konto gesperrt oder Mail frei (#354 Punkt 7)'; end if;
 end $$;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"c3333333-3333-4333-8333-333333333333","role":"authenticated"}', true);
@@ -358,7 +358,7 @@ do $$ begin
   raise exception 'FEHLER: Nutzer liest abo_erstattungen';
 exception when insufficient_privilege then null; end $$;
 reset role;`);
-    pruefe('Bausteine: Kasse merken, Erstattung vormerken, Kuendigung vor Stripe sichern, Formular mit Bremse; Nutzer kommen an nichts davon',
+    pruefe('Bausteine: Kasse merken, Erstattung vormerken, Kuendigung vor Stripe sichern, Formular; Nutzer kommen an nichts davon',
       r.ok, r.info);
   }
   // -------------------------------------------------------------------------
@@ -433,20 +433,20 @@ end $$;`);
     pruefe('Periodenentzug: nach Rechnung und Leistungszeitraum (Vorperiode erstattet -> Premium bleibt; laufende erstattet -> weg)', r.ok, r.info);
   }
   {
-    // Drossel: Formular und Link teilen sich ein Budget je Adresse (3 je Stunde), dazu eine Gesamtgrenze je Stunde
+    // Drossel (seit #354 getrennt je Weg, gebremst werden nur Mails): 3 je Adresse und Stunde, Gesamtgrenze je Stunde
     const r = await fall('Drossel', `${ZEILE('sub_Q1', 'cus_Q1')}
-do $$ declare z record; begin
-  perform public.abo_formular_eingang('codex@example.invalid', null, 'ordentlich', null, null, 'x');
-  perform public.abo_formular_eingang('codex@example.invalid', null, 'ordentlich', null, null, 'x');
-  if not public.abo_link_anlegen('codex@example.invalid', repeat('c', 64), now() + interval '1 hour') then
-    raise exception 'FEHLER Drossel: dritter Versand (Link) schon gesperrt'; end if;
-  select * into z from public.abo_formular_eingang('codex@example.invalid', null, 'ordentlich', null, null, 'x');
-  if z.vorgang is not null then raise exception 'FEHLER Drossel: Formular und Link haben getrennte Budgets (4. Versand gespeichert)'; end if;
+do $$ declare z record; n int; begin
+  for n in 1..3 loop
+    if not public.abo_link_anlegen('codex@example.invalid', repeat(n::text, 64), now() + interval '1 hour') then
+      raise exception 'FEHLER Drossel: Link % schon gesperrt', n; end if;
+  end loop;
   if public.abo_link_anlegen('codex@example.invalid', repeat('d', 64), now() + interval '1 hour') then
-    raise exception 'FEHLER Drossel: Link nach 3 Formular-/Link-Versanden noch moeglich'; end if;
+    raise exception 'FEHLER Drossel: vierter Link noch moeglich'; end if;
+  select * into z from public.abo_formular_eingang('codex@example.invalid', null, 'ordentlich', null, null, 'x');
+  if z.vorgang is null or not z.mail_frei then raise exception 'FEHLER Drossel: Links bremsen das Formular'; end if;
   insert into public.abo_versand (adresse, weg) select 'flut' || g || '@example.invalid', 'formular' from generate_series(1, 300) g;
-  select * into z from public.abo_formular_eingang('frisch@example.invalid', null, 'ordentlich', null, null, 'x');
-  if z.vorgang is not null then raise exception 'FEHLER Drossel: keine Gesamtgrenze je Stunde (wechselnde Fantasieadressen)'; end if;
+  select * into z from public.abo_formular_eingang('codex@example.invalid', null, 'ordentlich', null, null, 'x');
+  if z.vorgang is null or z.mail_frei then raise exception 'FEHLER Drossel: Gesamtgrenze bremst nicht die Mail oder sperrt die Kuendigung'; end if;
 end $$;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"c3333333-3333-4333-8333-333333333333","role":"authenticated"}', true);
@@ -455,7 +455,7 @@ do $$ begin
   raise exception 'FEHLER: Nutzer liest abo_versand';
 exception when insufficient_privilege then null; end $$;
 reset role;`);
-    pruefe('Drossel: gemeinsames Versandbudget fuer Formular und Link (3 je Adresse und Stunde) plus Gesamtgrenze je Stunde', r.ok, r.info);
+    pruefe('Drossel: Mailbudget je Weg (3 je Adresse und Stunde) plus Gesamtgrenze, Kuendigung nie gesperrt', r.ok, r.info);
   }
   // -------------------------------------------------------------------------
   // Codex-Proben an #354 (02.12.2026, Kopf 7d20af8e, Vault "Codex-Pruefung Abo 354"): je Punkt der Ausloeser, erst rot
