@@ -1,6 +1,7 @@
 // Flo 02.12.2026 ("Gegner-Portraet Bauer Lukas Banner, bisschen zu gross, ueberlappt im Rahmen"), alle Bots, 320/375/iPad/PC:
 //   1. Partie-Kopf: die Ecken des Bildes bleiben innerhalb der Rundung des Rahmens (samt Ring von 1,5 px)
 //   2. Visitenkarte eines KI-Gegners: das Schild des Banners liegt ganz ausserhalb der Karte
+//   3. Gegentest: die Karte eines Menschen bleibt unveraendert (46 px)
 //   node tests/r36-portraet-rahmen.test.mjs
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -50,13 +51,21 @@ try {
           const f = hoehe / 300; const links = r.left + parseFloat(pos);
           // Schild im Banner: x 201 bis 399, y 86 bis 214 (werkzeuge/banner-vorrat.mjs); Bild: Kreis r 32 plus Ring 2
           const s0 = links + 201 * f; const s1 = links + 399 * f;
-          if (!(s1 <= r.left) || !(links + 1200 * f > r.left + kreis.width)) schild.push([bot.id, groesse, cs.backgroundSize, pos, +s0.toFixed(1), +s1.toFixed(1), kreis.left, kreis.right]);
+          if (!(s1 <= r.left) || !(links + 1200 * f > kreis.right)) schild.push([bot.id, groesse, cs.backgroundSize, pos, +s0.toFixed(1), +s1.toFixed(1), kreis.left, kreis.right]);
         }
       }
-      return { n: B.BOTS.length, ringe, eck, schild };
+      // Gegentest: die Karte eines Menschen (ohne ki) behaelt ihre 46 px
+      const mensch = [];
+      for (const banner of V.MENSCHEN_BANNER) for (const groesse of ['mittel', 'gross']) {
+        const karte = V.visitenkarte({ name: 'Mensch', banner }, { groesse }); ort.replaceChildren(karte);
+        const m = getComputedStyle(karte.querySelector('.vk-banner')).getPropertyValue('--banner-motiv').trim();
+        if (m !== '46px' || 'ki' in karte.dataset) mensch.push([banner, groesse, m]);
+      }
+      return { n: B.BOTS.length, ringe, eck, schild, mensch, menschen: V.MENSCHEN_BANNER.length };
     });
     pruefe(`${name}: Partie-Kopf, ${z.n} Bots: Bildecken innerhalb des Rings`, z.n > 20 && z.ringe === z.n && z.eck.length === 0, z.eck.slice(0, 3));
     pruefe(`${name}: KI-Karte, ${z.n} Bots: Schild des Banners nicht zu sehen`, z.schild.length === 0, z.schild.slice(0, 2));
+    pruefe(`${name}: Karte eines Menschen, ${z.menschen} Banner: Motiv bleibt bei 46 px`, z.menschen > 0 && z.mensch.length === 0, z.mensch.slice(0, 2));
     await k.close();
   }
 } finally {
