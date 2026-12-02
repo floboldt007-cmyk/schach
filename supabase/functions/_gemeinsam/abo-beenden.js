@@ -237,9 +237,13 @@ export function pruefeEingabe(d, jetzt = Date.now()) {
 // Stripe: ein Tag NACH dem bezahlten Zeitraum wird cancel_at (Stripe rechnet den Rest anteilig ab), sonst
 // cancel_at_period_end. Ein frueherer Wunschtag und jede ausserordentliche Kuendigung stehen als Notiz an Stripe, Flo
 // entscheidet von Hand; gekuendigt ist dann in jedem Fall ordentlich zum fruehestmoeglichen Zeitpunkt.
+// Nach dem Ende heisst: an einem spaeteren Berliner Kalendertag (W8: der Tag des Periodenendes IST das Periodenende)
+const tagVon = (ms) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
+const nachEnde = (zeitpunkt, tag, ende) => Number.isFinite(zeitpunkt) && Number.isFinite(ende) && zeitpunkt > ende && tag !== tagVon(ende);
+
 export function kuendigungsParameter({ art, grund, zeitpunkt, tag = null, laeuftBis = null }) {
   const p = new URLSearchParams();
-  const spaeter = Number.isFinite(zeitpunkt) && Number.isFinite(laeuftBis) && zeitpunkt > laeuftBis;
+  const spaeter = nachEnde(zeitpunkt, tag, laeuftBis);
   if (spaeter) p.append('cancel_at', String(Math.floor(zeitpunkt / 1000)));
   else p.append('cancel_at_period_end', 'true');
   const notiz = [];
@@ -361,7 +365,7 @@ async function kuendige(k, { uid, email, weg, eingabe, vorgang = null, mailFrei 
   const grund = art === 'ausserordentlich' ? ein.grund : '';
   const p = kuendigungsParameter({ art, grund, zeitpunkt: ein.zeitpunkt, tag: ein.tag, laeuftBis: z.zeile.bis });
   const spaeter = p.has('cancel_at');
-  const pruefung = art === 'ausserordentlich' || (!!ein.tag && !spaeter);
+  const pruefung = art === 'ausserordentlich' || (!!ein.tag && !spaeter && !(z.zeile.bis && ein.tag === tagVon(z.zeile.bis)));
   let zweit = ein.email && (!email || ein.email.toLowerCase() !== email.toLowerCase()) ? ein.email : null;
   if (zweit) {
     const bremse = z.zeile.status === 'gekuendigt' ? 'schon_gekuendigt'
@@ -391,9 +395,10 @@ async function kuendige(k, { uid, email, weg, eingabe, vorgang = null, mailFrei 
     const ende = periode(sub).ende;
     const bisher = Number(sub.cancel_at) || (sub.cancel_at_period_end ? ende : null);
     const neu = spaeter ? Number(p.get('cancel_at')) : ende;
-    if (sub.cancel_at_period_end || (bisher && !(neu && neu < bisher))) { d = { ...sub, cancel_at: bisher }; log('abo-beenden formular schon_gekuendigt'); }
+    if (!sub.cancel_at_period_end && bisher && !neu) return { status: 0, hand: true }; // W9: nicht vergleichbar
+    if (sub.cancel_at_period_end || (bisher && !(neu < bisher))) { d = { ...sub, cancel_at: bisher }; log('abo-beenden formular schon_gekuendigt'); }
     // Ein spaeterer Wunschtag ohne Anmeldung wird nie automatisch ausgefuehrt (Kaltreview W6/W7)
-    else if (ein.tag && (spaeter || !ende || ein.zeitpunkt > ende * 1000)) return { status: 0, hand: true };
+    else if (ein.tag && (spaeter || !ende || nachEnde(ein.zeitpunkt, ein.tag, ende * 1000))) return { status: 0, hand: true };
   }
   // Schluessel je gespeicherter Erklaerung (Kaltreview #354): Stripe merkt sich einen Key mindestens einen Tag. Hinge er
   // nur an den Angaben, bekaeme eine Kuendigung nach einer Ruecknahme die alte Antwort, ohne zu wirken.
@@ -444,7 +449,7 @@ async function kuendige(k, { uid, email, weg, eingabe, vorgang = null, mailFrei 
       // P6 (#354): Das Formular kann jeder fuer eine fremde Adresse abschicken, sein Freitext geht darum ohne Links in
       // die Mail. Auf der Seite und in abo_vorgaenge steht die Erklaerung woertlich.
       const text = adresse === zweit || weg === 'formular' ? mZweit.text : m.text;
-      const r = await sendeMail(f, umgebung, { an: adresse, betreff: m.betreff, text, idempotenz: `kuendigung-${z.zeile.abo}-${Math.floor(t / 60000)}-${i}` });
+      const r = await sendeMail(f, umgebung, { an: adresse, betreff: m.betreff, text, idempotenz: `kuendigung-v${id}-${i}` });
       mail = mail || r.ok;
     }
   }
@@ -523,20 +528,42 @@ async function erstattungenNachholen(k, { uid, ausser = null }) {
   return { ok: true, eigen, anzahl: auftraege.length, offen, hand, summe, abos: auftraege.map((x) => x.abo_id) };
 }
 
+// Gesicherte, noch nicht abgeschlossene Widerrufserklaerung dieses Abos -> { ok, zeile? }
+async function offenerWiderruf(k, uid, abo) {
+  try {
+    const r = await k.f(`${k.basis}/rest/v1/abo_vorgaenge?select=id,erstattet_cent,erstellt_am&art=eq.widerruf&stand=eq.eingegangen&user_id=eq.${encodeURIComponent(uid)}&abo_id=eq.${encodeURIComponent(abo)}`,
+      { method: 'GET', headers: dienstKopf(k.dienst) });
+    const d = r && r.ok ? await r.json() : null;
+    return Array.isArray(d) ? { ok: true, zeile: d[0] || null } : { ok: false };
+  } catch (e) {
+    return { ok: false };
+  }
+}
+async function widerrufAbschliessen(k, id, erstattet, mail) {
+  const e = await rpc(k.f, k.basis, k.dienst, 'abo_widerruf_abschliessen', { p_id: id, p_wirksam: new Date(k.t).toISOString(), p_erstattet: erstattet, p_mail: mail });
+  if (!e.ok) k.log('abo-beenden nachweis_fehlt widerruf');
+}
+
 async function widerrufe(k, { uid, email }) {
   const { f, basis, dienst, rk, t, log, umgebung } = k;
   const z = await aboZeile(f, basis, dienst, uid);
   if (!z.ok) return fehler(503, 'server');
   if (!z.zeile) return fehler(409, 'kein_abo');
-  const g = await stripe(f, 'GET', `/subscriptions/${z.zeile.abo}`, null, rk);
-  if (!g.ok) {
+  let g = await stripe(f, 'GET', `/subscriptions/${z.zeile.abo}`, null, rk);
+  if (!g.ok && g.wiederholen) g = await stripe(f, 'GET', `/subscriptions/${z.zeile.abo}`, null, rk);
+  if (!g.ok && g.status !== 404) {
     if (g.status === 401 || g.status === 403) return fehler(503, 'nicht_eingerichtet');
-    if (g.status === 404) return fehler(409, 'kein_abo');
     return fehler(g.wiederholen ? 503 : 502, 'stripe');
   }
-  const sub = g.daten || {};
-  if (sub.customer !== z.zeile.kunde) return fehler(409, 'kein_abo');
-  const beendet = sub.status === 'canceled';
+  const sub = g.ok && g.daten ? g.daten : {};
+  if (g.ok && sub.customer !== z.zeile.kunde) return fehler(409, 'kein_abo');
+  const beendet = !g.ok || sub.status === 'canceled' || sub.status === 'incomplete_expired';
+  // W11: Ist das Abo beendet, aber die gesicherte Erklaerung noch offen (DELETE wirkte, Antwort war 503), dann Nachweis
+  // und Mail hier nachholen
+  const w = beendet ? await offenerWiderruf(k, uid, z.zeile.abo) : { ok: true, zeile: null };
+  if (!w.ok) return fehler(503, 'server');
+  const offene = w.zeile;
+  if (!g.ok && !offene) return fehler(409, 'kein_abo');
 
   // Codex #351 Punkt 7: offene Erstattungen ALLER Abos dieses Kontos nachholen, auch die eines alten Abos nach einem
   // Neukauf. Das laufende Abo nur, wenn es schon beendet ist (sonst erstattet unten der Widerruf selbst).
@@ -546,18 +573,23 @@ async function widerrufe(k, { uid, email }) {
   const altOffen = n.ok ? n.offen : 0;
   if (altOffen) log(`abo-beenden erstattung_alt_offen anzahl=${altOffen}`);
   else if (!n.ok) log('abo-beenden erstattung_alt_unbekannt');
-  if (beendet || sub.status === 'incomplete_expired') {
+  if (beendet) {
     if (!n.ok) return n.fehlt ? fehler(409, 'kein_abo') : fehler(503, 'server');
-    if (!n.anzahl) return fehler(409, 'kein_abo');
+    if (!n.anzahl && !offene) return fehler(409, 'kein_abo');
     log(`abo-beenden widerruf_nachgeholt anzahl=${n.anzahl} offen=${n.offen}`);
     // Erneut versuchen hilft nur, wenn Stripe nicht erreichbar war. Handpruefung: 200, sonst liefe der Kunde im Kreis.
     if (n.offen > n.hand) return fehler(503, 'stripe');
     let mail = false;
-    if (email && n.summe) {
-      const m = mailWiderruf({ eingang: t, erstattet: n.summe, altOffen });
-      mail = (await sendeMail(f, umgebung, { an: email, betreff: m.betreff, text: m.text, idempotenz: `widerruf-erstattung-${n.abos.join('-')}` })).ok;
+    const eingang = offene && Date.parse(offene.erstellt_am) || t;
+    // Kein Auftrag mehr offen: 0 nur, wenn schon beim Eingang feststand, dass nichts zu erstatten ist; sonst prueft Flo
+    const erstattet = n.summe || (n.hand || (offene && offene.erstattet_cent !== 0) ? null : 0);
+    const hand = !!n.hand || erstattet === null;
+    if (email && (n.summe || offene)) {
+      const m = mailWiderruf({ eingang, erstattet, altOffen });
+      mail = (await sendeMail(f, umgebung, { an: email, betreff: m.betreff, text: m.text, idempotenz: offene ? `widerruf-${z.zeile.abo}` : `widerruf-erstattung-${n.abos.join('-')}` })).ok;
     }
-    return antwort(200, { art: 'widerruf', eingang: new Date(t).toISOString(), erstattet_cent: n.hand && !n.summe ? null : n.summe, mail, ...(n.hand ? { erstattung_offen: n.offen, handpruefung: true } : {}) });
+    if (offene) await widerrufAbschliessen(k, Number(offene.id), erstattet, mail);
+    return antwort(200, { art: 'widerruf', eingang: new Date(eingang).toISOString(), erstattet_cent: erstattet, mail, ...(n.hand ? { erstattung_offen: n.offen } : {}), ...(hand ? { handpruefung: true } : {}) });
   }
   const start = Number(sub.start_date) * 1000;
   if (!start || t > start + WIDERRUF_MS + KULANZ_MS) return fehler(409, 'frist_vorbei');
@@ -614,6 +646,13 @@ async function widerrufe(k, { uid, email }) {
     }
   }
 
+  // Nie einen Nullbetrag melden, wenn bei Stripe schon etwas zurueckging oder ein Auftrag offen ist: Flo prueft
+  const nullPruefen = !betrag && (zurueck || n.eigen || (zahlung && Number(zahlung.amount_refunded) > 0));
+  // W11: Erklaerung VOR dem Beenden sichern (wie bei der Kuendigung). Nicht speicherbar -> nichts beenden.
+  const v11 = await rpc(f, basis, dienst, 'abo_widerruf_eingang', { p_user: uid, p_abo: z.zeile.abo, p_erstattet: !betrag && !nullPruefen ? 0 : null });
+  const vorgang = v11.ok ? Number(v11.wert) : 0;
+  if (!(Number.isSafeInteger(vorgang) && vorgang > 0)) { log('abo-beenden widerruf_eingang_fehlt'); return fehler(503, 'server'); }
+
   const del = await stripe(f, 'DELETE', `/subscriptions/${z.zeile.abo}`, null, rk);
   if (!del.ok && !(del.status === 404)) {
     log(`abo-beenden stripe widerruf ${del.status || 'netz'} ${del.code || '-'}`);
@@ -621,15 +660,15 @@ async function widerrufe(k, { uid, email }) {
   }
   // Nur "beendet" melden, wenn der Stand es zeigt (DELETE hat keinen Idempotency-Key, seine Antwort IST der Stand)
   if (!(del.ok && del.daten && del.daten.status === 'canceled')) {
-    const g2 = await stripe(f, 'GET', `/subscriptions/${z.zeile.abo}`, null, rk);
+    let g2 = await stripe(f, 'GET', `/subscriptions/${z.zeile.abo}`, null, rk);
+    if (!g2.ok && g2.wiederholen) g2 = await stripe(f, 'GET', `/subscriptions/${z.zeile.abo}`, null, rk);
     const weg = g2.status === 404 || (g2.ok && g2.daten && ['canceled', 'incomplete_expired'].includes(g2.daten.status));
     if (!weg) { log(`abo-beenden widerruf_nicht_bestaetigt ${g2.ok ? 'stand' : g2.status || 'netz'}`); return fehler(503, 'stripe'); }
   }
 
   let erstattet = betrag;
   let hand = !!(n.ok && n.hand);
-  // Nie einen Nullbetrag melden, wenn bei Stripe schon etwas zurueckging oder ein Auftrag offen ist: Flo prueft
-  if (!betrag && (zurueck || n.eigen || (zahlung && Number(zahlung.amount_refunded) > 0))) {
+  if (nullPruefen) {
     log(`abo-beenden erstattung_handpruefung abo=${z.zeile.abo} betrag_null`);
     erstattet = null;
     hand = true;
@@ -645,11 +684,7 @@ async function widerrufe(k, { uid, email }) {
     const m = mailWiderruf({ eingang: t, erstattet, altOffen });
     mail = (await sendeMail(f, umgebung, { an: email, betreff: m.betreff, text: m.text, idempotenz: `widerruf-${z.zeile.abo}` })).ok;
   }
-  const e = await rpc(f, basis, dienst, 'abo_vorgang_eintragen', {
-    p_user: uid, p_art: 'widerruf', p_weg: 'angemeldet', p_abo: z.zeile.abo,
-    p_wirksam: new Date(t).toISOString(), p_erstattet: erstattet, p_mail: mail,
-  });
-  if (!e.ok) log('abo-beenden nachweis_fehlt widerruf');
+  await widerrufAbschliessen(k, vorgang, erstattet, mail);
   log(`abo-beenden widerruf mail=${mail} erstattung=${erstattet == null ? 'offen' : 'ok'}`);
   return antwort(200, { art: 'widerruf', eingang: new Date(t).toISOString(), erstattet_cent: erstattet, mail, ...(altOffen ? { erstattung_offen: altOffen } : {}), ...(hand ? { handpruefung: true } : {}) });
 }

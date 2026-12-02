@@ -33,6 +33,7 @@
 --      Abo gibt, und drei fremde Antraege sperrten den Pflichtweg.
 --  10  abo_kuendigung_eingang speichert die Erklaerung VOR dem Stripe-Aufruf (stand 'eingegangen'),
 --      abo_kuendigung_abschliessen traegt danach Wirkung, Mail-Status und Endtext nach.
+--      #354 W11: abo_widerruf_eingang / abo_widerruf_abschliessen tun dasselbe fuer den Widerruf (je Abo eine Zeile).
 -- Befunde 2, 3 und 11 sind reine Server-Logik (stripe.js, abo-beenden.js).
 
 -- Kein Nachbau aus dem Bestand (live gemessen 02.12.2026: kein Stripe-Abo, kein Stripe-Ereignis). Gibt es Stripe-Daten
@@ -655,6 +656,40 @@ as $$
   returning id;
 $$;
 
+-- Widerruf: Erklaerung vor dem Beenden sichern. Je Abo eine Zeile (zweiter Klick bekommt dieselbe).
+-- p_erstattet: 0 = sicher nichts zu erstatten, sonst null (traegt der Abschluss nach)
+create or replace function public.abo_widerruf_eingang(p_user uuid, p_abo text, p_erstattet integer)
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_id bigint;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('abo_widerruf_' || p_abo, 0));
+  select v.id into v_id from public.abo_vorgaenge v where v.art = 'widerruf' and v.abo_id = p_abo order by v.id limit 1;
+  if v_id is null then
+    insert into public.abo_vorgaenge (user_id, art, weg, abo_id, erstattet_cent, mail_gesendet, stand)
+    values (p_user, 'widerruf', 'angemeldet', p_abo, p_erstattet, false, 'eingegangen')
+    returning id into v_id;
+  end if;
+  return v_id;
+end;
+$$;
+
+create or replace function public.abo_widerruf_abschliessen(p_id bigint, p_wirksam timestamptz, p_erstattet integer, p_mail boolean)
+returns void
+language sql
+security definer
+set search_path = ''
+as $$
+  update public.abo_vorgaenge
+  set stand = 'ausgefuehrt', wirksam_zum = coalesce(wirksam_zum, p_wirksam), erstattet_cent = coalesce(p_erstattet, erstattet_cent),
+      mail_gesendet = mail_gesendet or coalesce(p_mail, false)
+  where id = p_id and art = 'widerruf';
+$$;
+
 create or replace function public.abo_kuendigung_abschliessen(
   p_id bigint, p_stand text, p_wirksam timestamptz, p_mail boolean, p_erklaerung text)
 returns void
@@ -785,6 +820,8 @@ revoke all on function public.abo_erstattung_vormerken(uuid, text, text, integer
 revoke all on function public.abo_erstattung_offen(uuid) from anon, authenticated, public;
 revoke all on function public.abo_erstattung_erledigt(text, text) from anon, authenticated, public;
 revoke all on function public.abo_kuendigung_eingang(uuid, text, text, text, text, text, date, text, boolean, text) from anon, authenticated, public;
+revoke all on function public.abo_widerruf_eingang(uuid, text, integer) from anon, authenticated, public;
+revoke all on function public.abo_widerruf_abschliessen(bigint, timestamptz, integer, boolean) from anon, authenticated, public;
 revoke all on function public.abo_kuendigung_abschliessen(bigint, text, timestamptz, boolean, text) from anon, authenticated, public;
 revoke all on function public.abo_formular_eingang(text, text, text, text, date, text) from anon, authenticated, public;
 revoke all on function public.abo_link_anlegen(text, text, timestamptz) from anon, authenticated, public;
@@ -794,6 +831,8 @@ grant execute on function public.abo_erstattung_vormerken(uuid, text, text, inte
 grant execute on function public.abo_erstattung_offen(uuid) to service_role;
 grant execute on function public.abo_erstattung_erledigt(text, text) to service_role;
 grant execute on function public.abo_kuendigung_eingang(uuid, text, text, text, text, text, date, text, boolean, text) to service_role;
+grant execute on function public.abo_widerruf_eingang(uuid, text, integer) to service_role;
+grant execute on function public.abo_widerruf_abschliessen(bigint, timestamptz, integer, boolean) to service_role;
 grant execute on function public.abo_kuendigung_abschliessen(bigint, text, timestamptz, boolean, text) to service_role;
 grant execute on function public.abo_formular_eingang(text, text, text, text, date, text) to service_role;
 grant execute on function public.abo_link_anlegen(text, text, timestamptz) to service_role;

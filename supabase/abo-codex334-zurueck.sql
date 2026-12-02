@@ -51,6 +51,8 @@ $$;
 drop function if exists public.abo_stripe_buchen(text, text, timestamptz, text, text, uuid, text, timestamptz, text, jsonb);
 drop function if exists public.abo_wende_bezug(uuid, text, timestamptz, text, text, timestamptz, text, jsonb);
 drop function if exists public.abo_formular_eingang(text, text, text, text, date, text);
+drop function if exists public.abo_widerruf_abschliessen(bigint, timestamptz, integer, boolean);
+drop function if exists public.abo_widerruf_eingang(uuid, text, integer);
 drop function if exists public.abo_kuendigung_abschliessen(bigint, text, timestamptz, boolean, text);
 drop function if exists public.abo_kuendigung_eingang(uuid, text, text, text, text, text, date, text, boolean, text);
 drop function if exists public.abo_erstattung_erledigt(text, text);
