@@ -457,6 +457,179 @@ exception when insufficient_privilege then null; end $$;
 reset role;`);
     pruefe('Drossel: gemeinsames Versandbudget fuer Formular und Link (3 je Adresse und Stunde) plus Gesamtgrenze je Stunde', r.ok, r.info);
   }
+  // -------------------------------------------------------------------------
+  // Codex-Proben an #354 (02.12.2026, Kopf 7d20af8e, Vault "Codex-Pruefung Abo 354"): je Punkt der Ausloeser, erst rot
+  // -------------------------------------------------------------------------
+  const K3 = 'c3333333-3333-4333-8333-333333333333';
+  const EREIGNIS = (id, typ, zeit, abo, kunde, status, bis, ergebnis = 'neu') =>
+    `insert into public.stripe_ereignisse (id, typ, erstellt, kunde_id, abo_id, status, gueltig_bis, user_id, ergebnis) values
+  ('${id}', '${typ}', ${zeit}, '${kunde}', ${abo ? `'${abo}'` : 'null'}, '${status}', ${bis}, '${K3}', '${ergebnis}');`;
+  const BEZ = (rechnung, ende) => `jsonb_build_object('rechnung_id', '${rechnung}', 'periode_ende', ${ende})`;
+  {
+    const r = await fall('C1a', `${ZEILE('sub_M1', 'cus_M1')}
+do $$ declare r text; begin
+  ${BUCHE('evt_m1a', 'invoice.paid', "now() - interval '20 minutes'", 'sub_M1', 'cus_M1', 'aktiv', "now() - interval '2 minutes'", `'{"rechnung_id":"in_MAlt"}'`)}
+  ${BUCHE('evt_m1b', 'invoice.paid', "now() - interval '10 seconds'", 'sub_M1', 'cus_M1', 'aktiv', "now() + interval '20 days'", `'{"rechnung_id":"in_MNeu"}'`)}
+  ${BUCHE('evt_m1c', 'charge.refunded', 'now()', 'sub_M1', 'cus_M1', 'abgelaufen', 'now()', BEZ('in_MAlt', "now() - interval '2 minutes'"))}
+  if r <> 'vorperiode' or not ${PREM} then raise exception 'FEHLER C1a Aufbau (%)', r; end if;
+end $$;
+${folge}
+do $$ begin
+  if not ${PREM} then raise exception 'FEHLER C1a: Datei erneut eingespielt sperrt den bezahlten Folgemonat'; end if;
+  if exists (select 1 from public.abo_zahlungen where rechnung_id = 'altbestand:sub_M1') then raise exception 'FEHLER C1a: kuenstliche Zahlung fuer ein Abo mit echten Rechnungen'; end if;
+end $$;`);
+    pruefe('#354-1: Datei erneut eingespielt: Vorperioden-Erstattung sperrt den bezahlten Folgemonat nicht, keine kuenstliche Zahlung', r.ok, r.info);
+  }
+  {
+    const r = await fall('C1b', `${ZEILE('sub_M2', 'cus_M2')}
+${EREIGNIS('evt_m2a', 'invoice.paid', "now() - interval '20 minutes'", 'sub_M2', 'cus_M2', 'aktiv', "now() + interval '20 days'")}
+${folge}
+do $$ declare r text; begin
+  ${BUCHE('evt_m2b', 'charge.refunded', 'now()', 'sub_M2', 'cus_M2', 'abgelaufen', 'now()', BEZ('in_MZwei', "now() + interval '20 days'"))}
+  if ${PREM} then raise exception 'FEHLER C1b: Erstattung laesst Premium'; end if;
+  if exists (select 1 from public.abo_zahlungen where rechnung_id = 'altbestand:sub_M2' and zurueck_am is null) then
+    raise exception 'FEHLER C1b: kuenstliche altbestand-Zahlung ueberlebt die echte Erstattung derselben Periode'; end if;
+  ${BUCHE('evt_m2c', 'charge.refunded', "now() + interval '1 second'", 'sub_M2', 'cus_M2', 'abgelaufen', 'now()', BEZ('in_MEins', "now() + interval '10 days'"))}
+  if r = 'vorperiode' then raise exception 'FEHLER C1b: alles erstattet, trotzdem vorperiode'; end if;
+end $$;`);
+    pruefe('#354-1: die echte Erstattung derselben Periode nimmt auch die altbestand-Zahlung zurueck', r.ok, r.info);
+  }
+  {
+    const r = await fall('C2', `do $$ declare r text; z text; begin
+  ${BUCHE('evt_w1', 'customer.subscription.created', "now() - interval '1000 seconds'", 'sub_W1', 'cus_W1', 'aktiv', "now() + interval '20 days'", 'null')}
+  ${BUCHE('evt_w2', 'charge.dispute.created', "now() - interval '60 seconds'", 'sub_W1', 'cus_W1', 'strittig', 'now()', `'{"streit_id":"dp_WA"}'`)}
+  ${BUCHE('evt_w3', 'charge.dispute.created', "now() - interval '50 seconds'", 'sub_W1', 'cus_W1', 'strittig', 'now()', `'{"streit_id":"dp_WB"}'`)}
+  ${BUCHE('evt_w4', 'charge.dispute.closed', "now() - interval '40 seconds'", 'sub_W1', 'cus_W1', 'wiederherstellen', 'now()', `'{"streit_id":"dp_WA"}'`)}
+  if r <> 'wartet' then raise exception 'FEHLER C2 Aufbau %', r; end if;
+  r := public.abo_stripe_buchen('evt_w5', 'checkout.session.completed', now() - interval '1100 seconds', 'cus_W1', 'sub_W1', '${K3}', 'aktiv', now() + interval '1 day', null, null);
+  if ${PREM} then raise exception 'FEHLER C2: Premium frei trotz offenem Streit dp_WB'; end if;
+  select string_agg(streit_id || '=' || stand, ',' order by streit_id) into z from public.abo_streite where user_id = '${K3}';
+  if z is distinct from 'dp_WA=gewonnen,dp_WB=offen' then raise exception 'FEHLER C2: Streit-IDs verloren (%)', z; end if;
+  ${BUCHE('evt_w6', 'charge.dispute.closed', 'now()', 'sub_W1', 'cus_W1', 'wiederherstellen', 'now()', `'{"streit_id":"dp_WB"}'`)}
+  if not ${PREM} then raise exception 'FEHLER C2: beide gewonnen, Premium kommt nicht zurueck (%)', r; end if;
+end $$;`);
+    pruefe('#354-2: wartende Webhooks behalten ihre Streit-IDs (Premium erst, wenn kein Streit mehr offen ist)', r.ok, r.info);
+  }
+  {
+    const r = await fall('C2b', `insert into auth.users (id, email) values ('d4444444-4444-4444-8444-444444444444', 'w2@example.invalid');
+do $$ declare n int; begin
+  for n in 1..2 loop
+    perform public.abo_stripe_ereignis('evt_wx' || n, 'charge.dispute.created', now() - interval '1 minute', 'cus_WX' || n, 'sub_WX' || n, null, 'strittig', now(), null);
+    perform public.abo_stripe_ereignis('evt_wy' || n, 'checkout.session.completed', now() - interval '2 minutes', 'cus_WX' || n, 'sub_WX' || n,
+      case n when 1 then '${K3}'::uuid else 'd4444444-4444-4444-8444-444444444444'::uuid end, 'aktiv', now() + interval '1 day', null);
+  end loop;
+  if ${PREM} or public.ist_premium_von('d4444444-4444-4444-8444-444444444444') then
+    raise exception 'FEHLER C2b: zwei Streite ohne ID teilen sich einen Schluessel, ein Konto bleibt frei'; end if;
+end $$;`);
+    pruefe('#354-2: wartende Streite ohne ID zweier Konten teilen sich keinen Schluessel', r.ok, r.info);
+  }
+  {
+    const r = await fall('C3', `${ZEILE('sub_E1', 'cus_E1')}
+update public.abos set status = 'abgelaufen' where user_id = '${K3}';
+${EREIGNIS('evt_e1a', 'invoice.paid', "now() - interval '2000 seconds'", 'sub_E1', 'cus_E1', 'aktiv', "now() + interval '20 days'")}
+${EREIGNIS('evt_e1b', 'charge.refunded', "now() - interval '1000 seconds'", 'sub_E1', 'cus_E1', 'abgelaufen', "now() - interval '1000 seconds'")}
+${folge}
+do $$ declare r text; begin
+  ${BUCHE('evt_e1c', 'invoice.paid', 'now()', 'sub_E1', 'cus_E1', 'aktiv', "now() + interval '20 days'", `'{"rechnung_id":"in_EAlt"}'`)}
+  if ${PREM} or r <> 'zurueckgezahlt' then raise exception 'FEHLER C3: erstattete Rechnung mit neuer Event-ID schaltet frei (%)', r; end if;
+  ${BUCHE('evt_e1d', 'invoice.paid', "now() + interval '1 second'", 'sub_E1', 'cus_E1', 'aktiv', "now() + interval '20 days'", "jsonb_build_object('rechnung_id', 'in_EAlt2', 'bezahlt_am', now() - interval '2000 seconds')")}
+  if ${PREM} then raise exception 'FEHLER C3: vor der Erstattung bezahlte Rechnung schaltet frei (%)', r; end if;
+  ${BUCHE('evt_e1e', 'invoice.paid', "now() + interval '2 seconds'", 'sub_E1', 'cus_E1', 'aktiv', "now() + interval '50 days'", "jsonb_build_object('rechnung_id', 'in_ENeu', 'bezahlt_am', now() + interval '2 seconds')")}
+  if not ${PREM} then raise exception 'FEHLER C3: echte neue Zahlung nach der Erstattung schaltet nicht frei (%)', r; end if;
+end $$;`);
+    pruefe('#354-3: alte erstattete Rechnung mit neuer Event-ID schaltet nicht frei, eine echte neue Zahlung schon', r.ok, r.info);
+  }
+  {
+    const STRITTIG = (abo, kunde) => `${ZEILE(abo, kunde)}
+update public.abos set status = 'strittig', status_vor_streit = 'aktiv', gueltig_bis_vor_streit = now() + interval '20 days' where user_id = '${K3}';`;
+    const r = await fall('C4', `${STRITTIG('sub_S1', 'cus_S1')}
+${folge}
+do $$ declare r text; begin
+  ${BUCHE('evt_s1a', 'charge.dispute.closed', 'now()', 'sub_S1', 'cus_S1', 'wiederherstellen', 'now()', `'{"streit_id":"dp_SB"}'`)}
+  if ${PREM} then raise exception 'FEHLER C4: B gewonnen vor B eroeffnet gibt den migrierten Streit A frei (%)', r; end if;
+end $$;`);
+    pruefe('#354-4: migrierter Streit A bleibt offen, wenn B gewonnen vor B eroeffnet ankommt', r.ok, r.info);
+    const r2 = await fall('C4b', `${STRITTIG('sub_S2', 'cus_S2')}
+${EREIGNIS('evt_s2a', 'charge.dispute.created', "now() - interval '5 days'", 'sub_S2', 'cus_S2', 'strittig', 'now()')}
+${EREIGNIS('evt_s2b', 'charge.dispute.created', "now() - interval '3 days'", 'sub_S2', 'cus_S2', 'strittig', 'now()')}
+${folge}
+${folge}
+do $$ declare r text; begin
+  if (select count(*) from public.abo_streite where user_id = '${K3}' and stand = 'offen') <> 2 then raise exception 'FEHLER C4b: zwei alte Streite, aber nicht zwei offene Zeilen'; end if;
+  ${BUCHE('evt_s2c', 'charge.dispute.closed', 'now()', 'sub_S2', 'cus_S2', 'wiederherstellen', 'now()', "jsonb_build_object('streit_id', 'dp_S2A', 'streit_beginn', now() - interval '5 days' - interval '2 seconds')")}
+  if ${PREM} then raise exception 'FEHLER C4b: erster gewonnen, zweiter alter Streit offen, trotzdem Premium'; end if;
+  ${BUCHE('evt_s2d', 'charge.dispute.closed', "now() + interval '1 second'", 'sub_S2', 'cus_S2', 'wiederherstellen', 'now()', "jsonb_build_object('streit_id', 'dp_S2B', 'streit_beginn', now() - interval '3 days')")}
+  if not ${PREM} then raise exception 'FEHLER C4b: beide alten Streite gewonnen, Premium kommt nicht zurueck (%)', r; end if;
+end $$;
+${folge}
+do $$ begin
+  if not ${PREM} or exists (select 1 from public.abo_streite where user_id = '${K3}' and stand = 'offen') then raise exception 'FEHLER C4b: erneutes Einspielen oeffnet alte Streite wieder'; end if;
+end $$;`);
+    pruefe('#354-4: zwei migrierte Streite werden einzeln gefuehrt und ueber ihren Beginn zugeordnet', r2.ok, r2.info);
+  }
+  {
+    const r = await fall('C5', `${ZEILE('sub_V1', 'cus_V1')}
+update public.abos set status = 'abgelaufen' where user_id = '${K3}';
+${EREIGNIS('evt_v1a', 'checkout.session.completed', "now() - interval '2000 seconds'", 'sub_VAlt', 'cus_V1', 'aktiv', 'now()', 'zugeordnet')}
+${EREIGNIS('evt_v1b', 'charge.refunded', "now() - interval '1000 seconds'", null, 'cus_V1', 'abgelaufen', 'now()')}
+${folge}
+do $$ declare r text; begin
+  ${BUCHE('evt_v1c', 'customer.subscription.updated', 'now()', 'sub_V1', 'cus_V1', 'aktiv', "now() + interval '20 days'", 'null')}
+  if ${PREM} then raise exception 'FEHLER C5: alte Erstattung ohne Abo-ID wird wieder aktiv (%)', r; end if;
+end $$;`);
+    pruefe('#354-5: alte Erstattung ohne Abo-ID bei mehreren Vertraegen bleibt gesperrt, solange sie noch wirkt', r.ok, r.info);
+    const r2 = await fall('C5b', `${ZEILE('sub_V2', 'cus_V2')}
+${EREIGNIS('evt_v2a', 'checkout.session.completed', "now() - interval '5000 seconds'", 'sub_VA2', 'cus_V2', 'aktiv', 'now()', 'zugeordnet')}
+${EREIGNIS('evt_v2b', 'charge.refunded', "now() - interval '4000 seconds'", null, 'cus_V2', 'abgelaufen', 'now()')}
+${EREIGNIS('evt_v2c', 'checkout.session.completed', "now() - interval '3000 seconds'", 'sub_V2', 'cus_V2', 'aktiv', 'now()', 'zugeordnet')}
+${folge}
+do $$ begin
+  if not ${PREM} then raise exception 'FEHLER C5b: Erstattung des ALTEN Vertrags sperrt das danach gekaufte Abo'; end if;
+end $$;`);
+    pruefe('#354-5: die Erstattung des alten Vertrags sperrt ein danach gekauftes Abo nicht', r2.ok, r2.info);
+  }
+  {
+    const r = await fall('C6', `${ZEILE('sub_O1', 'cus_O1')}
+do $$ declare z record; n int; m text; begin
+  foreach m in array array['codex@example.invalid', 'unbekannt@example.invalid'] loop
+    for n in 1..3 loop perform public.abo_link_anlegen(m, md5(m || n) || md5(n || m), now() + interval '1 hour'); end loop;
+    select * into z from public.abo_formular_eingang(m, null, 'ordentlich', null, null, 'x');
+    if z.vorgang is null then raise exception 'FEHLER C6: Formular fuer % nach drei Links gesperrt (verraet das Abo)', m; end if;
+  end loop;
+end $$;`);
+    pruefe('#354-6: drei Links plus Formular antworten mit und ohne Abo gleich (kein Verrat ueber das Budget)', r.ok, r.info);
+    const r2 = await fall('C7', `${ZEILE('sub_O2', 'cus_O2')}
+do $$ declare z record; n int; begin
+  for n in 1..6 loop
+    select * into z from public.abo_formular_eingang('codex@example.invalid', null, 'ordentlich', null, null, 'x' || n);
+    if z.vorgang is null or z.user_id is null then raise exception 'FEHLER C7: Antrag % gesperrt (Pflichtweg ohne Anmeldung)', n; end if;
+    if z.mail_frei is distinct from (n <= 3) then raise exception 'FEHLER C7: Mailbremse falsch bei %', n; end if;
+  end loop;
+  if (select count(*) from public.abo_vorgaenge where user_id = '${K3}' and weg = 'formular') <> 6 then raise exception 'FEHLER C7: Erklaerung verloren'; end if;
+end $$;`);
+    pruefe('#354-7: fremde Antraege sperren das Kundenformular nicht, jede Erklaerung wird gespeichert (nur Mails gebremst)', r2.ok, r2.info);
+  }
+  {
+    const AUFBAU8 = (n, rueck) => `${ZEILE(`sub_F${n}`, `cus_F${n}`)}
+update public.abos set stand_zeit = now() - interval '1 day' where user_id = '${K3}';
+do $$ declare r text; begin
+  ${BUCHE(`evt_f${n}a`, 'invoice.paid', "now() - interval '1000 seconds'", `sub_F${n}`, `cus_F${n}`, 'aktiv', "now() - interval '100 seconds'", `'{"rechnung_id":"in_F${n}Alt"}'`)}
+  ${BUCHE(`evt_f${n}b`, 'charge.refunded', rueck, `sub_F${n}`, `cus_F${n}`, 'abgelaufen', 'now()', BEZ(`in_F${n}Alt`, "now() - interval '100 seconds'"))}
+  if ${PREM} then raise exception 'FEHLER C8 Aufbau'; end if;`;
+    const r = await fall('C8', `${AUFBAU8(1, 'now()')}
+  ${BUCHE('evt_f1c', 'invoice.paid', "now() - interval '10 seconds'", 'sub_F1', 'cus_F1', 'aktiv', "now() + interval '20 days'", `'{"rechnung_id":"in_F1Neu"}'`)}
+  if not ${PREM} then raise exception 'FEHLER C8: bezahlte Folgerechnung bleibt nach Vorperioden-Erstattung gesperrt (%)', r; end if;
+  ${BUCHE('evt_f1d', 'customer.subscription.updated', "now() + interval '1 second'", 'sub_F1', 'cus_F1', 'aktiv', "now() + interval '20 days'", 'null')}
+  if not ${PREM} then raise exception 'FEHLER C8: danach wieder gesperrt (%)', r; end if;
+end $$;`);
+    pruefe('#354-8: Folgerechnung trifft nach der Vorperioden-Erstattung ein -> Premium', r.ok, r.info);
+    const r2 = await fall('C8b', `${AUFBAU8(2, "now() - interval '5 seconds'")}
+  ${BUCHE('evt_f2c', 'customer.subscription.deleted', 'now()', 'sub_F2', 'cus_F2', 'abgelaufen', 'now()', 'null')}
+  ${BUCHE('evt_f2d', 'invoice.paid', "now() - interval '10 seconds'", 'sub_F2', 'cus_F2', 'aktiv', "now() + interval '20 days'", `'{"rechnung_id":"in_F2Neu"}'`)}
+  if ${PREM} then raise exception 'FEHLER C8b: verspaetete Rechnung belebt ein beendetes Abo (%)', r; end if;
+end $$;`);
+    pruefe('#354-8: eine verspaetete Rechnung belebt ein inzwischen beendetes Abo nicht', r2.ok, r2.info);
+  }
   {
     // Rueckweg: offene Erstattung (Geld des Kunden) wird vor dem Loeschen dauerhaft gesichert
     let zurueck = '';
