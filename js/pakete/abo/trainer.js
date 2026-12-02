@@ -261,6 +261,7 @@ export function zeigeTrainer({ app = null } = {}) {
           : r.grund === 'alter' ? ''
             : r.grund === 'schon_premium' ? A('schonPremium')
               : r.grund === 'kauf_laeuft' ? A('kaufLaeuft')
+                : r.grund === 'vertrag_laeuft' ? A('vertragLaeuft')
                 : r.grund === 'offline' ? A('kaufOffline')
                   : A('kaufFehler');
       aktualisiere();

@@ -302,6 +302,9 @@ async function nodeTeil() {
     const { WORTE } = await import('../js/pakete/abo/kuendigen.js');
     const { DE, EN } = await import('../js/pakete/abo/texte.js');
     const { kuendigenAusAdresse } = await import('../js/pakete/abo/index.js');
+    const kd = readFileSync(new URL('../js/pakete/abo/kuendigen.js', import.meta.url), 'utf8');
+    pruefe('Q5 W4: Texte zu Handpruefung und offener Erstattung in beiden Sprachen und in der Seite benutzt',
+      ['b.erstattungPruefen', 'b.erstattungOffen', 'b.okHand'].every((x) => DE[x] && EN[x] && DE[x] !== EN[x] && kd.includes(`A('${x}'`)) && [DE, EN].every((s) => s['b.erstattungPruefen'].includes('{datum}')));
     pruefe('Pflichtwoerter: "Verträge hier kündigen", "jetzt kündigen", "Vertrag widerrufen", "Widerruf bestätigen"',
       WORTE.kuendigen === 'Verträge hier kündigen' && WORTE.jetzt === 'jetzt kündigen' && WORTE.widerrufen === 'Vertrag widerrufen' && WORTE.bestaetigen === 'Widerruf bestätigen', WORTE);
     pruefe('Texte (Deutsch) fuehren die Pflichtwoerter zeichengenau', DE.kuendigenKnopf === WORTE.kuendigen && DE.jetztKnopf === WORTE.jetzt
@@ -311,6 +314,11 @@ async function nodeTeil() {
     const tok = 'a'.repeat(64);
     pruefe('Adresse #kuendigen: Kuendigen-Blatt ohne Token', JSON.stringify(kuendigenAusAdresse('#kuendigen')) === JSON.stringify({ aktion: 'kuendigen', token: '' }));
     pruefe('Adresse #kuendigen=<64 Hex>: Token wird uebernommen', kuendigenAusAdresse('#kuendigen=' + tok)?.token === tok);
+    {
+      const w = kuendigenAusAdresse('#kuendigung-zuruecknehmen=' + tok);
+      pruefe('P6: Ruecknahme-Link oeffnet nur das Blatt (Seite mit Knopf)', w?.aktion === 'zuruecknehmen' && w.token === tok
+        && kuendigenAusAdresse('#kuendigung-zuruecknehmen') === null && kuendigenAusAdresse('#kuendigung-zuruecknehmen=' + tok + 'a') === null);
+    }
     pruefe('Adresse: kaputtes Token, fremder Hash und leer -> nichts', kuendigenAusAdresse('#kuendigen=xyz') === null
       && kuendigenAusAdresse('#kuendigen=' + tok + 'a') === null && kuendigenAusAdresse('#arena') === null && kuendigenAusAdresse('') === null);
     for (const d of ['impressum.html', 'impressum-en.html']) {
@@ -856,6 +864,19 @@ async function browserTeil(browser) {
     }));
     pruefe('Widerruf: Titel "Vertrag widerrufen", Knopf "Widerruf bestätigen", fuenf Angaben, Trainer-Blatt zu',
       b.titel === 'Vertrag widerrufen' && b.knoepfe[0] === 'Widerruf bestätigen' && b.angaben === 5 && !b.trainerOffen, b);
+    // Q5 W4: Handpruefung ehrlich anzeigen, auch ohne Mail
+    // 8eb2bf68 Befund 8: die Frist zaehlt ab dem gespeicherten Eingang (hier vor drei Tagen), nicht ab heute
+    const wEin = Date.now() - 3 * 86400000;
+    const wFrist = new Date(wEin); wFrist.setDate(wFrist.getDate() + 14);
+    srv.beenden = { art: 'widerruf', eingang: new Date(wEin).toISOString(), erstattet_cent: null, mail: false, handpruefung: true };
+    await seite.click('.beenden-knoepfe [data-beenden="los"]');
+    await seite.waitForFunction(() => /Widerrufen am/.test(document.querySelector('.beenden-stand')?.textContent || ''), null, { timeout: 5000 }).catch(() => {});
+    const wStand = await seite.locator('.beenden-stand').innerText();
+    pruefe('Widerruf mit Handpruefung: Seite sagt es, kein Betrag, Hinweis auf fehlende Mail', /Deine Erstattung prüfen wir noch/.test(wStand) && wStand.includes(wFrist.toLocaleDateString('de-DE')) && !/ € /.test(wStand) && /Bildschirmfoto/.test(wStand), wStand);
+    const wPasst = await seite.evaluate(() => { const k = document.querySelector('.beenden-karte'); return k.scrollWidth <= k.clientWidth; });
+    pruefe('Widerruf mit Handpruefung: Text passt in die Breite', wPasst);
+    await bild(seite, 'abo-widerruf-handpruefung');
+    srv.beenden = null;
     await seite.keyboard.press('Escape');
     await seite.waitForSelector('.beenden-ort', { state: 'detached', timeout: 3000 });
     pruefe('Widerruf-Blatt schliesst mit Escape', true);
@@ -908,6 +929,27 @@ async function browserTeil(browser) {
     await seite.evaluate(() => { location.hash = '#arena'; });
     await seite.waitForSelector('.trainer-ort', { state: 'detached', timeout: 3000 });
     pruefe('Screen-Wechsel schliesst das Blatt', true);
+    pruefe('keine Fehler', fehler.length === 0, fehler);
+    await kontext.close();
+  }
+
+  // ---------- P6: "Das war ich nicht" - Oeffnen nimmt nichts zurueck, erst der Knopf ----------
+  gruppe = 'Kuendigung zuruecknehmen';
+  {
+    const tok = 'b'.repeat(64);
+    const { kontext, seite, fehler, anfragen, srv } = await neueSeite(browser, { konto: false, server: { produkt: [PRODUKT] } });
+    srv.beenden = { art: 'ruecknahme' };
+    const posts = () => anfragen.filter((a) => a.url.includes('/functions/v1/abo-beenden')).map((a) => { try { return JSON.parse(a.daten); } catch (e) { return null; } });
+    await seite.goto(BASIS + '#kuendigung-zuruecknehmen=' + tok);
+    await seite.waitForSelector('.beenden-karte[data-modus="ruecknahme"]', { timeout: 15000 });
+    await seite.waitForTimeout(400);
+    pruefe('Oeffnen des Links schickt nichts ab, kein Kuendigungsformular', posts().length === 0 && await seite.locator('.beenden-formular').count() === 0);
+    await seite.click('.beenden-knoepfe [data-beenden="los"]');
+    await seite.waitForFunction(() => !document.querySelector('.beenden-knoepfe [data-beenden="los"]'), null, { timeout: 5000 }).catch(() => {});
+    const g = posts();
+    pruefe('Knopf schickt genau die Ruecknahme mit Kennung', g.length === 1 && g[0].aktion === 'formular_zuruecknehmen' && g[0].token === tok && Object.keys(g[0]).length === 2, g);
+    pruefe('Erfolg steht da, kein zweiter Versuch moeglich, nichts von gekuendigt', /zurückgenommen|withdrawn/.test(await seite.locator('.beenden-stand').innerText())
+      && !/Gekündigt am|Cancelled on/.test(await seite.locator('.beenden-stand').innerText()));
     pruefe('keine Fehler', fehler.length === 0, fehler);
     await kontext.close();
   }

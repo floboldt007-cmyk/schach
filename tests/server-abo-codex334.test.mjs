@@ -98,10 +98,10 @@ function stripeNetz(extra = {}) {
       return antwortVon(200, { data: [] });
     if (url === 'https://api.stripe.com/v1/invoices/in_Alt1') return antwortVon(200, RECHNUNG_ALT);
     if (url === 'https://api.stripe.com/v1/invoices/in_Neu1') return antwortVon(200, { ...RECHNUNG_ALT, id: 'in_Neu1', parent: { subscription_details: { subscription: 'sub_Neu1' } } });
-    if (url.startsWith(`${BASIS}/rest/v1/rpc/abo_stripe_ereignis`)) return antwortVon(200, 'neu');
+    if (url.startsWith(`${BASIS}/rest/v1/rpc/abo_stripe_`)) return antwortVon(200, 'neu');
     return antwortVon(404, {});
   };
-  return { f, aufrufe, rpc: () => aufrufe.filter((a) => a.url.includes('/rpc/abo_stripe_ereignis')).map((a) => JSON.parse(a.body)) };
+  return { f, aufrufe, rpc: () => aufrufe.filter((a) => a.url.includes('/rpc/abo_stripe_')).map((a) => JSON.parse(a.body)) };
 }
 {
   const charge = { id: 'ch_Alt1', object: 'charge', amount: 399, amount_refunded: 399, refunded: true, customer: 'cus_Probe1',
@@ -162,16 +162,24 @@ function beendenNetz(o = {}) {
       if (!vorgemerkt.some((v) => v.abo_id === d.p_abo)) vorgemerkt.push({ abo_id: d.p_abo, charge_id: d.p_charge, betrag_cent: d.p_betrag, stand: 'offen' });
       return antwortVon(200, vorgemerkt.filter((v) => v.abo_id === d.p_abo));
     }
+    if (name === 'abo_erstattung_beanspruchen') return antwortVon(200, vorgemerkt.some((v) => v.abo_id === JSON.parse(opt.body).p_abo && v.stand === 'offen'));
     if (name === 'abo_erstattung_offen') return antwortVon(200, vorgemerkt.filter((v) => v.stand === 'offen'));
     if (name === 'abo_erstattung_erledigt') { const d = JSON.parse(opt.body); vorgemerkt.forEach((v) => { if (v.abo_id === d.p_abo) v.stand = 'erledigt'; }); return antwortVon(204); }
+    if (name === 'abo_widerruf_eingang') return antwortVon(200, 11);
+    if (name === 'abo_lauf_nehmen') return antwortVon(200, '3f0c1a52-7b1d-4c8e-9a64-1d2e3f405162');
+    if (name === 'abo_lauf_darf') return antwortVon(200, 'ok');
+    if (name === 'abo_lauf_gilt') return antwortVon(200, true);
     if (name === 'abo_kuendigung_eingang' || name === 'abo_formular_eingang') return antwortVon(200, name === 'abo_formular_eingang' ? [{ vorgang: 7, user_id: s.formularTreffer ? UID : null, email: s.formularTreffer ? MAIL : null }] : 7);
     if (name) return antwortVon(204);
     if (url === RESEND_API) return antwortVon(s.mail, { id: 'mail_x' });
     if (url === 'https://api.stripe.com/v1/subscriptions/sub_Neu1') {
-      const a = opt.method === 'GET' ? s.sub : opt.method === 'DELETE' ? s.loeschen : s.kuendigen;
+      const a = opt.method === 'GET' ? s.gelesen || s.sub : opt.method === 'DELETE' ? s.loeschen : s.kuendigen;
+      if (opt.method === 'POST' && a.status === 200) s.gelesen = a; // Gegenlesen (Q6)
       return antwortVon(a.status, a.daten || {});
     }
     if (url.startsWith('https://api.stripe.com/v1/charges?')) return antwortVon(s.charges.status, s.charges.daten);
+    if (url.startsWith('https://api.stripe.com/v1/charges/')) return antwortVon(200, { amount: 3000, amount_refunded: 0 });
+    if (url.startsWith('https://api.stripe.com/v1/refunds?')) return antwortVon(200, { data: [] });
     if (url === 'https://api.stripe.com/v1/refunds') { const a = s.erstattung.length > 1 ? s.erstattung.shift() : s.erstattung[0]; return antwortVon(a.status, a.daten); }
     if (url.includes('invoice_payments') || url.includes('/v1/invoices/')) {
       const n = stripeNetz();
@@ -189,7 +197,7 @@ const zu = (n, teil) => n.aufrufe.filter((a) => a.url.includes(teil));
   // Befund 3: Widerruf von sub_Neu1 darf nicht ch_Altabo1 (neueste Zahlung des Kunden, anderes Abo) erstatten
   const n = beendenNetz();
   const e = await lauf(n, { aktion: 'widerrufen' });
-  const r = zu(n, 'https://api.stripe.com/v1/refunds')[0];
+  const r = zu(n, 'https://api.stripe.com/v1/refunds').find((a) => !a.url.includes('?'));
   pruefe('Befund 3: Widerruf erstattet die Zahlung des widerrufenen Abos (ch_Neu1), nicht die neuere Altabo-Zahlung',
     e.status === 200 && r && new URLSearchParams(r.body).get('charge') === 'ch_Neu1', { s: e.status, charge: r && new URLSearchParams(r.body).get('charge') });
 }
@@ -201,7 +209,7 @@ const zu = (n, teil) => n.aufrufe.filter((a) => a.url.includes(teil));
   n.s.abo = [{ ...ZEILE, status: 'abgelaufen' }];
   const e2r = await lauf(n, { aktion: 'widerrufen' });
   const e2 = json(e2r);
-  const versuche = zu(n, 'https://api.stripe.com/v1/refunds');
+  const versuche = zu(n, 'https://api.stripe.com/v1/refunds').filter((a) => !a.url.includes('?'));
   pruefe('Befund 7: erste Erstattung scheitert (offen), zweiter Widerruf holt sie nach: 200 mit erstattetem Betrag',
     e1 && e1.erstattet_cent === null && e2r.status === 200 && e2 && e2.erstattet_cent > 0 && versuche.length === 3
     && versuche.every((v) => v.headers['Idempotency-Key'] === versuche[0].headers['Idempotency-Key']), { e1, s2: e2r.status, e2, n: versuche.length });
@@ -259,12 +267,14 @@ const zu = (n, teil) => n.aufrufe.filter((a) => a.url.includes(teil));
 {
   // Befund 11: PostgREST antwortet auf RETURNS void mit leerem 204. Das ist ein Erfolg, kein Anlass fuer einen zweiten Nachweis.
   const leer = () => new Response(null, { status: 204 });
-  const n = beendenNetz({ rpc: { abo_kuendigung_eingang: () => new Response('404', { status: 404 }), abo_kuendigung_eintragen: leer } });
+  // Seit Codex #351 Punkt 10 gibt es keinen alten Weg mehr; der void-Aufruf ist jetzt abo_kuendigung_abschliessen.
+  const n = beendenNetz({ rpc: { abo_kuendigung_abschliessen: leer } });
   const prot = [];
   const e = await beenden({ methode: 'POST', koerper: JSON.stringify({ aktion: 'kuendigen' }), autorisierung: `Bearer ${JWT}` }, UMG_B,
     { fetch: n.f, jetzt: T0, protokoll: (z) => prot.push(z) });
-  pruefe('Befund 11: echte Response(204) gilt als Erfolg: kein zweiter Nachweis ueber abo_vorgang_eintragen, kein Fehler im Protokoll',
-    e.status === 200 && zu(n, '/rpc/abo_vorgang_eintragen').length === 0 && !prot.some((z) => /nachweis/.test(z)), { prot, n: zu(n, '/rpc/abo_vorgang_eintragen').length });
+  pruefe('Befund 11: echte Response(204) beim Abschluss gilt als Erfolg: kein zweiter Nachweis, kein Fehler im Protokoll',
+    e.status === 200 && zu(n, '/rpc/abo_kuendigung_abschliessen').map((a) => JSON.parse(a.body).p_stand).join() === 'ausgefuehrt,' && zu(n, '/rpc/abo_vorgang_eintragen').length === 0
+    && !prot.some((z) => /abschluss_fehlt|nachweis/.test(z)), { s: e.status, prot });
 }
 
 console.log(`\n${ok}/${gesamt} bestanden`);

@@ -20,6 +20,7 @@
 //       umgebung: { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_ANON_KEY?, ABO_STRIPE_RK, ABO_STRIPE_PREIS, ABO_RUECKKEHR? }
 //       200 { kassen_url }   204 OPTIONS   401 'anmeldung'   400/413 'eingabe'   405 'methode'
 //       409 'schon_premium' (kein zweites Abo) | 'kauf_laeuft' (Kauf verbucht, Abo-Ereignis von Stripe steht noch aus)
+//           | 'vertrag_laeuft' (bei Stripe laeuft noch ein Vertrag dieses Kunden, etwa past_due: Codex #351 Punkt 1)
 //       502 'stripe' (Stripe hat abgelehnt)
 //       503 'nicht_eingerichtet' | 'server' | 'stripe' (Stripe nicht sicher erreicht)
 //       'nicht_eingerichtet' auch, wenn Schluessel und produkte.kauf_link nicht zum selben Modus gehoeren: Die App zeigt
@@ -57,6 +58,7 @@ const TEXTE = Object.freeze({
   eingabe: { de: 'Die Anfrage ist ungültig.', en: 'The request is invalid.' },
   schon_premium: { de: 'Du hast Premium schon.', en: 'You already have Premium.' },
   kauf_laeuft: { de: 'Dein Kauf wird gerade verbucht.', en: 'Your purchase is being processed.' },
+  vertrag_laeuft: { de: 'Zu deinem Konto läuft noch ein Abo.', en: 'A subscription is still running for your account.' },
   nicht_eingerichtet: { de: 'Der Kauf ist noch nicht eingerichtet.', en: 'Purchasing is not set up yet.' },
   stripe: { de: 'Die Bezahlseite ist gerade nicht erreichbar.', en: 'The payment page is not available right now.' },
   server: { de: 'Der Server ist gerade nicht erreichbar.', en: 'The server is not available right now.' },
@@ -122,6 +124,31 @@ async function bisherigerKunde(holen, basis, schluessel, uid) {
 }
 
 // Modus des Schalters produkte.kauf_link (Zeile trainer): 'test', 'live' oder null (keine Zeile, kein Link)
+// Laeuft bei Stripe noch ein Vertrag dieses Kunden? Alle Abos (status=all), vollstaendig paginiert. Beendet sind nur
+// canceled und incomplete_expired; alles andere (active, trialing, past_due, unpaid, incomplete, paused) zaehlt.
+export const BEENDET = Object.freeze(['canceled', 'incomplete_expired']);
+export const MAX_SEITEN = 20;
+async function vertragLaeuft(holen, rk, kunde) {
+  let nach = null;
+  for (let seite = 0; seite < MAX_SEITEN; seite++) {
+    const url = `https://api.stripe.com/v1/subscriptions?customer=${encodeURIComponent(kunde)}&status=all&limit=100`
+      + (nach ? `&starting_after=${encodeURIComponent(nach)}` : '');
+    let r = null;
+    try { r = await holen(url, { method: 'GET', headers: { Authorization: `Bearer ${String(rk || '').trim()}` } }); } catch (e) { return { ok: false }; }
+    if (!r || !r.ok) return { ok: false, status: r ? r.status : null };
+    let d = null;
+    try { d = await r.json(); } catch (e) { return { ok: false }; }
+    const liste = d && Array.isArray(d.data) ? d.data : null;
+    if (!liste) return { ok: false };
+    if (liste.some((x) => !x || !BEENDET.includes(x.status))) return { ok: true, laeuft: true };
+    if (!d.has_more) return { ok: true, laeuft: false };
+    const letzte = liste[liste.length - 1];
+    nach = letzte && typeof letzte.id === 'string' && /^sub_[A-Za-z0-9]{1,200}$/.test(letzte.id) ? letzte.id : null;
+    if (!nach) return { ok: false };
+  }
+  return { ok: false };
+}
+
 async function schalterModus(holen, basis, schluessel) {
   try {
     const r = await holen(`${basis}/rest/v1/produkte?select=kauf_link&id=eq.trainer`, { method: 'GET', headers: dienstKopf(schluessel) });
@@ -213,6 +240,14 @@ export async function verarbeite({ methode, koerper, autorisierung } = {}, umgeb
   const bisher = await bisherigerKunde(f, basis, dienst, uid);
   if (!bisher.ok) return fehler(503, 'server');
   if (bisher.laeuft) return fehler(409, 'kauf_laeuft');
+  // Codex #351 Punkt 1: Nicht Premium entscheidet, sondern der Vertragsbestand bei Stripe. Ein Abo im
+  // Zahlungsrueckstand (past_due, lokal 'abgelaufen') laeuft weiter und bucht ab, sobald die Zahlung klappt; eine neue
+  // Bezahlseite gaebe ein zweites Abo und eine Zweitbelastung. Nicht pruefbar: lieber kein Kauf (503).
+  if (bisher.kunde) {
+    const v = await vertragLaeuft(f, umgebung.ABO_STRIPE_RK, bisher.kunde);
+    if (!v.ok) { log('abo-kasse vertrag_unklar ' + (v.status || 'netz')); return fehler(503, 'stripe'); }
+    if (v.laeuft) { log('abo-kasse vertrag_laeuft'); return fehler(409, 'vertrag_laeuft'); }
+  }
 
   // Codex #334 Befund 1: Eine noch offene Bezahlseite dieses Kontos wiederverwenden. Sonst bekaeme ein zweiter Klick im
   // naechsten 10-Minuten-Fenster (anderer Idempotency-Key) eine zweite Seite, und wer beide bezahlt, hat zwei Abos.

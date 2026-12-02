@@ -52,7 +52,9 @@ const ZUSATZ = ['supabase/freunde-schema.sql', 'supabase/werkstatt-schema.sql', 
   // R31: Kuendigen und Widerrufen (PR 142), braucht abo-schema.sql davor
   'supabase/abo-beenden-schema.sql',
   // T-068: Kuendigungserklaerung (Name, Zweitadresse), braucht abo-beenden-schema.sql davor
-  'supabase/abo-kuendigung-312k-schema.sql'];
+  'supabase/abo-kuendigung-312k-schema.sql',
+  // T-063: Codex #334/#351 (Zahlungen, Streite, Versand-Drossel, Erstattungsauftraege), braucht 312k davor
+  'supabase/abo-codex334-schema.sql'];
 const GELADEN = [...BISHER, 'supabase/saison-schema.sql', 'supabase/weltrang-schema.sql', ...ZUSATZ];
 // Name der Gegenproben-Tabelle: darf nie eine echte Tabelle sein (sonst "already exists" statt einer Meldung)
 const PROBE = 'kr_probe_tabelle';

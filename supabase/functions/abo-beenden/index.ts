@@ -14,6 +14,12 @@
 //   SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY   stellt Supabase jeder Edge Function selbst bereit
 import { verarbeite } from '../_gemeinsam/abo-beenden.js';
 
+// Supabase stellt EdgeRuntime.waitUntil bereit: die Funktion laeuft nach der Antwort weiter, bis das Versprechen erfuellt ist
+function hintergrundAufgabe(): ((p: Promise<unknown>) => void) | undefined {
+  const er = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
+  return er && typeof er.waitUntil === 'function' ? (p) => er.waitUntil!(p) : undefined;
+}
+
 Deno.serve(async (anfrage: Request): Promise<Response> => {
   const koerper = anfrage.method === 'POST' ? await anfrage.text() : '';
   const ergebnis = await verarbeite(
@@ -26,9 +32,15 @@ Deno.serve(async (anfrage: Request): Promise<Response> => {
       RESEND_API_KEY: Deno.env.get('RESEND_API_KEY') ?? '',
       ABO_MAIL_ABSENDER: Deno.env.get('ABO_MAIL_ABSENDER') ?? '',
       ABO_RUECKKEHR: Deno.env.get('ABO_RUECKKEHR') ?? '',
+      ABO_RUECKWEG: Deno.env.get('ABO_RUECKWEG') ?? '',
     },
-    // Nur Kennungen und Statuszahlen ins Protokoll, nie Nutzer, E-Mail, Token oder Schluessel
-    { protokoll: (zeile: string) => console.log(zeile) },
+    // Nur Kennungen und Statuszahlen ins Protokoll, nie Nutzer, E-Mail, Token oder Schluessel.
+    // hintergrund (Codex #351): Formular und Link anfordern antworten sofort, Stripe und Mail laufen nach der Antwort,
+    // damit die Laufzeit nicht verraet, ob eine Adresse ein Abo hat. Ohne EdgeRuntime gilt die feste Mindestdauer.
+    {
+      protokoll: (zeile: string) => console.log(zeile),
+      hintergrund: hintergrundAufgabe(),
+    },
   );
   return new Response(ergebnis.status === 204 ? null : ergebnis.koerper, { status: ergebnis.status, headers: ergebnis.kopf });
 });

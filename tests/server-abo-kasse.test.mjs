@@ -49,6 +49,8 @@ function netz(o = {}) {
     // Codex #334 Befund 1 (abo-codex334-schema.sql): keine offene Seite gemerkt, die neue wird gemerkt
     if (url === `${BASIS}/rest/v1/rpc/abo_kasse_offen`) return antwort(200, s.offeneKasse || []);
     if (url === `${BASIS}/rest/v1/rpc/abo_kasse_merken`) return antwort(200, JSON.parse(opt.body).p_url);
+    // Codex #351 Punkt 1: Vertragsbestand des frueheren Stripe-Kunden (Vorgabe: kein laufender Vertrag)
+    if (url.startsWith('https://api.stripe.com/v1/subscriptions?')) return antwort(200, { data: s.vertraege || [], has_more: false });
     if (url === 'https://api.stripe.com/v1/checkout/sessions') {
       const a = s.stripe.length > 1 ? s.stripe.shift() : s.stripe[0];
       if (a.netz) throw new Error('netz');
@@ -58,7 +60,8 @@ function netz(o = {}) {
   };
   return { f, aufrufe, s };
 }
-const stripeAufrufe = (n) => n.aufrufe.filter((a) => a.url.startsWith('https://api.stripe.com/'));
+// Aufrufe, die eine Bezahlseite anlegen (das Nachsehen des Vertragsbestands, GET /v1/subscriptions, zaehlt nicht)
+const stripeAufrufe = (n) => n.aufrufe.filter((a) => a.url.startsWith('https://api.stripe.com/') && !a.url.startsWith('https://api.stripe.com/v1/subscriptions?'));
 const parameterVon = (a) => new URLSearchParams(a.body);
 const lauf = (n, { koerper = '{}', autorisierung = `Bearer ${JWT}`, methode = 'POST', umgebung = UMGEBUNG, jetzt = T0 } = {}) =>
   verarbeite({ methode, koerper, autorisierung }, umgebung, { fetch: n.f, jetzt });

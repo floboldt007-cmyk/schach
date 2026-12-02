@@ -1062,22 +1062,102 @@ Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft. Reihenfolge:
    die Erklärungen sichern, siehe Kopf der Datei). Fehlt die Datei, kündigt die Function trotzdem und trägt den
    Vorgang ohne diese Angaben ein (Protokoll `nachweis_ohne_312k`). Geprüft in PGlite: `tests/server-abo-sql.test.mjs`.
 5b. **Codex-Befunde #334 (T-063, 02.12.2026), muss mit Flo eingespielt werden:** NACH allen Dateien oben
-   `abo-codex334-schema.sql` ausführen, danach zur Probe `abo-rls-test.sql` und `abo-beenden-rls-test.sql` (beide
+   `abo-codex334-schema.sql` ausführen (ganz, in einem Aufruf), danach zur Probe `abo-rls-test.sql` und `abo-beenden-rls-test.sql` (beide
    müssen weiter „erfolgreich“ melden). Neu: offene Bezahlseiten (`abo_kassen`, gegen Doppelabos), vorgemerkte
    Erstattungen aus Widerrufen (`abo_erstattungen`), Erklärung vor Stripe speichern (`abo_vorgaenge.stand`),
-   Kündigungsformular ohne Anmeldung (`weg = 'formular'`), Streit-Zähler und Erstattungs-Riegel in `abos`.
-   Rückweg: `abo-codex334-zurueck.sql`, danach `abo-schema.sql` und `abo-beenden-schema.sql` erneut (Kopf der Datei
-   lesen, offene Erstattungen vorher sichern). **Reihenfolge beim Bereitstellen:** erst SQL, dann die Functions
+   Kündigungsformular ohne Anmeldung (`weg = 'formular'`). Seit Codex #351 (Runde 2): Zahlungen je Rechnung mit
+   Leistungszeitraum (`abo_zahlungen`, eine Erstattung nimmt nur die eigene Periode), Streitfälle je Dispute-ID
+   (`abo_streite`), Mailbremse (`abo_versand`: je Weg 3 je Adresse und Stunde, 300 insgesamt je Stunde; seit #354 für
+   Formular und Link getrennt und nur für Mails, eine Kündigung wird immer gespeichert) und der neue Webhook-Aufruf `abo_stripe_buchen` (die alte Funktion `abo_stripe_ereignis` bleibt
+   als Hülle). Die Datei ist wiederholbar und bricht ohne Änderung ab (`ABO_STRIPE_BESTAND`), wenn Stripe-Daten
+   ohne ihren Zustand da sind (auch nach dem Rückweg).
+   Rückweg: `abo-codex334-zurueck.sql`, danach `abo-schema.sql` und `abo-beenden-schema.sql` erneut, **dann die passende
+   Serverfassung** (Commit `8aa982dfdf8c4ffb88f53189b79594255e5493f9`, im eigenen Arbeitsbaum) für
+   `npx supabase functions deploy stripe-webhook --no-verify-jwt` und erst zum Weiterverkaufen `npx supabase functions deploy abo-kasse`.
+   `abo-beenden` bleibt in der **aktuellen** Fassung und wird umgeschaltet: `npx supabase secrets set ABO_RUECKWEG=1`
+   (zurück: `npx supabase secrets unset ABO_RUECKWEG`). Dann wird jede Kündigung (auch das Formular ohne Anmeldung) und jeder Widerruf
+   nur gespeichert und per Mail an `ABO_MAIL_ABSENDER` gemeldet (höchstens 20 Meldungen je Stunde). Ohne den Schalter antworten beide mit 503.
+   Alle Vorgänge mit `stand = 'eingegangen'` mindestens täglich von Hand bei Stripe ausführen und dem Kunden bestätigen, Erstattungen frühestens nach 15 Minuten. Der Rückweg
+   sichert offene Erstattungen, Zahlungen und Streitfälle vorher selbst in `abo_rueckweg_sicherung` (wird nie gelöscht;
+   offene Erstattungen danach von Hand in Stripe erstatten, Abfrage im Kopf der Datei).
+   **Neu bei der Kasse:** Vor jeder Bezahlseite fragt sie Stripe nach allen Abos des Kunden (`status=all`, alle
+   Seiten). Läuft noch eines (auch mit offener Zahlung, `past_due`), antwortet sie 409 `vertrag_laeuft` und die App
+   erklärt das. Ist Stripe nicht erreichbar, verkauft sie nichts (503). **Reihenfolge beim Bereitstellen:** erst SQL, dann die Functions
    (`stripe-webhook`, `abo-kasse`, `abo-beenden`); die Kasse verkauft ohne die SQL-Datei nichts (`kasse_offen_fehlt`).
    **Stripe-Schlüssel:** `crownmate-abo-kasse` braucht zusätzlich **Invoices: Lesen** (Rechnung und Rechnungszahlung
    einer Charge, damit Erstattung, Streit und Widerruf das richtige Abo finden). Ohne das Recht antwortet der Webhook
    für Erstattungen mit 502 und Stripe stellt erneut zu.
    **Offene Fragen an Flo:** (a) Das Formular ohne Anmeldung kündigt sofort bei Stripe, wenn die Adresse zu einem
    bestätigten Konto mit Abo passt. Wer die Adresse kennt, kann also fremd kündigen (die Bestätigung geht an die
-   Kontoadresse, Bremse 3 je Stunde). Alternative: nur speichern und von Hand ausführen. (b) Name ist freiwillig;
+   Kontoadresse ohne Links aus dem Freitext, höchstens 3 Mails je Stunde). Alternative: nur speichern und von Hand ausführen. (b) Name ist freiwillig;
    soll er Pflicht sein? (c) Scheitert Stripe beim Formular, steht der Vorgang als `fehlgeschlagen` in
    `abo_vorgaenge` und muss von Hand nachgezogen werden (die Erklärung ist trotzdem eingegangen). (d) Ein Doppelabo
    (zweites, ungekündigtes Abo desselben Kunden) wird nicht automatisch aufgelöst, es erscheint als `konflikt`.
+   (e) Eine gescheiterte Erstattung holt nur der nächste Widerruf nach, kein Zeitplan. Regelmäßig nachsehen:
+   `select * from public.abo_erstattungen where stand <> 'erledigt';` (Protokoll `erstattung_alt_offen`, `erstattung_handpruefung`). Bei Handprüfung liegt bei
+   Stripe schon ein Refund der Zahlung (oder die Liste war nicht lesbar, oder es bliebe kein Betrag übrig, obwohl schon etwas zurückging; dann evtl. nur das Protokoll, kein Auftrag). **Vor jeder Handerstattung zuerst die Sperre:**
+   `select public.abo_erstattung_von_hand('<abo_id>');` Nur bei `hand` weiter; `warten` heißt, die Automatik läuft noch (in 15 Minuten
+   erneut), bei `erledigt` oder `pruefen` nichts erstatten; bei `unbekannt` gibt es keinen Auftrag, also auch keine Automatik für
+   ein beendetes Abo. Dann die Zahlung im Dashboard **neu laden**, höchstens den fehlenden Rest erstatten (nie mehr als Auftrag minus
+   schon Erstattetes), dann `select public.abo_erstattung_erledigt('<abo_id>', '<refund_id>');`. **Restfenster:** Stripe hat keine Sperre.
+   Wer im Dashboard ohne diesen ersten Schritt erstattet, kann genau zwischen dem letzten Lesen der Automatik und ihrem Refund liegen,
+   dann gehen beide raus. Verhindern lässt sich das nicht, es wird nur sichtbar (`stand = 'pruefen'`, Protokoll `erstattung_doppelt_pruefen`;
+   landet die Handerstattung erst danach, gar nicht). `zahlung_nach_widerruf` im Protokoll: nach einem Widerruf wurde noch abgebucht, diese Zahlung ganz erstatten. Ein Refund kann auch NACH
+   „succeeded“ noch scheitern (Auftrag steht dann schon auf `erledigt`): im Stripe-Dashboard regelmäßig nach
+   gescheiterten Refunds sehen und von Hand nachzahlen. (f) Angefangene Widerrufe (art `widerruf`, stand `eingegangen`: Nachweis oder Mail offen, oder **das Abo läuft noch**, weil Stripe beim Beenden gestört war; dann bei Stripe beenden, es zählt der gespeicherte Eingang) und nicht
+   ausgeführte Kündigungen (Bremse: einmal je Abo in 24 Stunden, nach Fehlschlag bis 3 Versuche je Stunde, 100 je Stunde insgesamt, getrennt für „nächster Termin“, Wunschtag bis und Wunschtag nach dem Periodenende; Protokoll `formular_handpruefung`;
+   ein Fremder kann mit dem Formular diese Bremse auslösen, die Handprüfung ist dann der Weg; Wunschtage nach dem Periodenende stehen als `fehlgeschlagen`, nicht lesbare Abos und nicht bestätigte Kündigungen als `eingegangen`)
+   mindestens täglich nachsehen: `select * from public.abo_vorgaenge where stand in ('eingegangen', 'fehlgeschlagen',
+   'ohne_vertrag') or pruefgrund is not null or (stand = 'ausgefuehrt' and not mail_gesendet) order by erstellt_am;`
+   (die letzte Bedingung: ausgeführt, aber die Bestätigungsmail ging nicht raus). `pruefgrund` sagt, was zu tun ist: `lauf_besetzt`,
+   `lauf_abgelaufen`, `lauf_fehlt`, `stripe_unlesbar`, `ausgang_unbekannt`, `stripe`, `server`, `nicht_eingerichtet`, `absturz`: Erklärung nur gespeichert,
+   der Wiederholer versucht es weiter (unten); ohne ihn **bei Stripe nachsehen und ausführen**. Handarbeit: `wiederholer_aufgegeben`,
+   `spaetere_erklaerung` (die jüngste zählt, ansehen), `anderes_abo`, `ohne_konto`, `wunschtag_pruefen`, `formular_handpruefung`,
+   `formular_bremse`, `stripe_abgelehnt`, `verlaengert_nach_eingang` (siehe „Verlängert nach dem Eingang“), `neben_ruecknahme` (Rücknahme lief, daneben liegt ein Formular: nachfragen); Gründe mit `ruecknahme_`: die Kündigung kann bei Stripe schon weg sein, Stand mit der
+   jüngsten Erklärung vergleichen; `frist_vorbei`, `kein_abo`: abgelehnt, Nachweis mit Eingangszeit. Erledigt:
+   `update public.abo_vorgaenge set pruefgrund = null where id = <id>;`
+   **Sperre je Abo (`abo_laeufe`):** Kündigen, Rücknehmen und das Beenden beim Widerruf schreiben nie gleichzeitig bei Stripe. Ist der
+   Ausgang eines Aufrufs unbekannt, hält die Sperre bis zu zwei Minuten. **Restfenster:** Was Stripe erst nach Abbruch (10 s) und
+   nach Ablauf der Sperre ausführt, lässt sich nicht zurückholen; Stripe kennt keine Bedingung am Aufruf.
+   **Wiederholer:** Jede gespeicherte, nicht ausgeführte Erklärung meldet die Function einmal an `ABO_MAIL_ABSENDER` (nur Nummer
+   und Grund; höchstens 20 je Stunde, fremde Formulare 5, dann eine Sammelmeldung). Nach 5 Minuten, dann nach 15 min, 1, 4, 12, 24
+   und 24 Stunden (7 Versuche) holt `abo-beenden` sie nach. **Einschalten (Flo mit Claude):** Dashboard, Database, Extensions:
+   `pg_cron` und `pg_net`; `abo-codex334-schema.sql` erneut ausführen (plant `abo-nachholen` alle 10 Minuten); dann im SQL Editor
+   die Adresse der Function in `public.abo_nachhol_ziel.url` eintragen (`https://<projekt>.supabase.co/functions/v1/abo-beenden`).
+   Kein Geheimnis nötig (Einmal-Token, 5 Minuten). Prüfen: `select public.abo_nachhol_anstoss();` sagt `nichts`, `gesendet` oder
+   `nicht_eingerichtet`. Steht er, wird die Server-Probe rot (fällig seit über 60 Minuten). Ausschalten:
+   `select cron.unschedule('abo-nachholen');`. Ist ein Widerruf ausgeführt, die Erstattung aber noch offen, meldet die Function das
+   sofort und der Wiederholer versucht auch sie (gleiche Abstände, 7 Versuche, nie bei `hand`); danach gilt Schritt (e). Vor jeder
+   Handerstattung weiter `abo_erstattung_von_hand`. Nicht zugestellte Meldungen sendet er ebenso nach; bleiben sie offen, bleibt
+   die Server-Probe rot (`select * from public.abo_meldungen where offen_ab is not null;`, erledigt: `offen_ab = null` setzen).
+   **Verlängert nach dem Eingang (B13):** Begann bei Stripe eine neue Periode, nachdem der Kunde gekündigt hatte (Eingang gespeichert,
+   Ausführung kam zu spät), beendet die Function das Abo sofort, wenn angemeldet oder per Link gekündigt wurde. **Beim Formular ohne
+   Anmeldung nie** (das kann jeder abschicken): dann nur zum Periodenende, der Rücknahme-Link bleibt, sonst derselbe Handfall
+   (`zurueckgenommen`: nichts erstatten). Liegt daneben eine offene angemeldete Kündigung, kommt sie als `spaetere_erklaerung`. Der Vorgang steht als `ausgefuehrt` mit `pruefgrund =
+   'verlaengert_nach_eingang'`, du bekommst eine Meldung, der Kunde liest, dass die Kündigung zum Eingang gilt und eine spätere
+   Abbuchung erstattet wird. **Das Geld bewegt nie die Automatik:** im Dashboard alle Abbuchungen dieses Abos nach dem Eingang
+   (Uhrzeit steht in der Meldung) erstatten, offene Rechnungen stornieren, dabei auch **Entwürfe** von Rechnungen
+   (Stripe schließt sie erst etwa eine Stunde nach der Verlängerung ab) prüfen und **am nächsten Tag noch einmal nachsehen**, dem Kunden
+   schreiben, dann `pruefgrund = null`. Alte, noch offene
+   Kündigungen desselben Abos schließt derselbe Lauf mit. Stürzt er genau zwischen Beenden und Abschluss ab und der Kunde kauft
+   vor dem nächsten Lauf neu, endet es als `anderes_abo` mit Meldung: dann auch die Bestätigung von Hand schicken.
+   **`ende_aufgehoben` (B15):** Eine schon gesetzte Kündigung ist bei Stripe wieder weg (meist im Kundenportal zurückgenommen), unser Vorgang war
+   noch offen. Nichts wird beendet oder erneut gekündigt. Aufgehoben sein kann auch eine frühere Kündigung oder ein fremdes Formular, und die echte Kündigung kam
+   danach: Reihenfolge der Vorgänge ansehen, Kunden fragen, dann von Hand ausführen oder erledigen. Erkannt an der Marke
+   `crownmate_kuendigung` am Abo und an den gespeicherten Abo-Ereignissen. **Restfenster:** kündigt der Kunde selbst im Portal und nimmt es
+   zurück, während Stripe uns kein Ereignis zustellt (oder es ist über 90 Tage alt), fehlt die Spur.
+   `periode_unlesbar`: Stripe nannte keinen Periodenbeginn, nichts ausgeführt, von Hand ausführen.
+   **Nachgeholte Erstattung (B13):** Zahlt der Wiederholer einen Widerruf nach, trägt er `erstattet_cent` ein und schickt dem Kunden
+   eine zweite Mail (`abo_meldungen`, Art `kunde_erstattet`).
+   **Ende nie nach hinten:** Steht bei Stripe schon ein Ende, führt niemand automatisch einen späteren Wunschtag aus. Die Erklärung
+   liegt mit `pruefgrund = 'wunschtag_pruefen'` zur Handprüfung, der Kunde liest, dass sein bisheriges Ende bleibt. Wer länger
+   bleiben will, nimmt zuerst die Kündigung zurück.
+   **Kündigung ohne Anmeldung (P6, entschieden 02.12.2026, rechtlich ungeprüft):** wirkt zum Ende der bezahlten Zeit. Die Mail
+   ans Konto trägt „Das war ich nicht, rückgängig machen“ (Tabelle `abo_ruecknahmen`, nur Hash, einmal, höchstens 14 Tage und bis
+   zum Periodenende; die Seite nimmt erst per Knopf zurück). Gibt es zum Abo eine spätere echte Erklärung (nicht: abgelehnt oder nicht freigegebenes Formular) oder einen anderen
+   Stand bei Stripe, tut der Link nichts (`ruecknahme_neuer`), dann prüft Flo von Hand. `stand = 'zurueckgenommen'`: 24 Stunden lang
+   kündigt das Formular dieses Abo nicht automatisch, neue Anträge kommen in die Handprüfung (egal mit welchem
+   Wunschtermin). Die Rücknahme stellt nie etwas wieder her; kommt eine Erklärung genau dazwischen, steht `pruefgrund`.
 6. **Bereitstellen:** `npx supabase functions deploy abo-beenden --no-verify-jwt` (die Function prüft die Anmeldung
    selbst, weil der Link-Weg ohne Anmeldung funktionieren muss).
 7. **Im Testmodus ausprobieren:** Testabo abschließen, „Vertrag widerrufen“ (Erstattung im Stripe-Dashboard sichtbar,
