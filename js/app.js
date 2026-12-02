@@ -100,7 +100,7 @@ const REITER = erweiterungen.REITER;
 
 const SCREENS = ['heim', 'arena', 'partie', 'analyse', 'verlauf', 'einstellungen', 'training', 'start', 'online',
   'bestenliste', 'raetsel', 'lernen', 'lektion', 'ich', 'spielplan', 'spielhalle', 'werkstatt', 'premium', 'lobby',
-  'raetsel-duell', 'schule', 'postfach'];
+  'raetsel-duell', 'postfach', 'schule'];
 const TITEL = {
   heim: 'Start', arena: 'Bots', partie: 'Partie', analyse: 'Spielanalyse', verlauf: 'Verlauf', einstellungen: 'Einstellungen',
   training: 'Lernen', start: 'Willkommen', online: 'Online',
@@ -116,7 +116,7 @@ function titelVon(name) {
 // Screens aus Paketen (Runde 4, W0+a): fehlt die Datei, geht es ohne Hinweis zur Arena. Premium-Umbau U2: 'training' ist
 // Kern-Screen (Huelle fuer training:karten) und steht deshalb nicht mehr hier.
 const PAKET_SCREENS = new Set(['start', 'bestenliste', 'raetsel', 'lernen', 'lektion', 'ich', 'spielplan', 'spielhalle',
-  'werkstatt', 'lobby', 'raetsel-duell', 'schule', 'postfach']);
+  'werkstatt', 'lobby', 'raetsel-duell', 'postfach', 'schule']);
 const TEST = typeof location !== 'undefined' && /[?&]test\b/.test(location.search);
 // Design-Proben (R27, Flo 22.11.2026): nur im Testmodus setzt ?test&design=a,b das Attribut html[data-design="a b"], CSS
 // waehlt per html[data-design~="a"]. Nur kleine Namen aus a-z, 0-9 und "-"; ohne Parameter bleibt das Attribut weg.

@@ -87,10 +87,10 @@ export const SCREEN_PAKET = Object.freeze({
   lobby: 'lobby',
   // Raetsel-Duell (Etappe 5): Screen und Optik gehoeren zur Lobby
   'raetsel-duell': 'lobby',
-  // Welle B3: Lehrkraft-Ansicht des Schulmodus (Paket schule)
-  schule: 'schule',
   // Postfach (T-029)
   postfach: 'postfach',
+  // Welle B3: Lehrkraft-Ansicht des Schulmodus (Paket schule)
+  schule: 'schule',
 });
 
 // Welche Paket-Dateien muessen in die Liste? dateien: vorhandene Dateien (relativ), pakete: Liste PAKETE.
@@ -422,7 +422,7 @@ function main() {
   // vorhandene Paket-Screens muessen erst in den Cache, wenn ihr Paket eingebunden ist (sonst nur Hinweis oben)
   const paketFehlt = paketScreens.map((s) => `js/ui/${s}.js`).filter((d) => pk.pflicht.includes(d) && !menge.has(d));
   pruefe('Paket-Screens (start; W0+a: bestenliste, raetsel, lernen, lektion, ich, spielplan, spielhalle, werkstatt; B3: schule; lobby; Etappe 5: raetsel-duell; T-029: postfach; training seit U2 Kern) im Router, die eingebundener Pakete im Cache',
-    JSON.stringify(paketScreens) === '["start","bestenliste","raetsel","lernen","lektion","ich","spielplan","spielhalle","werkstatt","lobby","raetsel-duell","schule","postfach"]'
+    JSON.stringify(paketScreens) === '["start","bestenliste","raetsel","lernen","lektion","ich","spielplan","spielhalle","werkstatt","lobby","raetsel-duell","postfach","schule"]'
     && JSON.stringify(Object.keys(SCREEN_PAKET)) === JSON.stringify(paketScreens)
     && paketScreens.every((s) => screens.includes(s)) && paketFehlt.length === 0, paketFehlt.join(', ') || JSON.stringify(paketScreens));
   const engine = readFileSync(path.join(WURZEL, 'js/engine.js'), 'utf8');
