@@ -1,5 +1,5 @@
 // Verkaufsriegel auf dem Server (B6, 02.12.2026), nur Node, nur Attrappen:  node tests/server-verkauf.test.mjs
-//  1) Abo-Kasse: produkte.aktiv=false und der Schalter verkauf_freigegeben schliessen JEDEN Weg in eine Bezahlseite
+//  1) Abo-Kasse: produkte.aktiv=false und der Schalter verkauf_stand (zu / test / offen) schliessen JEDEN Weg in eine Bezahlseite
 //  2) Werkstatt-Kasse: derselbe Schalter
 //  3) SQL: Standard AUS, nur der Betreiber (SQL Editor) oeffnet, Rueckweg (PGlite, im CI-Job "sql")
 //  4) werkzeuge/verkauf-pruefung.mjs: rot, solange Rechtstexte Entwurf sind UND der Verkauf frei (oder unklar) ist
@@ -24,9 +24,9 @@ const BEARER = 'Bearer ' + ['eyJhbGciOiJIUzI1NiJ9', 'eyJzdWIiOiJwcm9iZSJ9', 'pro
 const T0 = Date.UTC(2026, 11, 2, 12, 0, 0);
 const UMGEBUNG = { SUPABASE_URL: BASIS, SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_probe', SUPABASE_ANON_KEY: 'anon', ABO_STRIPE_RK: RK, ABO_STRIPE_PREIS: 'price_Probe1', STRIPE_RK: RK };
 const KASSE = 'https://checkout.stripe.com/c/pay/cs_test_Probe1#x';
-const AUS = [['Schalter AUS', { status: 200, wert: false }], ['Wert null', { status: 200, wert: null }], ['Wert "true" als Text', { status: 200, wert: 'true' }],
-  ['Wert 1', { status: 200, wert: 1 }], ['Liste [true]', { status: 200, wert: [true] }], ['Funktion fehlt (404)', { status: 404, wert: {} }], ['Server 500', { status: 500, wert: true }],
-  ['unlesbar', { status: 200, kaputt: true }], ['Netz weg', { netz: true }]];
+const AUS = [['Schalter zu', { status: 200, wert: 'zu' }], ['Wert null', { status: 200, wert: null }], ['Wert true (alt)', { status: 200, wert: true }],
+  ['Wert "OFFEN"', { status: 200, wert: 'OFFEN' }], ['Wert "live"', { status: 200, wert: 'live' }], ['Liste ["offen"]', { status: 200, wert: ['offen'] }],
+  ['Funktion fehlt (404)', { status: 404, wert: {} }], ['Server 500', { status: 500, wert: 'offen' }], ['unlesbar', { status: 200, kaputt: true }], ['Netz weg', { netz: true }]];
 
 function netz(o = {}) {
   const aufrufe = [];
@@ -35,8 +35,8 @@ function netz(o = {}) {
   const f = async (url, opt = {}) => {
     aufrufe.push({ url, methode: opt.method });
     if (url.endsWith('/auth/v1/user')) return a(200, { id: UID, email: 'probe@example.invalid', email_confirmed_at: '2026-01-01T00:00:00Z' });
-    if (url.endsWith('/rpc/verkauf_freigegeben')) {
-      const s = typeof o.schalter === 'function' ? o.schalter(++n) : o.schalter || { status: 200, wert: true };
+    if (url.endsWith('/rpc/verkauf_stand')) {
+      const s = typeof o.schalter === 'function' ? o.schalter(++n) : o.schalter || { status: 200, wert: 'offen' };
       if (s.netz) throw new Error('netz');
       return s.kaputt ? { ok: true, status: 200, async json() { throw new Error('kein JSON'); } } : a(s.status, s.wert);
     }
@@ -44,13 +44,13 @@ function netz(o = {}) {
     if (url.endsWith('/rpc/ist_premium_von')) return a(200, false);
     if (url.includes('/rest/v1/abos?')) return a(200, []);
     if (url.endsWith('/rpc/abo_kasse_offen')) return a(200, o.offen || []);
-    if (url.endsWith('/rpc/abo_kasse_merken')) return a(200, JSON.parse(opt.body).p_url);
+    if (url.endsWith('/rpc/abo_kasse_merken')) return a(200, o.gemerkt || JSON.parse(opt.body).p_url);
     if (url.endsWith('/rpc/edition_reserviere')) {
       return a(200, { reservierung: RES, neu: true, produkt_id: 'probe-edition', name: 'Probe', stripe_preis: 'price_Probe1', betrag_cent: 1234, waehrung: 'eur',
         kassen_url: o.alteKasse || null, kasse_bis_s: o.alteKasse ? T0 / 1000 + 600 : null, stripe_ablauf_s: T0 / 1000 + 1900, kassenschluss_s: T0 / 1000 + 86400, verkauf_bis_s: T0 / 1000 + 90000 });
     }
     if (url.includes('/rpc/edition_')) return a(200, /setzen/.test(url) ? 'gesetzt' : 'abgebrochen');
-    if (url.includes('api.stripe.com')) return a(200, { id: 'cs_test_Probe1', url: KASSE });
+    if (url.includes('api.stripe.com')) return a(200, { id: 'cs_test_Probe1', url: o.url || KASSE });
     return a(404, {});
   };
   return { f, aufrufe, zahl: (t) => aufrufe.filter((x) => x.url.includes(t)).length };
@@ -58,7 +58,9 @@ function netz(o = {}) {
 const json = (e) => JSON.parse(e.koerper);
 const { verarbeite } = await import('../supabase/functions/_gemeinsam/abo-kasse.js');
 const { verarbeiteKasse } = await import('../supabase/functions/_gemeinsam/werkstatt.js');
-const abo = (n) => verarbeite({ methode: 'POST', koerper: '{}', autorisierung: BEARER }, UMGEBUNG, { fetch: n.f, jetzt: T0 });
+const RK_LIVE = ['rk', 'live', 'ProbeNurTest01'].join('_');
+const LIVE = { produkt: [{ kauf_link: 'https://checkout.stripe.com/', aktiv: true }], url: KASSE.replace('cs_test_', 'cs_live_') };
+const abo = (n, umg = {}) => verarbeite({ methode: 'POST', koerper: '{}', autorisierung: BEARER }, { ...UMGEBUNG, ...umg }, { fetch: n.f, jetzt: T0 });
 const edition = (n) => verarbeiteKasse({ methode: 'POST', koerper: JSON.stringify({ produkt: 'probe-edition', textversion: 'agb-2026-11', zustimmung_sofort: true, kenntnis_widerruf: true }), autorisierung: BEARER },
   UMGEBUNG, { fetch: n.f, jetzt: T0 });
 
@@ -85,9 +87,35 @@ for (const [name, schalter] of AUS) {
   pruefe(`Abo: ${name} -> zu, weder neue noch gemerkte Bezahlseite`, e.status === 503 && json(e).fehler === 'nicht_eingerichtet' && n.zahl('stripe.com') === 0, e);
 }
 {
-  const n = netz({ schalter: (i) => ({ status: 200, wert: i === 1 }) });
+  const n = netz({ schalter: (i) => ({ status: 200, wert: i === 1 ? 'offen' : 'zu' }) });
   const e = await abo(n);
   pruefe('Abo: waehrend des Laufs geschlossen -> kein POST an Stripe', e.status === 503 && n.zahl('api.stripe.com') === 0, e);
+}
+// ---------- Stufe test ----------
+{
+  const TEST = { status: 200, wert: 'test' };
+  let n = netz({ schalter: TEST });
+  pruefe('test: Stripe-Testschluessel -> Bezahlseite', (await abo(n)).status === 200 && n.zahl('checkout/sessions') === 1);
+  n = netz({ ...LIVE, schalter: TEST });
+  let e = await abo(n, { ABO_STRIPE_RK: RK_LIVE });
+  pruefe('test: echter Schluessel -> 503, kein Stripe, Schluessel nie in der Antwort', e.status === 503 && json(e).fehler === 'nicht_eingerichtet' && n.zahl('stripe.com') === 0 && !e.koerper.includes('rk_'), e);
+  n = netz({ ...LIVE });
+  pruefe('offen: echter Schluessel -> Bezahlseite', (await abo(n, { ABO_STRIPE_RK: RK_LIVE })).status === 200);
+  n = netz({ ...LIVE, schalter: (i) => ({ status: 200, wert: i === 1 ? 'offen' : 'test' }) });
+  pruefe('offen, waehrend des Laufs auf test gestellt: echter Schluessel -> kein POST', (await abo(n, { ABO_STRIPE_RK: RK_LIVE })).status === 503 && n.zahl('api.stripe.com') === 0);
+  n = netz({ schalter: TEST, offen: [{ kassen_url: LIVE.url }] });
+  e = await abo(n);
+  pruefe('test: eine gemerkte echte Bezahlseite kommt nicht mehr heraus', !e.koerper.includes('cs_live_') && e.status === 503, e);
+  n = netz({ schalter: TEST, offen: [{ kassen_url: KASSE }] });
+  pruefe('test: eine gemerkte Testseite wird weiterverwendet', json(await abo(n)).kassen_url === KASSE);
+  n = netz({ schalter: TEST, gemerkt: LIVE.url });
+  e = await abo(n);
+  pruefe('test: ein gleichzeitiger Lauf hat eine echte Seite gemerkt -> nicht ausgeben', e.status === 503 && !e.koerper.includes('cs_live_'), e);
+  n = netz({ schalter: TEST });
+  pruefe('test: Werkstatt (nur Testschluessel) -> Bezahlseite', (await edition(n)).status === 200);
+  n = netz({ schalter: TEST, alteKasse: LIVE.url });
+  e = await edition(n);
+  pruefe('test: Werkstatt gibt keine gemerkte echte Bezahlseite heraus', e.status === 409 && !e.koerper.includes('cs_live_'), e);
 }
 // ---------- Werkstatt-Kasse ----------
 {
@@ -100,7 +128,7 @@ for (const [name, schalter] of AUS) {
   pruefe(`Werkstatt: ${name} -> gesperrt, nichts reserviert, kein Stripe`, e.status === 409 && json(e).fehler === 'gesperrt' && n.zahl('edition_reserviere') === 0 && n.zahl('stripe.com') === 0, e);
 }
 {
-  const n = netz({ schalter: (i) => ({ status: 200, wert: i === 1 }) });
+  const n = netz({ schalter: (i) => ({ status: 200, wert: i === 1 ? 'offen' : 'zu' }) });
   const e = await edition(n);
   pruefe('Werkstatt: waehrend des Laufs geschlossen -> Reservierung abgebrochen, kein POST an Stripe', e.status === 409 && n.zahl('edition_kasse_abbrechen') === 1 && n.zahl('api.stripe.com') === 0, e);
 }
@@ -112,7 +140,7 @@ for (const [name, schalter] of AUS) {
   const huellen = readdirSync(path.join(WURZEL, 'supabase/functions')).filter((d) => d !== '_gemeinsam').map((d) => [d, lies(`supabase/functions/${d}/index.ts`)]);
   const mit = [...alle, ...huellen].filter(([, t]) => /checkout\/sessions['`]|payment_links|billing_portal/.test(t)).map(([d]) => d).sort();
   pruefe('genau zwei Dateien legen Bezahlseiten an, beide fragen den Riegel (neuer Weg: hier eintragen)', mit.join() === 'abo-kasse.js,werkstatt.js' && mit.every((d) => /verkaufFrei\(/.test(lies(g + d))), mit);
-  pruefe('Kuendigung, Widerruf, Erstattung und Webhooks haengen nicht am Riegel', ['abo-beenden.js', 'stripe.js'].every((d) => !/verkauf_freigegeben|verkaufFrei/.test(lies(g + d)))
+  pruefe('Kuendigung, Widerruf, Erstattung und Webhooks haengen nicht am Riegel', ['abo-beenden.js', 'stripe.js'].every((d) => !/verkauf_stand|verkaufFrei/.test(lies(g + d)))
     && !/verkaufFrei/.test(lies(g + 'werkstatt.js').split('export async function verarbeiteWebhook')[1] || 'verkaufFrei'));
 }
 // ---------- SQL ----------
@@ -133,24 +161,27 @@ else {
   pruefe('SQL: Schema und Rueckweg vorhanden', !!schema && !!zurueck);
   if (schema && zurueck) {
     await db.exec(schema);
-    pruefe('SQL: Standard AUS', (await wert('select public.verkauf_freigegeben() as w')).w === false);
-    await db.exec('update public.verkauf_schalter set freigegeben = true');
+    pruefe('SQL: Standard AUS', (await wert('select public.verkauf_stand() as w')).w === 'zu');
+    await db.exec('update public.verkauf_schalter set stand = \'offen\'');
     await db.exec(schema);
-    pruefe('SQL: erneut eingespielt aendert den Stand nicht', (await wert('select public.verkauf_freigegeben() as w')).w === true);
+    pruefe('SQL: erneut eingespielt aendert den Stand nicht', (await wert('select public.verkauf_stand() as w')).w === 'offen');
     for (const r of ['anon', 'authenticated', 'service_role']) {
-      pruefe(`SQL: ${r} kann lesen (Funktion), aber nichts schalten`, await darf(r, 'select public.verkauf_freigegeben()') && !(await darf(r, 'update public.verkauf_schalter set freigegeben = true'))
-        && !(await darf(r, 'insert into public.verkauf_schalter (freigegeben) values (true)')) && !(await darf(r, 'delete from public.verkauf_schalter')));
+      pruefe(`SQL: ${r} kann lesen (Funktion), aber nichts schalten`, await darf(r, 'select public.verkauf_stand()') && !(await darf(r, 'update public.verkauf_schalter set stand = \'offen\''))
+        && !(await darf(r, 'insert into public.verkauf_schalter (stand) values (\'offen\')')) && !(await darf(r, 'delete from public.verkauf_schalter')));
     }
+    await db.exec('update public.verkauf_schalter set stand = \'test\'');
+    pruefe('SQL: Stufe test', (await wert('select public.verkauf_stand() as w')).w === 'test');
+    pruefe('SQL: andere Werte abgelehnt', await db.exec('update public.verkauf_schalter set stand = \'OFFEN\'').then(() => false, () => true));
     await db.exec('delete from public.verkauf_schalter');
-    pruefe('SQL: fehlende Zeile = AUS', (await wert('select public.verkauf_freigegeben() as w')).w === false);
-    await db.exec('insert into public.verkauf_schalter (freigegeben) values (true)');
-    pruefe('SQL: hoechstens eine Zeile, nie null', await db.exec('insert into public.verkauf_schalter (freigegeben) values (true)').then(() => false, () => true)
-      && await db.exec('update public.verkauf_schalter set freigegeben = null').then(() => false, () => true));
+    pruefe('SQL: fehlende Zeile = AUS', (await wert('select public.verkauf_stand() as w')).w === 'zu');
+    await db.exec('insert into public.verkauf_schalter (stand) values (\'offen\')');
+    pruefe('SQL: hoechstens eine Zeile, nie null', await db.exec('insert into public.verkauf_schalter (stand) values (\'offen\')').then(() => false, () => true)
+      && await db.exec('update public.verkauf_schalter set stand = null').then(() => false, () => true));
     await db.exec(zurueck);
     await db.exec(zurueck);
-    pruefe('SQL: Rueckweg raeumt alles weg (wiederholbar), danach gilt AUS (Funktion fehlt)', (await wert("select to_regclass('public.verkauf_schalter') is null and to_regprocedure('public.verkauf_freigegeben()') is null as w")).w);
+    pruefe('SQL: Rueckweg raeumt alles weg (wiederholbar), danach gilt AUS (Funktion fehlt)', (await wert("select to_regclass('public.verkauf_schalter') is null and to_regprocedure('public.verkauf_stand()') is null as w")).w);
     await db.exec(schema);
-    pruefe('SQL: nach Rueckweg und Neu-Einspielen wieder AUS', (await wert('select public.verkauf_freigegeben() as w')).w === false);
+    pruefe('SQL: nach Rueckweg und Neu-Einspielen wieder AUS', (await wert('select public.verkauf_stand() as w')).w === 'zu');
   }
 }
 // ---------- Pruefung Rechtstexte ----------
@@ -168,16 +199,20 @@ if (V) {
   const echt = V.funde(V.lade());
   pruefe('Texte heute: AGB und Widerruf noch Entwurf', ['agb.html', 'agb-en.html', 'widerruf.html'].every((s) => echt.some((x) => x.startsWith(s))), echt);
   pruefe('Texte heute: Datenschutz und Impressum ohne Fund', !echt.some((x) => /^(datenschutz|impressum)/.test(x)), echt);
-  for (const [stand, offen, erw] of [['frei', true, 1], ['unklar', true, 1], ['zu', true, 0], ['frei', false, 0], ['zu', false, 0], ['unklar', false, 0]]) {
+  for (const [stand, offen, erw] of [['frei', true, 1], ['unklar', true, 1], ['test', true, 0], ['irgendwas', true, 1], ['zu', true, 0], ['frei', false, 0], ['zu', false, 0], ['unklar', false, 0]]) {
     pruefe(`Urteil: Verkauf ${stand}, Texte ${offen ? 'Entwurf' : 'fertig'} -> ${erw ? 'rot' : 'gruen'}`, V.urteil(stand, offen ? ['agb.html: Entwurf'] : []) === erw);
   }
   const stand = (o) => V.verkaufsStand('https://x.example', 'sb_publishable_x', async (url) => {
-    if (/verkauf_freigegeben/.test(url)) { if (o.netz) throw new Error('netz'); return { ok: o.s < 400, status: o.s, async json() { return o.w; } }; }
+    if (/verkauf_stand/.test(url)) { if (o.netz) throw new Error('netz'); return { ok: o.s < 400, status: o.s, async json() { return o.w; } }; }
     return { ok: (o.ps || 200) < 400, status: o.ps || 200, async json() { return o.p; } };
   });
-  pruefe('Stand: true -> frei, false -> zu', await stand({ s: 200, w: true }) === 'frei' && await stand({ s: 200, w: false }) === 'zu');
-  pruefe('Stand: Netz weg, 500, anderer Wert -> unklar', await stand({ netz: true }) === 'unklar' && await stand({ s: 500 }) === 'unklar' && await stand({ s: 200, w: 'nein' }) === 'unklar');
-  pruefe('Stand: Riegel nicht eingespielt, Produkt kaeuflich -> frei (die alte Kasse verkauft)', await stand({ s: 404, w: { code: 'PGRST202' }, p: [{ id: 'trainer' }] }) === 'frei');
+  pruefe('Stand: offen -> frei, zu -> zu', await stand({ s: 200, w: 'offen' }) === 'frei' && await stand({ s: 200, w: 'zu' }) === 'zu');
+  const TL = [{ kauf_link: 'https://buy.stripe.com/test_x' }];
+  pruefe('Stand: test, nur Test-Produkte oder keine -> test', await stand({ s: 200, w: 'test', p: TL }) === 'test' && await stand({ s: 200, w: 'test', p: [] }) === 'test');
+  pruefe('Stand: test, aber ein echtes Produkt ist aktiv -> frei (Live-Weg offen)', await stand({ s: 200, w: 'test', p: [...TL, { kauf_link: 'https://checkout.stripe.com/' }] }) === 'frei');
+  pruefe('Stand: test, Produkte unlesbar -> unklar', await stand({ s: 200, w: 'test', ps: 500 }) === 'unklar' && await stand({ s: 200, w: 'test', p: {} }) === 'unklar');
+  pruefe('Stand: Netz weg, 500, anderer Wert -> unklar', await stand({ netz: true }) === 'unklar' && await stand({ s: 500 }) === 'unklar' && await stand({ s: 200, w: true }) === 'unklar');
+  pruefe('Stand: Riegel nicht eingespielt, Produkt kaeuflich -> frei (die alte Kasse verkauft)', await stand({ s: 404, w: { code: 'PGRST202' }, p: [{ kauf_link: 'https://buy.stripe.com/test_x' }] }) === 'frei');
   pruefe('Stand: Riegel nicht eingespielt, nichts kaeuflich -> zu; Produkte unlesbar -> unklar', await stand({ s: 404, w: { code: 'PGRST202' }, p: [] }) === 'zu'
     && await stand({ s: 404, w: { code: 'PGRST202' }, ps: 500 }) === 'unklar' && await stand({ s: 404, w: {}, p: [] }) === 'unklar');
   pruefe('laeuft taeglich (server-probe.yml)', /node werkzeuge\/verkauf-pruefung\.mjs/.test(lies('.github/workflows/server-probe.yml')));

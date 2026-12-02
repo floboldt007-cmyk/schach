@@ -47,7 +47,7 @@ function netz(o = {}) {
     if (url.startsWith(`${BASIS}/rest/v1/abos?`)) return antwort(200, s.abo);
     if (url === `${BASIS}/rest/v1/produkte?select=kauf_link,aktiv&id=eq.trainer`) return s.produktFehler ? antwort(500, {}) : antwort(200, s.produkt);
     // Codex #334 Befund 1 (abo-codex334-schema.sql): keine offene Seite gemerkt, die neue wird gemerkt
-    if (url === `${BASIS}/rest/v1/rpc/verkauf_freigegeben`) return antwort(200, true);
+    if (url === `${BASIS}/rest/v1/rpc/verkauf_stand`) return antwort(200, 'offen');
     if (url === `${BASIS}/rest/v1/rpc/abo_kasse_offen`) return antwort(200, s.offeneKasse || []);
     if (url === `${BASIS}/rest/v1/rpc/abo_kasse_merken`) return antwort(200, JSON.parse(opt.body).p_url);
     // Codex #351 Punkt 1: Vertragsbestand des frueheren Stripe-Kunden (Vorgabe: kein laufender Vertrag)
