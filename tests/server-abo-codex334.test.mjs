@@ -168,7 +168,8 @@ function beendenNetz(o = {}) {
     if (name) return antwortVon(204);
     if (url === RESEND_API) return antwortVon(s.mail, { id: 'mail_x' });
     if (url === 'https://api.stripe.com/v1/subscriptions/sub_Neu1') {
-      const a = opt.method === 'GET' ? s.sub : opt.method === 'DELETE' ? s.loeschen : s.kuendigen;
+      const a = opt.method === 'GET' ? s.gelesen || s.sub : opt.method === 'DELETE' ? s.loeschen : s.kuendigen;
+      if (opt.method === 'POST' && a.status === 200) s.gelesen = a; // Gegenlesen (Q6)
       return antwortVon(a.status, a.daten || {});
     }
     if (url.startsWith('https://api.stripe.com/v1/charges?')) return antwortVon(s.charges.status, s.charges.daten);

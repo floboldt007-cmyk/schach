@@ -24,7 +24,7 @@ const ant = (status, daten) => ({ ok: status >= 200 && status < 300, status, jso
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function netz(o = {}) {
-  const s = { treffer: true, linkTreffer: true, mailFrei: true, mailDauer: 0, altFehler: false, refunds: [], subStatus: 'active', gezahlt: new Map(), ...o };
+  const s = { treffer: true, linkTreffer: true, mailFrei: true, mailDauer: 0, altFehler: false, refunds: [], subStatus: 'active', gezahlt: new Map(), vorgang: 7, keys: new Map(), ...o };
   const auftraege = (s.vorgemerkt || []).map((x) => ({ ...x }));
   const aufrufe = [];
   const f = async (url, opt = {}) => {
@@ -35,10 +35,11 @@ function netz(o = {}) {
     const name = url.startsWith(`${BASIS}/rest/v1/rpc/`) ? url.split('/').pop() : null;
     const d = name ? JSON.parse(opt.body) : null;
     if (name === 'abo_formular_eingang') {
-      return ant(200, [{ vorgang: 7, user_id: s.treffer ? UID : null, email: s.treffer ? MAIL : null, mail_frei: s.treffer && s.mailFrei, ausfuehren: s.treffer && (typeof s.ausfuehren === 'function' ? s.ausfuehren() : s.ausfuehren !== false) }]);
+      return ant(200, [{ vorgang: s.vorgang++, user_id: s.treffer ? UID : null, email: s.treffer ? MAIL : null, mail_frei: s.treffer && s.mailFrei, ausfuehren: s.treffer && (typeof s.ausfuehren === 'function' ? s.ausfuehren() : s.ausfuehren !== false) }]);
     }
     if (name === 'abo_link_anlegen') return ant(200, s.linkTreffer);
-    if (name === 'abo_kuendigung_eingang') return ant(200, 7);
+    if (name === 'abo_kuendigung_eingang') return ant(200, s.vorgang++);
+    if (name === 'abo_link_pruefen') return ant(200, [{ user_id: UID, email: MAIL }]);
     if (name === 'abo_erstattung_offen') return ant(200, auftraege.filter((x) => x.stand === 'offen'));
     if (name === 'abo_erstattung_vormerken') {
       if (!auftraege.some((x) => x.abo_id === d.p_abo)) auftraege.push({ abo_id: d.p_abo, charge_id: d.p_charge, betrag_cent: d.p_betrag, stand: 'offen' });
@@ -52,13 +53,20 @@ function netz(o = {}) {
     }
     if (url.startsWith(`${BASIS}/rest/v1/abo_vorgaenge?`)) return ant(200, []);
     if (url.includes('/v1/subscriptions/')) {
-      if (opt.method === 'DELETE') { s.subStatus = 'canceled'; return ant(200, { ...sub, status: 'canceled' }); }
+      if (opt.method === 'DELETE') { if (s.delOhneWirkung) return ant(s.delOhneWirkung, sub); s.subStatus = 'canceled'; if (s.delLeer) return ant(200, {}); return ant(200, { ...sub, status: 'canceled' }); }
       if (opt.method === 'POST') {
         const p = new URLSearchParams(opt.body);
+        // wie Stripe: derselbe Key liefert die alte Antwort, ohne noch einmal zu wirken
+        const key = opt.headers['Idempotency-Key'];
+        if (s.keys.has(key)) return ant(200, s.keys.get(key));
         if (s.postFehler) { s.postFehler--; return ant(400, { error: { code: 'x' } }); }
         s.zumEnde = p.get('cancel_at_period_end') === 'true';
         s.cancelAt = s.zumEnde ? ENDE : Number(p.get('cancel_at'));
-        return ant(200, { ...sub, cancel_at_period_end: s.zumEnde, cancel_at: s.cancelAt });
+        const neu = { ...sub, cancel_at_period_end: s.zumEnde, cancel_at: s.cancelAt };
+        s.keys.set(key, neu);
+        if (s.postAbriss) { s.postAbriss = false; throw new Error('netz'); }
+        if (s.nachPost) s.nachPost(s);
+        return ant(200, neu);
       }
       if (s.subFehler) return ant(s.subFehler, {});
       return ant(200, sub);
@@ -232,7 +240,17 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
     pruefe('Q5-K1: cancel_at_period_end, Periodenende unbekannt -> nichts an Stripe', posts(u) === 0);
     const m = netz();
     await form(m, { zeitpunkt: SPAET });
-    pruefe('Q5-K1: ungekuendigt mit spaeterem Wunschtag -> wie bisher', posts(m) === 1 && m.s.cancelAt > ENDE);
+    pruefe('Q6-W6: ungekuendigt, spaeterer Wunschtag ohne Anmeldung -> gespeichert, nichts an Stripe, Handpruefung', posts(m) === 0
+      && m.log.some((l) => /formular_handpruefung/.test(l)) && abschluss(m).p_stand === 'fehlgeschlagen' && /von Hand/.test(m.mails()[0].text) && !/frühestmöglichen/.test(m.mails()[0].text), m.mails()[0]);
+    const v = netz({ ohnePeriode: true });
+    await form(v, { zeitpunkt: SPAET });
+    pruefe('Q6-W6: Periodenende unbekannt, Wunschtag -> nichts an Stripe', posts(v) === 0);
+    const w = netz({ ohnePeriode: true, cancelAt: START + 6 * 86400 });
+    await form(w);
+    pruefe('Q6-W5: neues Ende unbekannt, bisheriges vorhanden -> nichts an Stripe', posts(w) === 0 && w.s.cancelAt === START + 6 * 86400);
+    const fr = netz();
+    await form(fr, { zeitpunkt: new Date(T0 + 5 * TAG_MS).toISOString().slice(0, 10) });
+    pruefe('Q6-W6: Wunschtag vor dem Periodenende -> weiter automatisch zum Periodenende', posts(fr) === 1 && fr.s.zumEnde);
     const o = netz({ zumEnde: true, cancelAt: ENDE });
     await o.lauf({ aktion: 'kuendigen', zeitpunkt: SPAET });
     pruefe('Q5-K1: angemeldet bleibt wie bisher (offene Frage an Flo)', posts(o) === 1);
@@ -248,6 +266,57 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
     await form(m);
     await form(m, { zeitpunkt: SPAET });
     pruefe('Q5-K1: Fehlversuch, dann Erfolg, dann spaeterer Wunschtag -> Ende bleibt', m.s.zumEnde && m.s.cancelAt === ENDE && posts(m) === 2, { p: posts(m), c: m.s.cancelAt });
+  }
+}
+// Q6 (7a): Idempotency-Key je Vorgang und Gegenlesen; die Attrappe antwortet idempotent wie Stripe
+{
+  const TOKEN = 'a'.repeat(64);
+  const SPAET = '2027-06-30';
+  const WEGE = {
+    angemeldet: (n, d = {}) => n.lauf({ aktion: 'kuendigen', ...d }),
+    link: (n, d = {}) => n.lauf({ aktion: 'link_kuendigen', token: TOKEN, ...d }, { anon: true }),
+    formular: async (n, d = {}) => {
+      const auf = [];
+      const a = await n.lauf({ aktion: 'formular_kuendigen', email: MAIL, ...d }, { anon: true, hintergrund: (p) => auf.push(p) });
+      await Promise.all(auf);
+      return a;
+    },
+  };
+  const ab = (n) => n.aufrufe.filter((x) => x.url.endsWith('abo_kuendigung_abschliessen')).map((x) => JSON.parse(x.body).p_stand);
+  const keys = (n) => [...n.s.keys.keys()];
+  for (const [weg, g] of Object.entries(WEGE)) {
+    let n = netz();
+    const a = await g(n);
+    n.s.zumEnde = false; n.s.cancelAt = null;
+    const b = await g(n);
+    pruefe(`Q6: ${weg}: kuendigen, zuruecknehmen, kuendigen -> wirklich gekuendigt`, a.status === 200 && b.status === 200 && n.s.zumEnde === true && ab(n).join() === 'ausgefuehrt,ausgefuehrt' && keys(n).length === 2, { ab: ab(n), k: keys(n) });
+    if (weg !== 'formular') {
+      n = netz();
+      await g(n, { zeitpunkt: SPAET });
+      await g(n);
+      const c = await g(n, { zeitpunkt: SPAET });
+      pruefe(`Q6: ${weg}: Termin A, Periodenende, Termin A -> Termin A wirkt`, c.status === 200 && n.s.cancelAt > ENDE && !n.s.zumEnde, n.s.cancelAt);
+    }
+    n = netz({ postAbriss: true });
+    await g(n);
+    pruefe(`Q6: ${weg}: Antwort reisst ab -> Wiederholung mit gleichem Key, ausgefuehrt`, keys(n).length === 1 && n.s.zumEnde && ab(n).pop() === 'ausgefuehrt', ab(n));
+    n = netz();
+    const d = await Promise.all([g(n), g(n)]);
+    pruefe(`Q6: ${weg}: Doppelklick -> gekuendigt, beide 200`, d.every((x) => x.status === 200) && n.s.zumEnde === true);
+    for (const [name, nachPost] of [['Stand zeigt die Kuendigung nicht', (s) => { s.zumEnde = false; s.cancelAt = null; }],
+      ['Gegenlesen nicht moeglich', (s) => { s.subFehler = 503; }], ['spaeteres Ende dazwischen', (s) => { s.zumEnde = false; s.cancelAt = ENDE + 9e6; }]]) {
+      n = netz({ nachPost });
+      const e = await g(n);
+      pruefe(`Q6: ${weg}: ${name} -> nie "gekuendigt", Vorgang fehlgeschlagen`, (weg === 'formular' ? e.status === 200 && !json(e).wirksam_zum : e.status === 503)
+        && ab(n).join() === 'fehlgeschlagen' && n.mails().every((m) => !/danach wird nichts mehr abgebucht/.test(m.text))
+        && !n.aufrufe.some((x) => x.url.endsWith('abo_link_verbrauchen')), { s: e.status, ab: ab(n), m: n.mails() });
+    }
+  }
+  for (const [name, o, status] of [['DELETE 200 ohne Wirkung', { delOhneWirkung: 200 }, 503], ['DELETE 404, Abo laeuft aber', { delOhneWirkung: 404 }, 503],
+    ['DELETE 200 leer, Gegenlesen zeigt canceled', { delLeer: true }, 200]]) {
+    const n = netz(o);
+    const a = await n.lauf({ aktion: 'widerrufen' });
+    pruefe(`Q6: Widerruf ${name} -> ${status}`, a.status === status && (status === 200 || (n.s.gezahlt.size === 0 && n.mails().length === 0)), a);
   }
 }
 // Q5 W2: schon (teilweise) erstattete Zahlung oder offener Auftrag -> nie "0,00 EUR"

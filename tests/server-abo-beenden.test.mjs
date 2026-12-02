@@ -65,7 +65,8 @@ function netz(o = {}) {
     if (url === `${BASIS}/rest/v1/rpc/abo_link_verbrauchen`) return antwort(204, null);
     if (url === RESEND_API) return antwort(s.mail, { id: 'mail_x' });
     if (url === 'https://api.stripe.com/v1/subscriptions/sub_Probe1') {
-      const a = opt.method === 'GET' ? s.sub : opt.method === 'DELETE' ? s.loeschen : s.kuendigen;
+      const a = opt.method === 'GET' ? s.gelesen || s.sub : opt.method === 'DELETE' ? s.loeschen : s.kuendigen;
+      if (opt.method === 'POST' && a.status === 200) s.gelesen = a; // Gegenlesen (Q6)
       if (a.netz) throw new Error('netz');
       return antwort(a.status, a.daten || {});
     }
@@ -190,8 +191,8 @@ const mails = (n) => zu(n, RESEND_API).map((a) => JSON.parse(a.body));
     && m.map((x) => x.to[0]).sort().join() === [MAIL, 'zweit@example.invalid'].sort().join() && m.every((x) => x.text.includes(erk.trim())), m.map((x) => x.to));
   const k = zu(n, 'api.stripe.com/v1/subscriptions/sub_Probe1')[0];
   const kp = new URLSearchParams(k.body);
-  pruefe('312k Stripe: Notiz mit Art und Grund, Idempotency-Key haengt an den Parametern', /ausserordentlich: Umzug/.test(kp.get('cancellation_details[comment]') || '')
-    && /^crownmate-kuendigen-sub_Probe1-[0-9a-f]{12,}$/.test(k.headers['Idempotency-Key']));
+  pruefe('312k Stripe: Notiz mit Art und Grund, Idempotency-Key haengt am Vorgang', /ausserordentlich: Umzug/.test(kp.get('cancellation_details[comment]') || '')
+    && /^crownmate-kuendigen-sub_Probe1-v\d+$/.test(k.headers['Idempotency-Key']));
   const r = nachweis(n)[0];
   pruefe('312k Nachweis: neue RPC mit allen Angaben und der Erklaerung, alte RPC nicht', r && r.p_user === UID && r.p_weg === 'angemeldet'
     && r.p_kuendigung_art === 'ausserordentlich' && r.p_grund === 'Umzug' && r.p_name === 'Erika Probe' && r.p_wunsch_zum === null
