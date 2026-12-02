@@ -619,7 +619,7 @@ Zeit. Dieselbe Datei bringt dafür eine neue Spalte (`fertig_am`) und eine neue 
 Duelle bleiben, wie sie sind. Die Spalte `fertig_am` bleibt stehen, sie stört die alten Fassungen nicht. Die App
 spielt ohne die neue Funktion weiter wie bisher (dann wartet sie wieder auf das Ende beider Uhren).
 
-## Rätsel-Duell merkt sich gesehene Rätsel (Stand 29.11.2026, vorbereitet, noch nicht eingespielt)
+## Rätsel-Duell merkt sich gesehene Rätsel (eingespielt 02.12.2026)
 
 Bisher konnte dasselbe Rätsel in mehreren Duellen hintereinander kommen. Jetzt merkt sich der Server je Konto, welche
 Rätsel es im Duell gezeigt bekam, und wählt für ein neues Duell zuerst Rätsel, die keiner der beiden Spieler kennt.
