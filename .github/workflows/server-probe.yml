@@ -30,3 +30,6 @@ jobs:
       - name: Datenbank-Funktionen
         if: always()
         run: node werkzeuge/rpc-probe.mjs
+      - name: Wiederholer (Kuendigung, Widerruf)
+        if: always()
+        run: node werkzeuge/abo-nachhol-probe.mjs

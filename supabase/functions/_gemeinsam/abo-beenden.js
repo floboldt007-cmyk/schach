@@ -24,12 +24,15 @@
 //
 // Codex 8eb2bf68: je Abo schreibt hoechstens ein Lauf bei Stripe (abo_laeufe, Laufkennung). Die Ruecknahme stellt nie etwas
 // wieder her; bei jedem Konflikt aendert sie nichts und legt einen Pruefauftrag an (abo_vorgaenge.pruefgrund).
+// Nachreview 1afe4989 (B9): Ist die Erklaerung gespeichert, aber nicht ausgefuehrt, bleibt sie nie still liegen: pruefgrund,
+// Meldung an den Betreiber, Mail "gespeichert" an den Kunden, 200 mit hand: true. 503 heisst: NICHT gespeichert.
+//   nachholen       { token } vom Anstoss in der Datenbank (abo_nachhol_anstoss, Einmal-Token): der Wiederholer.
 // ABO_RUECKWEG=1 (nur nach abo-codex334-zurueck.sql): alles nur speichern und an den Absender melden, kein Stripe.
 //
 // Reines ES-Modul wie abo-kasse.js, in Node getestet (tests/server-abo-beenden.test.mjs). Huelle:
 // supabase/functions/abo-beenden/index.ts. Antworten:
 //   200 kuendigen/link_kuendigen { art: 'kuendigung', eingang, wirksam_zum, mail, hand? } (hand: nur gespeichert, Flo fuehrt aus)
-//   200 widerrufen { art: 'widerruf', eingang, erstattet_cent, mail, erstattung_offen?, handpruefung? } (offen: alte Auftraege, Anzahl;
+//   200 widerrufen { art: 'widerruf', eingang, erstattet_cent, mail, erstattung_offen?, handpruefung?, hand? } (offen: alte Auftraege, Anzahl;
 //       handpruefung: bei Stripe liegt schon etwas, Flo prueft, erstattet_cent null)
 //   200 link_anfordern { ok: true }
 //   204 OPTIONS  400/413 'eingabe'  401 'anmeldung'  405 'methode'  409 'kein_abo' | 'frist_vorbei'
@@ -52,6 +55,8 @@ export const SPEICHER_MS = 60 * 1000;
 // Codex 8eb2bf68: Jeder Aufruf nach aussen bricht nach 10 s ab. Ein Stripe-POST beginnt hoechstens 8 s nach der letzten
 // Pruefung der Laufkennung (die dann noch 30 s gilt); beide Versuche sind damit vorbei, bevor die Sperre endet.
 export const AUFRUF_MS = 10 * 1000;
+// Wiederholer: so viele Vorgaenge je Anstoss
+export const NACHHOLEN_JE_LAUF = 5;
 export const SCHREIB_MS = 8 * 1000;
 // So lange wartet eine Kuendigung auf einen anderen Lauf desselben Abos (je Runde eine Sekunde)
 export const WARTE_RUNDEN = 15;
@@ -61,7 +66,7 @@ export const ZAHL_FENSTER_MS = 10 * 60 * 1000;
 export const MAX_SEITEN = 20;
 // Codex #351: Mindestdauer der Antworten ohne Anmeldung, wenn die Laufzeit keine Hintergrund-Ausfuehrung bietet
 export const MIN_DAUER_MS = 2500;
-export const AKTIONEN = Object.freeze(['kuendigen', 'widerrufen', 'link_anfordern', 'link_kuendigen', 'formular_kuendigen', 'formular_zuruecknehmen']);
+export const AKTIONEN = Object.freeze(['kuendigen', 'widerrufen', 'link_anfordern', 'link_kuendigen', 'formular_kuendigen', 'formular_zuruecknehmen', 'nachholen']);
 
 const MUSTER = Object.freeze({
   uuid: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
@@ -86,6 +91,9 @@ const TEXTE = Object.freeze({
   stripe: { de: 'Stripe ist gerade nicht erreichbar. Versuch es bitte gleich noch einmal.', en: 'Stripe is not available right now. Please try again shortly.' },
   server: { de: 'Der Server ist gerade nicht erreichbar.', en: 'The server is not available right now.' },
 });
+
+// Fehler, der eine gespeicherte Erklaerung offen laesst: der Grund kommt in pruefgrund (siehe nurGespeichert)
+const offenWegen = (status, kennung, grund) => ({ ...fehler(status, kennung), grund });
 
 function antwort(status, daten) {
   return { status, kopf: { ...KOPF }, koerper: JSON.stringify(daten) };
@@ -205,6 +213,28 @@ async function schreibe(k, lauf, pfad, p, schluessel) {
   }
   if (unklar) lauf.unklar = true;
   return s;
+}
+// Meldung an den Betreiber (nur Nummer, Art, Grund, nie Kundendaten), hoechstens einmal je Vorgang und Anlass
+const betreiber = (umgebung) => { const a = String(umgebung.ABO_MAIL_ABSENDER); return (/<([^<>]+)>/.exec(a) || [null, a.trim()])[1]; };
+async function melde(k, id, anlass, text, klasse = 'konto') {
+  const r = await rpc(k.f, k.basis, k.dienst, 'abo_meldung_nehmen', { p_vorgang: id, p_art: anlass, p_klasse: klasse });
+  if (!r.ok) k.log('abo-beenden meldung_fehlt');
+  if (!r.ok || !['einzeln', 'sammel'].includes(r.wert)) return;
+  const sammel = r.wert === 'sammel';
+  const m = await sendeMail(k.f, k.umgebung, { an: betreiber(k.umgebung),
+    betreff: sammel ? `Abo: Sammelmeldung, viele offene Vorgänge (zuletzt ${id})` : `Abo prüfen: Vorgang ${id} (${anlass})`,
+    text: sammel ? 'In dieser Stunde sind viele Vorgänge offen geblieben. Bitte die Liste in abo_vorgaenge ansehen; weitere Einzelmeldungen dieser Art kommen in dieser Stunde nicht.'
+      : `Vorgang ${id} in abo_vorgaenge: ${text}`,
+    idempotenz: `meldung-${anlass}-${id}` });
+  if (m.ok) return;
+  k.log('abo-beenden meldung_nicht_zugestellt');
+  await rpc(k.f, k.basis, k.dienst, 'abo_meldung_zurueck', { p_vorgang: id, p_art: anlass });
+}
+// Gespeichert, aber nicht ausgefuehrt: Grund, Meldung
+async function bleibtOffen(k, id, grund, klasse) {
+  const pr = await pruefauftrag(k, id, grund);
+  if (!pr.ok) k.log('abo-beenden pruefauftrag_fehlt');
+  await melde(k, id, 'offen', `gespeichert, noch nicht ausgeführt (${grund}).`, klasse);
 }
 const pruefauftrag = (k, id, grund, fehlt = false) => rpc(k.f, k.basis, k.dienst, 'abo_vorgang_pruefen', { p_id: id, p_grund: grund, p_fehlt: fehlt });
 
@@ -338,20 +368,20 @@ export function erklaerungText({ art, grund, name, tag, eingang, wirksam, pruefu
     + (weg === 'link' ? ' (über den Kündigungslink aus unserer E-Mail)'
       : weg === 'formular' ? ' (über das Kündigungsformular, ohne Anmeldung)' : ' (angemeldet in der App)'));
   // -1 s: ein Ende um Mitternacht gehoert zum Tag davor
-  z.push(wirksam ? `Wirksam zum: ${datumText(wirksam - 1000)}` : 'Wirksam zum: Ende des laufenden Abrechnungszeitraums');
+  z.push(wirksam ? `Wirksam zum: ${datumText(wirksam - 1000)}` : 'Wirksam zum: noch nicht bestätigt');
   if (pruefung) {
     z.push(`Hinweis: ${art === 'ausserordentlich' ? 'Über die außerordentliche Kündigung' : weg === 'formular' ? 'Über den gewünschten Zeitpunkt' : 'Über den früheren Zeitpunkt'} entscheiden wir`
-      + ' und melden uns per E-Mail.' + (weg === 'formular' && tag && !wirksam ? '' : ' Die Kündigung wirkt mindestens ordentlich zum frühestmöglichen Zeitpunkt'
-      + (wirksam ? `, also spätestens zum ${datumText(wirksam - 1000)}.` : '.')));
+      + ' und melden uns per E-Mail.' + (wirksam ? ` Die Kündigung wirkt mindestens ordentlich zum frühestmöglichen Zeitpunkt, also spätestens zum ${datumText(wirksam - 1000)}.` : ''));
   }
   return z.join('\n') + '\n';
 }
 
-// offen: nur eingegangen, Flo fuehrt von Hand aus (dann nichts versprechen)
+// offen: nur gespeichert (nie eine Wirkung behaupten)
+const NUR_GESPEICHERT = 'Sie ist gespeichert, aber noch nicht ausgeführt. Wir kümmern uns darum und melden uns per E-Mail.';
 // zurueck: Link "Das war ich nicht" (nur Formular ohne Anmeldung, P6)
 function mailKuendigung({ erklaerung, offen = false, zurueck = null }) {
   return {
-    betreff: 'Bestätigung deiner Kündigung: Crownmate Premium',
+    betreff: offen ? 'Deine Kündigung ist eingegangen: Crownmate Premium' : 'Bestätigung deiner Kündigung: Crownmate Premium',
     text: [
       'Hallo,',
       '',
@@ -359,7 +389,7 @@ function mailKuendigung({ erklaerung, offen = false, zurueck = null }) {
       '',
       erklaerung.trim(),
       '',
-      offen ? 'Wir bearbeiten sie von Hand und melden uns bei dir.' : 'Bis dahin kannst du Premium weiter nutzen, danach wird nichts mehr abgebucht.',
+      offen ? NUR_GESPEICHERT : 'Bis dahin kannst du Premium weiter nutzen, danach wird nichts mehr abgebucht.',
       'Das Spiel selbst bleibt für dich gratis.',
       ...(zurueck ? ['', `Das war ich nicht, rückgängig machen: ${zurueck}`, 'Der Link gilt einmal, bis zum Ende der bezahlten Zeit und höchstens 14 Tage. Er öffnet eine Seite, erst der Knopf dort nimmt die Kündigung zurück.'] : []),
       '',
@@ -378,10 +408,10 @@ function mailWiderruf({ eingang, erstattet, altOffen = 0, offen = false }) {
       '',
       'Inhalt: Widerruf des Vertrags über das Abo „Crownmate Premium“',
       `Eingegangen am: ${zeitText(eingang)}`,
-      offen ? 'Wir beenden das Abo und erstatten von Hand und melden uns bei dir.' : 'Das Abo ist beendet, es wird nichts mehr abgebucht.',
-      erstattet != null
+      offen ? NUR_GESPEICHERT.replace(/^Sie/, 'Er') : 'Das Abo ist beendet, es wird nichts mehr abgebucht.',
+      ...(offen ? [] : [erstattet != null
         ? `Erstattung: ${euro(erstattet)} über deine Zahlungsart. Für die Tage bis zum Eingang bleibt ein anteiliger Betrag (§ 357a Abs. 2 BGB).`
-        : 'Den Betrag abzüglich eines anteiligen Betrags für die Tage bis zum Eingang (§ 357a Abs. 2 BGB) erstatten wir über deine Zahlungsart, spätestens 14 Tage nach dem Eingang. Haben wir dir zu dieser Zahlung schon etwas erstattet, rechnen wir es an.',
+        : 'Den Betrag abzüglich eines anteiligen Betrags für die Tage bis zum Eingang (§ 357a Abs. 2 BGB) erstatten wir über deine Zahlungsart, spätestens 14 Tage nach dem Eingang. Haben wir dir zu dieser Zahlung schon etwas erstattet, rechnen wir es an.']),
       ...(altOffen ? ['Eine frühere Erstattung steht noch aus. Sie ist bei uns vorgemerkt; frag uns gern, wenn sie nicht ankommt.'] : []),
       '',
       'Das Spiel selbst bleibt für dich gratis.',
@@ -479,6 +509,10 @@ async function nimmZurueckMitLauf(k, p_hash, z, lauf) {
   const fertig = await rpc(f, basis, dienst, 'abo_ruecknahme_abschliessen', { p_hash, p_lauf: lauf.id });
   if (!fertig.ok) { log('abo-beenden ruecknahme_abschluss_fehlt'); return fehler(503, 'server'); }
   log(`abo-beenden ruecknahme vorgang=${Number(z.vorgang)} ${fertig.wert}`);
+  if (fertig.wert === 'fertig_neben') {
+    await melde(k, Number(z.vorgang), 'neben_ruecknahme', 'Rücknahme ausgeführt, daneben liegt eine nicht ausgeführte Formular-Kündigung (pruefgrund neben_ruecknahme).');
+    return antwort(200, { art: 'ruecknahme' });
+  }
   if (fertig.wert === 'fertig' || fertig.wert === 'schon_fertig') return antwort(200, { art: 'ruecknahme' });
   return RUECKNAHME_FEHLER[fertig.wert] ? fehler(...RUECKNAHME_FEHLER[fertig.wert]) : fehler(503, 'server');
 }
@@ -489,11 +523,18 @@ async function nimmZurueckMitLauf(k, p_hash, z, lauf) {
 // (ausgefuehrt mit Wirksamkeit und Mail-Status, oder fehlgeschlagen). Codex #351 Punkt 10: Es gibt keinen Rueckfall
 // mehr auf den alten Ablauf (erst Stripe, dann Nachweis). Fehlt abo-codex334-schema.sql (404), antwortet kuendigen 503.
 // mailFrei false (Formular, Mailbremse): gekuendigt wird, nur die Mail entfaellt.
-async function kuendige(k, { uid, email, weg, eingabe, vorgang = null, mailFrei = true }) {
+// nachholen (Wiederholer): { abo } des gespeicherten Vorgangs; k.t ist dann sein Eingang
+async function kuendige(k, { uid, email, weg, eingabe, vorgang = null, mailFrei = true, nachholen = null }) {
   const { f, basis, dienst, rk, t, log, umgebung } = k;
   const z = await aboZeile(f, basis, dienst, uid);
-  if (!z.ok) return fehler(503, 'server');
-  if (!z.zeile) return fehler(409, 'kein_abo');
+  if (!z.ok || !z.zeile) {
+    if (vorgang != null && !nachholen) {
+      if (z.ok) await pruefauftrag(k, vorgang, 'kein_abo', true);
+      else { await bleibtOffen(k, vorgang, 'server'); return { status: 0, hand: true, stand: 'eingegangen' }; }
+    }
+    return z.ok ? fehler(409, 'kein_abo') : offenWegen(503, 'server', 'server');
+  }
+  if (nachholen && z.zeile.abo !== nachholen.abo) return { status: 0, hand: true, grund: 'anderes_abo' };
   const ein = eingabe || pruefeEingabe({}, t);
   const art = ein.art;
   const grund = art === 'ausserordentlich' ? ein.grund : '';
@@ -517,6 +558,12 @@ async function kuendige(k, { uid, email, weg, eingabe, vorgang = null, mailFrei 
     });
     if (ein1.ok && Number.isSafeInteger(Number(ein1.wert)) && Number(ein1.wert) > 0) id = Number(ein1.wert);
     else { log(ein1.fehlt ? 'abo-beenden eingang_ohne_codex334' : 'abo-beenden eingang_fehlt'); return fehler(503, 'server'); }
+    // Offener Widerruf und jetzt eine Kuendigung: die Kuendigung laeuft, der Widerruf kommt sofort zur Handpruefung
+    const w = await offenerWiderruf(k, uid, z.zeile.abo);
+    if (w.zeile && Number(w.zeile.id) < id) {
+      await pruefauftrag(k, Number(w.zeile.id), 'spaetere_erklaerung');
+      await melde(k, Number(w.zeile.id), 'spaeter', 'offener Widerruf, danach hat der Kunde gekündigt. Bitte sofort ansehen.');
+    }
   }
   // Bestaetigung an die eingetragene Adresse UND an die Kontoadresse (Schutz vor einer fremden Kuendigung), jede einmal.
   // Kaltreview #296: Die Zweitadresse bekommt nur bei der ERSTEN Kuendigung eines Abos Post und hoechstens
@@ -525,9 +572,12 @@ async function kuendige(k, { uid, email, weg, eingabe, vorgang = null, mailFrei 
   for (const a of [zweit, email]) if (a && !an.some((x) => x.toLowerCase() === a.toLowerCase())) an.push(a);
   // Nur gespeichert: ein anderer Lauf haelt das Abo (oder dieser hat die Sperre verloren). Nie ablehnen, nie verlieren.
   const nurGespeichert = async (grundHand) => {
-    const pr = await pruefauftrag(k, id, grundHand);
-    if (!pr.ok) log('abo-beenden pruefauftrag_fehlt');
-    log(`abo-beenden kuendigung_handpruefung vorgang=${id} ${grundHand}`);
+    log(`abo-beenden kuendigung_offen vorgang=${id} ${grundHand}`);
+    if (nachholen) {
+      await pruefauftrag(k, id, grundHand);
+      return { status: 0, hand: true, grund: grundHand };
+    }
+    await bleibtOffen(k, id, grundHand);
     if (weg === 'formular') return { status: 0, hand: true, stand: 'eingegangen' };
     let mail = false;
     for (const [i, adresse] of an.entries()) {
@@ -537,15 +587,21 @@ async function kuendige(k, { uid, email, weg, eingabe, vorgang = null, mailFrei 
     await rpc(f, basis, dienst, 'abo_kuendigung_abschliessen', { p_id: id, p_stand: 'eingegangen', p_wirksam: null, p_mail: mail, p_erklaerung: null, p_lauf: null });
     return { ...antwort(200, { art: 'kuendigung', eingang: new Date(t).toISOString(), wirksam_zum: null, mail, pruefung, hand: true, erklaerung: vorlaeufig }), offen: true };
   };
-  const lauf = await nimmLauf(k, z.zeile.abo, 'kuendigung', WARTE_RUNDEN);
-  if (!lauf.ok) { await pruefauftrag(k, id, 'lauf_fehlt'); return fehler(503, 'server'); }
+  const lauf = await nimmLauf(k, z.zeile.abo, 'kuendigung', nachholen ? 0 : WARTE_RUNDEN);
+  if (!lauf.ok) return nurGespeichert('lauf_fehlt');
   if (!lauf.id) return nurGespeichert('lauf_besetzt');
-  // wirft er, bleibt die Sperre bis zu ihrem Ende
-  const fertig = await kuendigeMitLauf(k, { z, weg, ein, art, grund, p, spaeter, pruefung, zweit, an, id, lauf, mailFrei, nurGespeichert });
+  let fertig;
+  try {
+    fertig = await kuendigeMitLauf(k, { z, weg, ein, art, grund, p, spaeter, pruefung, zweit, an, id, lauf, mailFrei, nurGespeichert, nachholen });
+  } catch (e) {
+    log('abo-beenden kuendigung_absturz'); // die Sperre bleibt bis zu ihrem Ende
+    return nurGespeichert('absturz');
+  }
   await lauf.frei();
-  return fertig;
+  // Jeder Ausgang, der die Erklaerung offen laesst (503, 502): nie still liegen lassen
+  return fertig.status >= 500 ? nurGespeichert(fertig.grund || 'stripe') : fertig;
 }
-async function kuendigeMitLauf(k, { z, weg, ein, art, grund, p, spaeter, pruefung, zweit, an, id, lauf, mailFrei, nurGespeichert }) {
+async function kuendigeMitLauf(k, { z, weg, ein, art, grund, p, spaeter, pruefung, zweit, an, id, lauf, mailFrei, nurGespeichert, nachholen }) {
   const { f, basis, dienst, rk, t, log, umgebung } = k;
   const abschliessen = async (stand, wirksamIso, mail, text) => {
     if (id == null) return;
@@ -560,22 +616,28 @@ async function kuendigeMitLauf(k, { z, weg, ein, art, grund, p, spaeter, pruefun
   // die Erklaerung bei unbekanntem Stand 'eingegangen'.
   let g0 = await stripe(f, 'GET', `/subscriptions/${z.zeile.abo}`, null, rk);
   if (!g0.ok && g0.wiederholen) g0 = await stripe(f, 'GET', `/subscriptions/${z.zeile.abo}`, null, rk);
-  if (weg === 'formular' && g0.status !== 404 && (!g0.ok || !g0.daten)) return { status: 0, hand: true };
   if (!g0.ok) {
     if (g0.status === 404) return keinAbo();
-    await pruefauftrag(k, id, 'stripe_unlesbar');
-    if (g0.status === 401 || g0.status === 403) { log('abo-beenden nicht_eingerichtet stripe ' + g0.status); return fehler(503, 'nicht_eingerichtet'); }
-    return fehler(g0.wiederholen ? 503 : 502, 'stripe');
+    if (g0.status === 401 || g0.status === 403) { log('abo-beenden nicht_eingerichtet stripe ' + g0.status); return offenWegen(503, 'nicht_eingerichtet', 'nicht_eingerichtet'); }
+    return offenWegen(503, 'stripe', 'stripe_unlesbar');
   }
-  const sub = g0.daten || {};
+  if (!g0.daten) return offenWegen(503, 'stripe', 'stripe_unlesbar');
+  const sub = g0.daten;
   if (sub.customer !== z.zeile.kunde) { log('abo-beenden fremdes_abo'); return keinAbo(); }
   if (['canceled', 'incomplete_expired'].includes(sub.status)) return keinAbo();
 
   let d = null;
   let vorher = null;
+  const ende0 = periode(sub).ende;
+  const bisher = Number(sub.cancel_at) || (sub.cancel_at_period_end ? ende0 : null);
+  if (nachholen && weg !== 'formular' && bisher) {
+    // Wiederholer: steht schon ein Ende, nur abschliessen; ein spaeterer Wunschtag schiebt es nie nach hinten
+    const neu = spaeter ? Number(p.get('cancel_at')) : ende0;
+    if (!neu || (spaeter && neu > bisher)) return nurGespeichert('wunschtag_pruefen');
+    if (!(neu < bisher)) d = { ...sub, cancel_at: bisher };
+  }
   if (weg === 'formular') {
-    const ende = periode(sub).ende;
-    const bisher = Number(sub.cancel_at) || (sub.cancel_at_period_end ? ende : null);
+    const ende = ende0;
     vorher = bisher;
     const neu = spaeter ? Number(p.get('cancel_at')) : ende;
     if (!sub.cancel_at_period_end && bisher && !neu) return { status: 0, hand: true }; // W9: nicht vergleichbar
@@ -589,22 +651,27 @@ async function kuendigeMitLauf(k, { z, weg, ein, art, grund, p, spaeter, pruefun
   let s = { ok: true, daten: d };
   if (!d) {
     lauf.bis = Date.now() + k.schreibMs;
-    const darf = await rpc(f, basis, dienst, 'abo_lauf_gilt', { p_abo: z.zeile.abo, p_lauf: lauf.id, p_sekunden: 30 });
-    if (!darf.ok || darf.wert !== true) return nurGespeichert('lauf_abgelaufen');
-    s = await schreibe(k, lauf, `/subscriptions/${z.zeile.abo}`, p, schluessel);
-    if (s.verpasst) return nurGespeichert('lauf_abgelaufen');
+    const darf = await rpc(f, basis, dienst, 'abo_lauf_darf', { p_abo: z.zeile.abo, p_lauf: lauf.id, p_sekunden: 30, p_vorgang: id, p_nachholen: !!nachholen });
+    if (darf.ok && darf.wert === 'erledigt') return { status: 0 };
+    if (darf.ok && (darf.wert === 'spaeter' || (darf.wert === 'ausgefuehrt' && !bisher))) return nurGespeichert('spaetere_erklaerung');
+    // W6: eine spaeter erklaerte Kuendigung wirkt schon. Ihr Ende gilt, diese hier meldet dasselbe.
+    if (darf.ok && darf.wert === 'ausgefuehrt') { d = { ...sub, cancel_at: bisher }; s = { ok: true, daten: d }; log('abo-beenden kuendigung_spaetere_gilt'); }
+    else {
+      if (!darf.ok || darf.wert !== 'ok') return nurGespeichert('lauf_abgelaufen');
+      s = await schreibe(k, lauf, `/subscriptions/${z.zeile.abo}`, p, schluessel);
+      if (s.verpasst) return nurGespeichert('lauf_abgelaufen');
+    }
   }
   if (!s.ok) {
-    if (lauf.unklar) await pruefauftrag(k, id, 'ausgang_unbekannt');
-    await abschliessen('fehlgeschlagen', null, false, null);
-    if (s.status === 401 || s.status === 403) { log('abo-beenden nicht_eingerichtet stripe ' + s.status); return fehler(503, 'nicht_eingerichtet'); }
-    if (s.status === 404 || (s.status === 400 && /resource_missing|subscription/.test(s.code || ''))) return fehler(409, 'kein_abo');
     log(`abo-beenden stripe ${s.status || 'netz'} ${s.code || '-'}`);
-    return fehler(s.wiederholen ? 503 : 502, 'stripe');
+    if (lauf.unklar) return offenWegen(503, 'stripe', 'ausgang_unbekannt'); // W5: kann gewirkt haben, der naechste Lauf liest
+    if (s.status === 401 || s.status === 403) return offenWegen(503, 'nicht_eingerichtet', 'nicht_eingerichtet');
+    if (s.status === 404 || (s.status === 400 && /resource_missing|subscription/.test(s.code || ''))) return keinAbo();
+    return offenWegen(503, 'stripe', s.wiederholen ? 'stripe' : 'stripe_abgelehnt');
   }
   const gelesen = !!d;
   d = s.daten || {};
-  if (d.customer !== z.zeile.kunde) { await abschliessen('fehlgeschlagen', null, false, null); log('abo-beenden fremdes_abo'); return fehler(409, 'kein_abo'); }
+  if (d.customer !== z.zeile.kunde) { log('abo-beenden fremdes_abo'); return keinAbo(); }
   // Gegenlesen: "gekuendigt" nur melden, wenn der Stand bei Stripe es zeigt (nicht lesbar = nicht ausgefuehrt)
   if (!gelesen) {
     let g = await stripe(f, 'GET', `/subscriptions/${z.zeile.abo}`, null, rk);
@@ -616,9 +683,7 @@ async function kuendigeMitLauf(k, { z, weg, ein, art, grund, p, spaeter, pruefun
       || (spaeter ? c === Number(p.get('cancel_at')) : d.cancel_at_period_end === true || (c > 0 && ende && c <= ende)));
     if (!steht) {
       log(`abo-beenden kuendigung_nicht_bestaetigt ${g.ok ? 'stand' : g.status || 'netz'}`);
-      if (weg === 'formular') return { status: 0, hand: true };
-      await abschliessen('fehlgeschlagen', null, false, null);
-      return fehler(503, 'stripe');
+      return offenWegen(503, 'stripe', 'ausgang_unbekannt');
     }
   }
   const bis = Number(d.cancel_at) || periode(d).ende;
@@ -628,6 +693,7 @@ async function kuendigeMitLauf(k, { z, weg, ein, art, grund, p, spaeter, pruefun
   // Erst abschliessen (nur mit gueltiger Laufkennung), dann Sperre frei, dann die Mail: eine langsame Mailantwort haelt weder
   // das Abo fest noch ueberschreibt sie spaeter etwas (Befund 12). Scheitert der Abschluss, bleibt 'eingegangen' stehen.
   const ab = await abschliessen('ausgefuehrt', wirksamIso, false, erklaerung);
+  if (!ab.ok) { await bleibtOffen(k, id, 'lauf_abgelaufen'); if (nachholen) return { status: 0, hand: true, grund: 'lauf_abgelaufen' }; }
   if (ab.ok && ab.wert === false) return nurGespeichert('lauf_abgelaufen');
   // Nur wenn DIESER Vorgang die Kuendigung gesetzt hat (nicht schon_gekuendigt) und sie noch laeuft
   const zurueck = an.length && mailFrei && weg === 'formular' && !gelesen && d.status !== 'canceled' ? await ruecknahmeLink(k, id, d, vorher) : null;
@@ -759,16 +825,18 @@ async function widerrufAbschliessen(k, id, erstattet, mail) {
   if (!e.ok) k.log('abo-beenden nachweis_fehlt widerruf');
 }
 
-async function widerrufe(k, { uid, email }) {
+async function widerrufe(k, { uid, email, nachholen = null }) {
   const { f, basis, dienst, rk, t, log, umgebung } = k;
   const z = await aboZeile(f, basis, dienst, uid);
-  if (!z.ok) return fehler(503, 'server');
+  if (!z.ok) return offenWegen(503, 'server', 'server');
   if (!z.zeile) return fehler(409, 'kein_abo');
+  if (nachholen && z.zeile.abo !== nachholen.abo) return { status: 0, hand: true, grund: 'anderes_abo' };
   // W11 und Codex 8eb2bf68 Befund 1: Erklaerung mit Serverzeit sichern, VOR dem ersten Stripe-Aufruf. Massgeblich fuer die
   // Frist ist dieser Eingang, nicht der Zeitpunkt eines erneuten Versuchs. Nicht speicherbar -> nichts beenden.
   const w = await offenerWiderruf(k, uid, z.zeile.abo);
   if (!w.ok) return fehler(503, 'server');
-  let offene = w.zeile;
+  if (nachholen && !(w.zeile && Number(w.zeile.id) === nachholen.id)) return { status: 0 }; // inzwischen erledigt
+  const offene = w.zeile;
   const eingang = (offene && Date.parse(offene.erstellt_am)) || t;
   const sichere = async (nichts) => {
     const v = await rpc(f, basis, dienst, 'abo_widerruf_eingang', { p_user: uid, p_abo: z.zeile.abo, p_erstattet: nichts ? 0 : null });
@@ -779,9 +847,37 @@ async function widerrufe(k, { uid, email }) {
   };
   const vorgang = offene ? Number(offene.id) : await sichere(false);
   if (!vorgang) return fehler(503, 'server');
+  // Ab hier ist die Erklaerung gespeichert: kein Ausgang laesst sie still liegen (N1)
+  const merk = { abgelehnt: false };
+  let e;
+  try {
+    e = await widerrufeGespeichert(k, { uid, email, z, offene, eingang, vorgang, sichere, merk, nachholen });
+  } catch (x) {
+    log('abo-beenden widerruf_absturz');
+    e = offenWegen(503, 'server', 'absturz');
+  }
+  if (e.status < 500 || merk.abgelehnt) return e;
+  const grund = e.grund || JSON.parse(e.koerper).fehler;
+  log(`abo-beenden widerruf_offen vorgang=${vorgang} ${grund}`);
+  if (nachholen) {
+    await pruefauftrag(k, vorgang, grund);
+    return { status: 0, hand: true, grund };
+  }
+  await bleibtOffen(k, vorgang, grund);
+  let mail = false;
+  if (email) {
+    const m = mailWiderruf({ eingang, erstattet: null, offen: true });
+    mail = (await sendeMail(f, umgebung, { an: email, betreff: m.betreff, text: m.text, idempotenz: `widerruf-offen-v${vorgang}` })).ok;
+  }
+  return antwort(200, { art: 'widerruf', eingang: new Date(eingang).toISOString(), erstattet_cent: null, mail, handpruefung: true, hand: true });
+}
+async function widerrufeGespeichert(k, { uid, email, z, offene: gespeichert, eingang, vorgang, sichere, merk, nachholen }) {
+  const { f, basis, dienst, rk, t, log, umgebung } = k;
+  let offene = gespeichert;
   // Ablehnen nur nach gelesenem Stand; der Eingang bleibt als Nachweis stehen (fehlgeschlagen, Grund). Ist der Stand
-  // unbekannt, bleibt er 'eingegangen', und der naechste Widerruf setzt ihn fort.
+  // unbekannt, bleibt er 'eingegangen', und der naechste Widerruf oder der Wiederholer setzt ihn fort.
   const abgelehnt = async (grund) => {
+    merk.abgelehnt = true;
     const r = await pruefauftrag(k, vorgang, grund, true);
     if (!r.ok) log('abo-beenden widerruf_grund_fehlt');
     return fehler(409, grund);
@@ -790,10 +886,10 @@ async function widerrufe(k, { uid, email }) {
   if (!g.ok && g.wiederholen) g = await stripe(f, 'GET', `/subscriptions/${z.zeile.abo}`, null, rk);
   if (!g.ok && g.status !== 404) {
     if (g.status === 401 || g.status === 403) return fehler(503, 'nicht_eingerichtet');
-    return fehler(g.wiederholen ? 503 : 502, 'stripe');
+    return offenWegen(503, 'stripe', 'stripe_unlesbar');
   }
   const sub = g.ok && g.daten ? g.daten : {};
-  if (g.ok && sub.customer !== z.zeile.kunde) return fehler(409, 'kein_abo');
+  if (g.ok && sub.customer !== z.zeile.kunde) return abgelehnt('kein_abo');
   const beendet = !g.ok || sub.status === 'canceled' || sub.status === 'incomplete_expired';
   const start = Number(sub.start_date) * 1000;
   const zuSpaet = start > 0 && eingang > start + WIDERRUF_MS + KULANZ_MS + (offene ? SPEICHER_MS : 0);
@@ -811,7 +907,7 @@ async function widerrufe(k, { uid, email }) {
   if (altOffen) log(`abo-beenden erstattung_alt_offen anzahl=${altOffen}`);
   else if (!n.ok) log('abo-beenden erstattung_alt_unbekannt');
   if (beendet) {
-    if (!n.ok) return n.fehlt ? fehler(409, 'kein_abo') : fehler(503, 'server');
+    if (!n.ok) return n.fehlt ? abgelehnt('kein_abo') : fehler(503, 'server');
     if (!offene) {
       const ab = await abgelehnt(zuSpaet ? 'frist_vorbei' : 'kein_abo');
       if (!n.anzahl) return ab;
@@ -901,8 +997,16 @@ async function widerrufe(k, { uid, email }) {
   if (folge) log(`abo-beenden erstattung_handpruefung abo=${z.zeile.abo} zahlung_nach_widerruf`);
   // Sperre nur um das Beenden: solange schreibt kein anderer Lauf. Das Beenden ist endgueltig, darum wird sie auch bei
   // unbekanntem Ausgang frei; besetzt -> 503, der naechste Widerruf setzt den gesicherten Eingang fort.
-  const lauf = await nimmLauf(k, z.zeile.abo, 'widerruf', WARTE_RUNDEN);
-  if (!lauf.id) return fehler(503, 'server');
+  const lauf = await nimmLauf(k, z.zeile.abo, 'widerruf', nachholen ? 0 : WARTE_RUNDEN);
+  if (!lauf.id) return offenWegen(503, 'server', lauf.ok ? 'lauf_besetzt' : 'lauf_fehlt');
+  if (nachholen) {
+    const darf = await rpc(f, basis, dienst, 'abo_lauf_darf', { p_abo: z.zeile.abo, p_lauf: lauf.id, p_sekunden: 30, p_vorgang: vorgang, p_nachholen: true });
+    if (!darf.ok || darf.wert !== 'ok') {
+      await lauf.frei();
+      if (darf.ok && darf.wert === 'erledigt') return { status: 0 };
+      return darf.ok && ['spaeter', 'ausgefuehrt'].includes(darf.wert) ? offenWegen(503, 'server', 'spaetere_erklaerung') : offenWegen(503, 'server', 'lauf_abgelaufen');
+    }
+  }
   const del = await stripe(f, 'DELETE', `/subscriptions/${z.zeile.abo}`, null, rk);
   await lauf.frei();
   if (!del.ok && !(del.status === 404)) {
@@ -964,6 +1068,47 @@ async function gleichfoermig({ hintergrund, warte, log }, arbeit) {
 }
 const schlafe = (ms) => new Promise((fertig) => setTimeout(fertig, ms));
 
+// Wiederholer: holt faellige, gespeicherte Erklaerungen nach. Jede wird einzeln genommen (Zaehler vor dem Lauf); ein Fehler
+// laesst sie offen bis zum naechsten Termin. Kunde: nur die Bestaetigung nach der Ausfuehrung. Betreiber: beim Aufgeben, bei
+// einer spaeteren Erklaerung, bei jeder Handpruefung und bei jeder Ablehnung (der Kunde weiss davon noch nichts).
+async function holeNach(k) {
+  for (let i = 0; i < NACHHOLEN_JE_LAUF; i++) {
+    const r = await rpc(k.f, k.basis, k.dienst, 'abo_nachhol_nehmen', { p_anzahl: 1 });
+    const v = r.ok && Array.isArray(r.wert) ? r.wert[0] : null;
+    if (!r.ok) k.log('abo-beenden nachholen_fehlt');
+    if (!v) return;
+    const id = Number(v.vorgang);
+    if (v.was !== 'laufen') {
+      await melde(k, id, v.was === 'spaeter' ? 'spaeter' : 'aufgegeben', v.was === 'spaeter' ? 'offen, aber es gibt eine spätere Erklärung. Bitte ansehen.' : 'der Wiederholer hat nach 7 Versuchen aufgegeben. Bitte von Hand ausführen.');
+      continue;
+    }
+    let e = null;
+    try {
+      const uid = typeof v.user_id === 'string' && MUSTER.uuid.test(v.user_id) ? v.user_id.toLowerCase() : null;
+      const email = typeof v.email === 'string' && MUSTER.email.test(v.email) ? v.email : null;
+      if (!uid || !MUSTER.sub.test(String(v.abo_id || ''))) e = { status: 0, hand: true, grund: 'ohne_konto' };
+      else if (v.art === 'widerruf') e = await widerrufe(k, { uid, email, nachholen: { id, abo: v.abo_id } });
+      else {
+        const tag = v.wunsch_zum || null;
+        const eingabe = { art: ARTEN.includes(v.kuendigung_art) ? v.kuendigung_art : 'ordentlich', grund: v.grund || '', name: v.name || '',
+          email: v.weg !== 'formular' && MUSTER.email.test(String(v.bestaetigung_an || '')) ? v.bestaetigung_an : null, zeitpunkt: tag ? tagesEnde(tag) : 'naechster', tag };
+        e = await kuendige({ ...k, t: Date.parse(v.erstellt_am) || k.t }, { uid, email, weg: v.weg, eingabe, vorgang: id, nachholen: { abo: v.abo_id } });
+      }
+    } catch (x) {
+      k.log('abo-beenden nachholen_absturz');
+    }
+    const st = e ? e.status : 'absturz';
+    k.log(`abo-beenden nachholen vorgang=${id} ${st} ${(e && e.grund) || ''}`.trim());
+    if (e && e.hand && ['anderes_abo', 'ohne_konto'].includes(e.grund)) await pruefauftrag(k, id, e.grund);
+    if (e && e.hand && !e.grund) await pruefauftrag(k, id, 'formular_handpruefung');
+    if (e && (e.status === 409 || (e.hand && !TECHNISCH.has(e.grund)))) {
+      await melde(k, id, 'nachholen', `beim Nachholen nicht ausführbar (${e.grund || (e.status === 409 ? 'abgelehnt' : 'Handprüfung')}). Der Kunde hat nur die Eingangsmail.`);
+    }
+  }
+}
+// wie abo_grund_technisch: der Wiederholer versucht es noch einmal
+const TECHNISCH = new Set(['stripe_unlesbar', 'stripe', 'server', 'nicht_eingerichtet', 'lauf_besetzt', 'lauf_abgelaufen', 'lauf_fehlt', 'ausgang_unbekannt', 'absturz']);
+
 // ABO_RUECKWEG=1 (Codex 8eb2bf68 Befund 5): Das Schema ist zurueckgebaut, die App sendet aber weiter das aktuelle Formular.
 // Jede Erklaerung wird nur gespeichert (abo_vorgaenge) und dem Betreiber gemeldet; er fuehrt sie von Hand bei Stripe aus.
 export const MELDUNGEN_STUNDE = 20;
@@ -997,8 +1142,7 @@ async function nurSpeichern(k, { art, weg, uid = null, email = null, eingabe = n
     const d = r && r.ok ? await r.json() : null;
     viele = Array.isArray(d) && d.length > MELDUNGEN_STUNDE;
   } catch (e) { /* lieber melden */ }
-  const absender = /<([^<>]+)>/.exec(String(umgebung.ABO_MAIL_ABSENDER)) || [null, String(umgebung.ABO_MAIL_ABSENDER).trim()];
-  const meldung = viele ? { ok: false } : await sendeMail(f, umgebung, { an: absender[1], betreff: `Abo von Hand bearbeiten: ${art} ${id}`,
+  const meldung = viele ? { ok: false } : await sendeMail(f, umgebung, { an: betreiber(umgebung), betreff: `Abo von Hand bearbeiten: ${art} ${id}`,
     text: `Neuer Vorgang ${id} (${art}, ${weg}) in abo_vorgaenge, stand eingegangen. Rückweg-Modus: bitte bei Stripe ausführen und dem Kunden bestätigen.`, idempotenz: `rueckweg-meldung-${id}` });
   log(`abo-beenden rueckweg vorgang=${id} ${art} gemeldet=${meldung.ok}`);
   let mail = false;
@@ -1022,7 +1166,7 @@ export async function verarbeite({ methode, koerper, autorisierung } = {}, umgeb
   try { d = JSON.parse(koerper); } catch (e) { return fehler(400, 'eingabe'); }
   if (!d || typeof d !== 'object' || Array.isArray(d) || !AKTIONEN.includes(d.aktion)) return fehler(400, 'eingabe');
 
-  if (d.aktion === 'formular_zuruecknehmen' && !(typeof d.token === 'string' && MUSTER.token.test(d.token))) return fehler(400, 'eingabe');
+  if (['formular_zuruecknehmen', 'nachholen'].includes(d.aktion) && !(typeof d.token === 'string' && MUSTER.token.test(d.token))) return fehler(400, 'eingabe');
 
   const basis = String(umgebung.SUPABASE_URL || '').replace(/\/+$/, '');
   const dienst = umgebung.SUPABASE_SERVICE_ROLE_KEY;
@@ -1037,6 +1181,17 @@ export async function verarbeite({ methode, koerper, autorisierung } = {}, umgeb
   const t = Number.isFinite(jetzt) ? jetzt : Date.now();
   const k = { f, basis, dienst, rk, t, log, umgebung, zufall, warte, schreibMs };
   const rueckweg = String(umgebung.ABO_RUECKWEG || '').trim() === '1';
+
+  if (d.aktion === 'nachholen') {
+    if (rueckweg) return fehler(503, 'nicht_eingerichtet');
+    const r = await rpc(f, basis, dienst, 'abo_nachhol_token_nehmen', { p_hash: await sha256hex(d.token) });
+    if (!r.ok) return fehler(503, 'server');
+    if (r.wert !== true) return fehler(401, 'anmeldung');
+    const arbeit = holeNach(k).catch(() => log('abo-beenden hintergrund_fehler'));
+    if (typeof hintergrund === 'function') { try { hintergrund(arbeit); return antwort(200, { ok: true }); } catch (e) { /* dann warten */ } }
+    await arbeit;
+    return antwort(200, { ok: true });
+  }
 
   if (d.aktion === 'link_anfordern') {
     const email = typeof d.email === 'string' ? d.email.trim() : '';
@@ -1091,8 +1246,9 @@ export async function verarbeite({ methode, koerper, autorisierung } = {}, umgeb
         const konto = typeof z.email === 'string' && MUSTER.email.test(z.email) ? z.email : null;
         // Gespeichert ist die Erklaerung, Flo fuehrt sie von Hand aus (Bremse, oder Abo bei Stripe nicht lesbar).
         // 'fehlgeschlagen' gibt einen neuen Versuch frei (24-Stunden-Regel in abo_formular_eingang).
-        const vonHand = async (stand) => {
+        const vonHand = async (stand, grund) => {
           log(`abo-beenden formular_handpruefung vorgang=${Number(z.vorgang)}`);
+          if (grund) await bleibtOffen(k, Number(z.vorgang), grund, grund === 'formular_bremse' ? 'fremd' : 'konto');
           let mail = false;
           if (konto && z.mail_frei !== false) {
             const m = mailKuendigung({ erklaerung: ohneLinks(erklaerung), offen: true });
@@ -1100,14 +1256,15 @@ export async function verarbeite({ methode, koerper, autorisierung } = {}, umgeb
           } else if (stand === 'eingegangen') return;
           await rpc(f, basis, dienst, 'abo_kuendigung_abschliessen', { p_id: Number(z.vorgang), p_stand: stand, p_wirksam: null, p_mail: mail, p_erklaerung: null });
         };
-        if (z.ausfuehren === false) return vonHand('eingegangen');
+        if (z.ausfuehren === false) return vonHand('eingegangen', 'formular_bremse');
         const a = await kuendige(k, { uid, email: konto, weg: 'formular', eingabe, vorgang: Number(z.vorgang), mailFrei: z.mail_frei !== false });
         log(`abo-beenden formular treffer status=${a.status}`);
-        if (a.hand) return vonHand(a.stand || 'fehlgeschlagen');
+        if (a.hand) return vonHand(a.stand || 'fehlgeschlagen', a.stand ? null : 'formular_handpruefung');
         // Auch ein Fehler vor Stripe gibt einen neuen Versuch frei
         if (a.status !== 200) await rpc(f, basis, dienst, 'abo_kuendigung_abschliessen', { p_id: Number(z.vorgang), p_stand: 'fehlgeschlagen', p_wirksam: null, p_mail: false, p_erklaerung: null });
       } else {
         log('abo-beenden formular ohne_vertrag');
+        await melde(k, Number(z.vorgang), 'offen', 'Formular-Kündigung ohne passendes Konto.', 'fremd');
       }
     });
     return antwort(200, { art: 'kuendigung', eingang: new Date(t).toISOString(), erklaerung });

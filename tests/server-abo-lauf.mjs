@@ -311,7 +311,7 @@ export async function laufTests(pruefe, PGlite) {
           const fehler = [];
           for (const [r, wer] of [[a, 'A'], [b, 'B']]) {
             if (r.art === 'kuendigung' && r.status === 200 && r.wirksam_zum && !tot && c !== Date.parse(r.wirksam_zum) / 1000) fehler.push(`${wer}: bestaetigte Kuendigung gilt nicht`);
-            if (r.art === 'widerruf' && r.status === 200 && !tot) fehler.push(`${wer}: bestaetigter Widerruf gilt nicht`);
+            if (r.art === 'widerruf' && r.status === 200 && !r.hand && !tot) fehler.push(`${wer}: bestaetigter Widerruf gilt nicht`);
             if (r.art === 'ruecknahme' && r.status === 200 && c && !tot && !v.some((x) => x.id > 1 && x.stand === 'ausgefuehrt')) fehler.push(`${wer}: bestaetigte Ruecknahme gilt nicht`);
           }
           for (const x of v) {
@@ -609,6 +609,14 @@ export async function laufTests(pruefe, PGlite) {
         }
       }
     }
+  }
+
+  // Auflage 3: Probe rot, wenn eine faellige Erklaerung ueber 60 Minuten liegt, und bei jeder unklaren Antwort
+  {
+    const probe = await import('../werkzeuge/abo-nachhol-probe.mjs');
+    const st = async (status, w, netz) => probe.ausgang(await probe.nachholStand(BASIS, 'k', async () => { if (netz) throw new Error('netz'); return { ok: status === 200, status, json: async () => w }; }));
+    const ist = [await st(200, true), await st(200, false), await st(200, null), await st(500, {}), await st(404, { code: 'PGRST202' }), await st(404, {}), await st(200, 'false'), await st(0, 0, true)];
+    pruefe('Probe Wiederholer: nur false und "nicht eingespielt" sind gruen', ist.join() === '1,0,1,1,0,1,1,1', ist);
   }
 
   // ---- Befunde 5 und 7: Rueckweg (zuletzt, baut das Schema zurueck)

@@ -39,6 +39,7 @@ function netz(o = {}) {
     }
     if (name === 'abo_link_anlegen') return ant(200, s.linkTreffer);
     if (name === 'abo_lauf_nehmen') return ant(200, s.besetzt ? null : '3f0c1a52-7b1d-4c8e-9a64-1d2e3f405162');
+    if (name === 'abo_lauf_darf') return ant(200, s.gilt !== false ? 'ok' : 'abgelaufen');
     if (name === 'abo_lauf_gilt') return ant(200, s.gilt !== false);
     if (name === 'abo_kuendigung_abschliessen' && d.p_stand === 'ausgefuehrt' && s.abschlussNein) return ant(200, false);
     if (name === 'abo_kuendigung_eingang') return ant(200, s.vorgang++);
@@ -275,7 +276,7 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
     const n = netz({ subFehler });
     const a = await form(n, { zeitpunkt: SPAET });
     pruefe(`Q5-K1: Abo nicht lesbar (${subFehler}) -> nichts an Stripe, Handpruefung, Mail verspricht nichts`, a.status === 200 && posts(n) === 0
-      && abschluss(n).p_stand === 'fehlgeschlagen' && n.log.some((l) => /formular_handpruefung vorgang=7/.test(l)) && n.mails().length === 1 && /von Hand/.test(n.mails()[0].text), { z: abschluss(n), l: n.log });
+      && abschluss(n).p_stand === 'eingegangen' && n.log.some((l) => /formular_handpruefung vorgang=7/.test(l)) && n.mails().length === 1 && /noch nicht ausgeführt/.test(n.mails()[0].text), { z: abschluss(n), l: n.log });
   }
   {
     const n = netz({ cancelAt: ENDE + 60 * 86400 });
@@ -287,7 +288,7 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
     const m = netz();
     await form(m, { zeitpunkt: SPAET });
     pruefe('Q6-W6: ungekuendigt, spaeterer Wunschtag ohne Anmeldung -> gespeichert, nichts an Stripe, Handpruefung', posts(m) === 0
-      && m.log.some((l) => /formular_handpruefung/.test(l)) && abschluss(m).p_stand === 'fehlgeschlagen' && /von Hand/.test(m.mails()[0].text) && !/frühestmöglichen/.test(m.mails()[0].text), m.mails()[0]);
+      && m.log.some((l) => /formular_handpruefung/.test(l)) && abschluss(m).p_stand === 'fehlgeschlagen' && /noch nicht ausgeführt/.test(m.mails()[0].text) && !/frühestmöglichen/.test(m.mails()[0].text), m.mails()[0]);
     const v = netz({ ohnePeriode: true });
     await form(v, { zeitpunkt: SPAET });
     pruefe('Q6-W6: Periodenende unbekannt, Wunschtag -> nichts an Stripe', posts(v) === 0);
@@ -359,8 +360,8 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
       ['Gegenlesen nicht moeglich', (s) => { s.subFehler = 503; }], ['spaeteres Ende dazwischen', (s) => { s.zumEnde = false; s.cancelAt = ENDE + 9e6; }]]) {
       n = netz({ nachPost });
       const e = await g(n);
-      pruefe(`Q6: ${weg}: ${name} -> nie "gekuendigt", Vorgang fehlgeschlagen`, (weg === 'formular' ? e.status === 200 && !json(e).wirksam_zum : e.status === 503)
-        && ab(n).join() === 'fehlgeschlagen' && n.mails().every((m) => !/danach wird nichts mehr abgebucht/.test(m.text))
+      pruefe(`Q6: ${weg}: ${name} -> nie "gekuendigt", Vorgang bleibt eingegangen`, e.status === 200 && !json(e).wirksam_zum && (weg === 'formular' || json(e).hand === true)
+        && ab(n).join() === 'eingegangen' && n.mails().every((m) => !/danach wird nichts mehr abgebucht/.test(m.text))
         && !n.aufrufe.some((x) => x.url.endsWith('abo_link_verbrauchen')), { s: e.status, ab: ab(n), m: n.mails() });
     }
   }
@@ -373,7 +374,7 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
     ['DELETE 200 leer, Gegenlesen zeigt canceled', { delLeer: true }, 200]]) {
     const n = netz(o);
     const a = await n.lauf({ aktion: 'widerrufen' });
-    pruefe(`Q6: Widerruf ${name} -> ${status}`, a.status === status && (status === 200 || (n.s.gezahlt.size === 0 && n.mails().length === 0)), a);
+    pruefe(`Q6: Widerruf ${name} -> ${status === 200 ? 'beendet' : 'nur gespeichert'}`, a.status === 200 && (status === 200 ? !json(a).hand : json(a).hand === true && n.s.gezahlt.size === 0 && n.mails().every((m) => /noch nicht ausgeführt/.test(m.text))), a);
   }
 }
 // Q5 W2: schon (teilweise) erstattete Zahlung oder offener Auftrag -> nie "0,00 EUR"
@@ -415,7 +416,7 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
   await n.lauf({ aktion: 'formular_kuendigen', email: MAIL }, { anon: true, hintergrund: (x) => auf.push(x) });
   await Promise.all(auf);
   const st = n.aufrufe.filter((x) => x.url.endsWith('abo_kuendigung_abschliessen') && JSON.parse(x.body).p_stand !== null).map((x) => JSON.parse(x.body).p_stand);
-  pruefe('Q7-W9: Handpruefung, nichts an Stripe', st.join() === 'fehlgeschlagen' && n.s.keys.size === 0 && /von Hand/.test(n.mails()[0].text), st);
+  pruefe('Q7-W9: Handpruefung, nichts an Stripe', st.join() === 'fehlgeschlagen' && n.s.keys.size === 0 && /noch nicht ausgeführt/.test(n.mails()[0].text), st);
 }
 // Q7 W10: zwei Kuendigungen in derselben Minute haben verschiedene Mail-Keys
 {
@@ -445,8 +446,8 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
     const b = await m.lauf(W);
     const c = await m.lauf(W);
     const soll = name === 'ohne Zahlung' ? 0 : name.startsWith('schon') ? null : 2700;
-    pruefe(`Q7-W11: ${name} -> erst 503, dann 200 mit Nachweis und Mail, einmal erstattet, Eingang der ersten Erklaerung`, a.status === 503 && b.status === 200
-      && json(b).erstattet_cent === soll && (soll !== null || json(b).handpruefung === true) && m.mails().length === 1 && m.s.gezahlt.size === (soll ? 1 : 0)
+    pruefe(`Q7-W11: ${name} -> erst nur gespeichert, dann 200 mit Nachweis und Mail, einmal erstattet, Eingang der ersten Erklaerung`, json(a).hand === true && b.status === 200 && !json(b).hand
+      && json(b).erstattet_cent === soll && (soll !== null || json(b).handpruefung === true) && m.mails().length === 2 && m.s.gezahlt.size === (soll ? 1 : 0)
       && m.s.widerrufe.length === 1 && m.s.widerrufe[0].stand === 'ausgefuehrt' && json(b).eingang === m.s.widerrufe[0].erstellt_am && c.status === 409, { a: a.status, b, c: c.status, w: m.s.widerrufe });
   }
   const h = netz({ delWirktAber: { status: 404, einmal: true } });
@@ -473,8 +474,8 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
     const b = await n.lauf(W, SPAET);
     const c = await n.lauf(W, SPAET);
     pruefe(`R3-1: rechtzeitig gespeichert, Beenden scheitert (${status}), nach Fristende -> beendet, einmal erstattet (Betrag vom Eingang), Nachweis und Mail mit Eingang`,
-      a.status === 503 && b.status === 200 && json(b).erstattet_cent === 2700 && json(b).eingang === n.s.widerrufe[0].erstellt_am && n.s.subStatus === 'canceled'
-      && n.s.gezahlt.size === 1 && n.s.widerrufe.length === 1 && n.s.widerrufe[0].stand === 'ausgefuehrt' && n.mails().length === 1 && c.status === 409,
+      json(a).hand === true && b.status === 200 && json(b).erstattet_cent === 2700 && json(b).eingang === n.s.widerrufe[0].erstellt_am && n.s.subStatus === 'canceled'
+      && n.s.gezahlt.size === 1 && n.s.widerrufe.length === 1 && n.s.widerrufe[0].stand === 'ausgefuehrt' && n.mails().length === 2 && c.status === 409,
       { a: a.status, b, w: n.s.widerrufe, c: c.status });
   }
   {
@@ -482,7 +483,7 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
     const a = await n.lauf(W);
     n.s.chargesFehler = false;
     const b = await n.lauf(W, SPAET);
-    pruefe('R3-1: schon die Zahlung war nicht lesbar -> Erklaerung trotzdem gespeichert, nach Fristende weiter', a.status === 503 && n.s.subStatus === 'canceled' && b.status === 200, { a, b });
+    pruefe('R3-1: schon die Zahlung war nicht lesbar -> Erklaerung trotzdem gespeichert, nach Fristende weiter', json(a).hand === true && n.s.subStatus === 'canceled' && b.status === 200, { a, b });
     pruefe('R3-1: ohne Vormerkung zaehlt der Eingang fuer den anteiligen Betrag, nicht der zweite Klick',
       json(b).erstattet_cent === erstattungCent({ bezahlt: 3000, periodeStart: START, periodeEnde: ENDE, jetztS: (T0 - 3600000) / 1000 }), json(b));
   }

@@ -697,6 +697,32 @@ alter table public.abo_vorgaenge drop constraint if exists abo_vorgaenge_weg;
 alter table public.abo_vorgaenge add constraint abo_vorgaenge_weg check (weg in ('angemeldet', 'link', 'formular'));
 -- Pruefauftrag fuer Flo (Codex 8eb2bf68): warum dieser Vorgang von Hand anzusehen ist, oder warum er nicht ausgefuehrt wurde
 alter table public.abo_vorgaenge add column if not exists pruefgrund text;
+-- Wiederholer (B9, unten): ab wann und wie oft schon versucht; null = nie automatisch
+alter table public.abo_vorgaenge add column if not exists nachhol_ab timestamptz;
+alter table public.abo_vorgaenge add column if not exists nachhol_versuche integer not null default 0;
+create index if not exists abo_vorgaenge_nachholen on public.abo_vorgaenge (nachhol_ab) where nachhol_ab is not null;
+
+-- Gilt eine Zeile als Erklaerung des Kunden (Nachreview 1afe4989 W1, W2)? Offen oder ausgefuehrt, oder Ausgang unbekannt; ein
+-- Formular nur, wenn es freigegeben war. Abgelehntes und fremde Formulare zaehlen nicht (sie bleiben sichtbar und gemeldet).
+create or replace function public.abo_erklaerung_echt(p_stand text, p_grund text, p_weg text, p_frei boolean)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select (p_stand in ('eingegangen', 'ausgefuehrt') or (p_stand = 'fehlgeschlagen' and p_grund is not distinct from 'ausgang_unbekannt'))
+    and (p_weg <> 'formular' or p_frei);
+$$;
+
+-- Technischer Grund: spaeter noch einmal versuchen. Alles andere ist Handarbeit.
+create or replace function public.abo_grund_technisch(p_grund text)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select p_grund in ('stripe_unlesbar', 'stripe', 'server', 'nicht_eingerichtet', 'lauf_besetzt', 'lauf_abgelaufen', 'lauf_fehlt', 'ausgang_unbekannt', 'absturz');
+$$;
 create index if not exists abo_vorgaenge_formular on public.abo_vorgaenge (lower(bestaetigung_an), erstellt_am) where weg = 'formular';
 
 -- ---------------------------------------------------------------------------
@@ -728,7 +754,9 @@ declare
 begin
   insert into public.abo_laeufe as l (abo_id, lauf, art, bis) values (p_abo, v, p_art, clock_timestamp() + interval '2 minutes')
     on conflict (abo_id) do update set lauf = excluded.lauf, art = excluded.art, bis = excluded.bis
-    where l.bis <= clock_timestamp();
+    -- Das Beenden beim Widerruf ist endgueltig: es wartet nie auf einen (vielleicht abgestuerzten) Kuendigungslauf, der
+    -- verliert seine Kennung und schreibt nichts mehr; ein schon laufender POST trifft ein beendetes Abo.
+    where l.bis <= clock_timestamp() or (p_art = 'widerruf' and l.art = 'kuendigung');
   return case when found then v end;
 end;
 $$;
@@ -764,8 +792,10 @@ security definer
 set search_path = ''
 as $$
   update public.abo_vorgaenge
-  set pruefgrund = left(p_grund, 100), stand = case when p_fehlt and stand = 'eingegangen' then 'fehlgeschlagen' else stand end
-  where id = p_id and (not p_fehlt or stand in ('eingegangen', 'fehlgeschlagen'));
+  set pruefgrund = left(p_grund, 100), stand = case when p_fehlt and stand = 'eingegangen' then 'fehlgeschlagen' else stand end,
+      nachhol_ab = case when not p_fehlt and public.abo_grund_technisch(p_grund) then nachhol_ab end
+  -- ein technischer Grund gehoert nur an eine offene Erklaerung (ein anderer Lauf kann sie inzwischen ausgefuehrt haben)
+  where id = p_id and (not p_fehlt or stand in ('eingegangen', 'fehlgeschlagen')) and (p_fehlt or stand = 'eingegangen' or not public.abo_grund_technisch(p_grund));
 $$;
 
 create or replace function public.abo_kuendigung_eingang(
@@ -777,14 +807,15 @@ security definer
 set search_path = ''
 as $$
   insert into public.abo_vorgaenge (user_id, art, weg, abo_id, wirksam_zum, erstattet_cent, mail_gesendet,
-    kuendigung_art, grund, name, wunsch_zum, bestaetigung_an, pruefung, erklaerung, stand)
+    kuendigung_art, grund, name, wunsch_zum, bestaetigung_an, pruefung, erklaerung, stand, nachhol_ab)
   values (p_user, 'kuendigung', p_weg, p_abo, null, null, false,
     coalesce(p_kuendigung_art, 'ordentlich'), nullif(p_grund, ''), nullif(p_name, ''), p_wunsch_zum,
-    nullif(p_bestaetigung_an, ''), coalesce(p_pruefung, false), p_erklaerung, 'eingegangen')
+    nullif(p_bestaetigung_an, ''), coalesce(p_pruefung, false), p_erklaerung, 'eingegangen', clock_timestamp() + interval '5 minutes')
   returning id;
 $$;
 
--- Widerruf: Erklaerung vor dem Beenden sichern. Je Abo eine Zeile (zweiter Klick bekommt dieselbe).
+-- Widerruf: Erklaerung vor dem Beenden sichern. Je Abo eine offene oder ausgefuehrte Zeile (zweiter Klick bekommt dieselbe);
+-- nach einer Ablehnung beginnt eine neue (W3), sonst bliebe der Nachweis des spaeteren Widerrufs 'fehlgeschlagen'.
 -- p_erstattet: 0 = sicher nichts zu erstatten, sonst null (traegt der Abschluss nach)
 create or replace function public.abo_widerruf_eingang(p_user uuid, p_abo text, p_erstattet integer)
 returns bigint
@@ -796,10 +827,12 @@ declare
   v_id bigint;
 begin
   perform pg_advisory_xact_lock(hashtextextended('abo_widerruf_' || p_abo, 0));
-  select v.id into v_id from public.abo_vorgaenge v where v.art = 'widerruf' and v.abo_id = p_abo order by v.id limit 1;
+  select v.id into v_id from public.abo_vorgaenge v where v.art = 'widerruf' and v.abo_id = p_abo
+    -- 'frist_vorbei' bleibt fuer dieses Abo endgueltig, da genuegt eine Zeile
+    and (v.stand in ('eingegangen', 'ausgefuehrt') or (v.stand = 'fehlgeschlagen' and v.pruefgrund = 'frist_vorbei')) order by v.id desc limit 1;
   if v_id is null then
-    insert into public.abo_vorgaenge (user_id, art, weg, abo_id, erstattet_cent, mail_gesendet, stand)
-    values (p_user, 'widerruf', 'angemeldet', p_abo, p_erstattet, false, 'eingegangen')
+    insert into public.abo_vorgaenge (user_id, art, weg, abo_id, erstattet_cent, mail_gesendet, stand, nachhol_ab)
+    values (p_user, 'widerruf', 'angemeldet', p_abo, p_erstattet, false, 'eingegangen', clock_timestamp() + interval '5 minutes')
     returning id into v_id;
   elsif p_erstattet is not null then
     -- Codex d1dc4bcf Befund 1: gespeichert wird vor der Zahlungssuche, die Null kommt danach. Der Eingang bleibt.
@@ -817,7 +850,8 @@ set search_path = ''
 as $$
   update public.abo_vorgaenge
   set stand = 'ausgefuehrt', wirksam_zum = coalesce(wirksam_zum, p_wirksam), erstattet_cent = coalesce(p_erstattet, erstattet_cent),
-      mail_gesendet = mail_gesendet or coalesce(p_mail, false)
+      mail_gesendet = mail_gesendet or coalesce(p_mail, false), nachhol_ab = null,
+      pruefgrund = case when public.abo_grund_technisch(pruefgrund) then null else pruefgrund end
   where id = p_id and art = 'widerruf' and stand in ('eingegangen', 'ausgefuehrt');
 $$;
 
@@ -842,7 +876,9 @@ begin
   if v_ok then
     update public.abo_vorgaenge x
     set stand = p_stand, wirksam_zum = coalesce(p_wirksam, x.wirksam_zum), mail_gesendet = x.mail_gesendet or coalesce(p_mail, false),
-        erklaerung = coalesce(p_erklaerung, x.erklaerung)
+        erklaerung = coalesce(p_erklaerung, x.erklaerung),
+        nachhol_ab = case when p_stand = 'eingegangen' then x.nachhol_ab end,
+        pruefgrund = case when p_stand = 'ausgefuehrt' and public.abo_grund_technisch(x.pruefgrund) then null else x.pruefgrund end
     where x.id = p_id;
     return true;
   end if;
@@ -892,16 +928,18 @@ begin
   v_aus := v_user is not null
     and not exists (select 1 from public.abo_ruecknahmen r where r.abo_id = v_abo and r.verbraucht_am > now() - interval '24 hours')
     and not exists (select 1 from public.abo_vorgaenge v where v.freigegeben and v.abo_id = v_abo and coalesce(v.formular_klasse, 'naechster') = v_klasse
-      and v.stand <> 'fehlgeschlagen' and v.erstellt_am > now() - interval '24 hours')
+      and v.stand <> 'fehlgeschlagen' and not (v.stand = 'eingegangen' and coalesce(public.abo_grund_technisch(v.pruefgrund), false))
+      and v.erstellt_am > now() - interval '24 hours')
     and (select count(*) from public.abo_vorgaenge v where v.freigegeben and v.abo_id = v_abo and coalesce(v.formular_klasse, 'naechster') = v_klasse
       and v.erstellt_am > now() - interval '1 hour') < 3
     and (select count(*) from public.abo_vorgaenge v where v.freigegeben and coalesce(v.formular_klasse, 'naechster') = v_klasse
       and v.erstellt_am > now() - interval '1 hour') < 100;
   insert into public.abo_vorgaenge (user_id, art, weg, abo_id, mail_gesendet, kuendigung_art, grund, name,
-    wunsch_zum, bestaetigung_an, pruefung, erklaerung, stand, freigegeben, formular_klasse)
+    wunsch_zum, bestaetigung_an, pruefung, erklaerung, stand, freigegeben, formular_klasse, nachhol_ab)
   values (v_user, 'kuendigung', 'formular', v_abo, false, coalesce(p_kuendigung_art, 'ordentlich'), nullif(p_grund, ''),
     nullif(p_name, ''), p_wunsch_zum, v_adresse, p_kuendigung_art = 'ausserordentlich', p_erklaerung,
-    case when v_user is null then 'ohne_vertrag' else 'eingegangen' end, v_aus, v_klasse)
+    case when v_user is null then 'ohne_vertrag' else 'eingegangen' end, v_aus, v_klasse,
+    case when v_aus then clock_timestamp() + interval '5 minutes' end)
   returning id into v_id;
   return query select v_id, v_user, v_email, v_abo, v_user is not null and public.abo_versand_frei(v_adresse, 'formular'), v_aus;
 end;
@@ -948,14 +986,32 @@ begin
 end;
 $$;
 
--- Jede spaetere Erklaerung zu diesem Abo sperrt, auch eine fehlgeschlagene oder nur eingegangene (im Zweifel nie zuruecknehmen)
+-- Jede spaetere echte Erklaerung zu diesem Abo sperrt (abo_erklaerung_echt, im Zweifel nie zuruecknehmen)
 create or replace function public.abo_ruecknahme_neuer(p_abo text, p_vorgang bigint)
 returns boolean
 language sql
 security definer
 set search_path = ''
 as $$
-  select exists (select 1 from public.abo_vorgaenge v where v.abo_id = p_abo and v.id > p_vorgang);
+  select exists (select 1 from public.abo_vorgaenge v where v.abo_id = p_abo and v.id > p_vorgang
+    and public.abo_erklaerung_echt(v.stand, v.pruefgrund, v.weg, v.freigegeben));
+$$;
+
+-- Direkt vor dem Schreiben bei Stripe: ok | abgelaufen (Sperre verloren) | ausgefuehrt (eine spaeter erklaerte Kuendigung wirkt
+-- schon: die Reihenfolge der Vorgaenge zaehlt, nicht die der Laeufe, W6) | spaeter, erledigt (nur der Wiederholer)
+create or replace function public.abo_lauf_darf(p_abo text, p_lauf uuid, p_sekunden integer, p_vorgang bigint, p_nachholen boolean)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not public.abo_lauf_gilt(p_abo, p_lauf, p_sekunden) then return 'abgelaufen'; end if;
+  if p_nachholen and not exists (select 1 from public.abo_vorgaenge v where v.id = p_vorgang and v.stand = 'eingegangen') then return 'erledigt'; end if;
+  if p_nachholen and public.abo_ruecknahme_neuer(p_abo, p_vorgang) then return 'spaeter'; end if;
+  if exists (select 1 from public.abo_vorgaenge v where v.abo_id = p_abo and v.id > p_vorgang and v.art = 'kuendigung' and v.stand = 'ausgefuehrt') then return 'ausgefuehrt'; end if;
+  return 'ok';
+end;
 $$;
 
 -- Zustand eines Links ohne Sperre: ok | ungueltig | benutzt | zu_spaet | neuer
@@ -1021,7 +1077,7 @@ begin
 end;
 $$;
 
--- fertig | schon_fertig (ein anderer Lauf hat dieselbe Ruecknahme abgeschlossen) | konflikt (neuere Erklaerung) | abgelaufen
+-- fertig | fertig_neben (dazu steht ein nicht freigegebenes Formular, das Flo ansehen muss) | schon_fertig (ein anderer Lauf hat dieselbe Ruecknahme abgeschlossen) | konflikt (neuere Erklaerung) | abgelaufen
 -- | zu_spaet | ungueltig. Nur fertig aendert den Vorgang; konflikt, abgelaufen und zu_spaet legen einen Pruefauftrag an.
 drop function if exists public.abo_ruecknahme_abschliessen(text);
 create or replace function public.abo_ruecknahme_abschliessen(p_hash text, p_lauf uuid)
@@ -1045,6 +1101,9 @@ begin
     update public.abo_ruecknahmen x set verbraucht_am = clock_timestamp() where x.hash = p_hash;
     update public.abo_vorgaenge v set stand = 'zurueckgenommen', pruefgrund = null
       where v.id = r.vorgang and v.stand in ('eingegangen', 'ausgefuehrt');
+    update public.abo_vorgaenge v set pruefgrund = 'neben_ruecknahme', nachhol_ab = null
+      where v.abo_id = r.abo_id and v.id > r.vorgang and v.weg = 'formular' and v.stand in ('eingegangen', 'fehlgeschlagen');
+    if found then return 'fertig_neben'; end if;
   elsif g in ('konflikt', 'abgelaufen', 'zu_spaet') then
     update public.abo_vorgaenge v set pruefgrund = 'ruecknahme_' || g where v.id = r.vorgang;
   end if;
@@ -1166,3 +1225,184 @@ grant execute on function public.abo_lauf_freigeben(text, uuid) to service_role;
 grant execute on function public.abo_vorgang_pruefen(bigint, text, boolean) to service_role;
 grant execute on function public.abo_ruecknahme_pruefen(text, uuid) to service_role;
 grant execute on function public.abo_link_anlegen(text, text, timestamptz) to service_role;
+
+-- ---------------------------------------------------------------------------
+-- Wiederholer (B9, Nachreview 1afe4989 N1): gespeicherte, noch nicht ausgefuehrte Erklaerungen holt abo-beenden.js
+-- (Aktion nachholen) selbst nach. Nur vorwaerts (Kuendigung setzen, Widerruf beenden), nie etwas wiederherstellen.
+-- Anfassen darf er nur Zeilen mit nachhol_ab: die setzen allein abo_kuendigung_eingang, abo_widerruf_eingang und
+-- abo_formular_eingang (nur freigegebene). Alte Zeilen und die aus dem Rueckweg-Modus haben keins und bleiben Handarbeit.
+-- ---------------------------------------------------------------------------
+create table if not exists public.abo_meldungen (
+  vorgang bigint not null, -- ohne Fremdschluessel wie abo_ruecknahmen
+  art text not null,
+  klasse text not null,
+  am timestamptz not null default clock_timestamp(),
+  primary key (vorgang, art)
+);
+alter table public.abo_meldungen enable row level security;
+revoke all on table public.abo_meldungen from anon, authenticated, public, service_role;
+
+-- Meldung an den Betreiber hoechstens einmal je Vorgang und Anlass: einzeln | sammel | keine. Je Klasse ein eigenes
+-- Stundenbudget, damit fremde Formulare (fremd) die Meldung einer echten Erklaerung (konto) nie verdraengen.
+create or replace function public.abo_meldung_nehmen(p_vorgang bigint, p_art text, p_klasse text)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_grenze integer := case when p_klasse = 'fremd' then 5 else 20 end;
+  v_zahl integer;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('abo_meldung_' || p_klasse, 0));
+  delete from public.abo_meldungen m where m.am < now() - interval '1 year';
+  insert into public.abo_meldungen (vorgang, art, klasse) values (p_vorgang, p_art, p_klasse) on conflict do nothing;
+  if not found then return 'keine'; end if;
+  select count(*) into v_zahl from public.abo_meldungen m where m.klasse = p_klasse and m.am > clock_timestamp() - interval '1 hour';
+  return case when v_zahl <= v_grenze then 'einzeln' when v_zahl = v_grenze + 1 then 'sammel' else 'keine' end;
+end;
+$$;
+
+-- Mail nicht rausgegangen: der naechste Anlass darf es wieder versuchen
+create or replace function public.abo_meldung_zurueck(p_vorgang bigint, p_art text)
+returns void
+language sql
+security definer
+set search_path = ''
+as $$
+  delete from public.abo_meldungen m where m.vorgang = p_vorgang and m.art = p_art;
+$$;
+
+-- Einmal-Token des Anstosses: nur der SHA-256, 5 Minuten, einmal
+create table if not exists public.abo_nachhol_token (
+  hash text primary key,
+  ablauf timestamptz not null
+);
+alter table public.abo_nachhol_token enable row level security;
+revoke all on table public.abo_nachhol_token from anon, authenticated, public, service_role;
+
+-- Adresse der Function abo-beenden. Standard leer: dann stoesst nichts an. Setzt nur Flo im SQL Editor.
+create table if not exists public.abo_nachhol_ziel (
+  id boolean primary key default true check (id),
+  url text check (url is null or url ~ '^https://[a-z0-9.-]+/functions/v1/abo-beenden$')
+);
+insert into public.abo_nachhol_ziel (id) values (true) on conflict (id) do nothing;
+alter table public.abo_nachhol_ziel enable row level security;
+revoke all on table public.abo_nachhol_ziel from anon, authenticated, public, service_role;
+
+create or replace function public.abo_nachhol_token_nehmen(p_hash text)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_ok boolean;
+begin
+  delete from public.abo_nachhol_token t where t.hash = p_hash returning t.ablauf > clock_timestamp() into v_ok;
+  delete from public.abo_nachhol_token t where t.ablauf < clock_timestamp() - interval '1 hour';
+  return coalesce(v_ok, false);
+end;
+$$;
+
+-- pg_cron, alle 10 Minuten: nichts | nicht_eingerichtet | gesendet. Ruft die Function nur, wenn etwas faellig ist.
+create or replace function public.abo_nachhol_anstoss()
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_url text;
+  v_token text;
+begin
+  if not exists (select 1 from public.abo_vorgaenge v where v.stand = 'eingegangen' and v.nachhol_ab <= clock_timestamp()) then
+    return 'nichts';
+  end if;
+  select z.url into v_url from public.abo_nachhol_ziel z;
+  if v_url is null or not exists (select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'net' and p.proname = 'http_post') then
+    raise warning 'abo_nachhol_anstoss: pg_net oder abo_nachhol_ziel.url fehlt, offene Erklaerungen werden nicht nachgeholt';
+    return 'nicht_eingerichtet';
+  end if;
+  v_token := encode(sha256(convert_to(gen_random_uuid()::text || gen_random_uuid()::text || gen_random_uuid()::text, 'utf8')), 'hex');
+  insert into public.abo_nachhol_token (hash, ablauf)
+    values (encode(sha256(convert_to(v_token, 'utf8')), 'hex'), clock_timestamp() + interval '5 minutes');
+  execute 'select net.http_post(url := $1, body := $2, headers := $3)'
+    using v_url, jsonb_build_object('aktion', 'nachholen', 'token', v_token), jsonb_build_object('Content-Type', 'application/json');
+  return 'gesendet';
+end;
+$$;
+
+-- Naechste faellige Erklaerungen. Der Zaehler steht VOR dem Lauf, ein Absturz kostet also einen Versuch und laeuft nie endlos.
+-- was: laufen | aufgegeben (nach 7 Versuchen) | spaeter (es gibt eine spaetere echte Erklaerung); die beiden letzten nur melden.
+create or replace function public.abo_nachhol_nehmen(p_anzahl integer)
+returns table (was text, vorgang bigint, user_id uuid, email text, art text, weg text, abo_id text, kuendigung_art text,
+  grund text, name text, wunsch_zum text, bestaetigung_an text, erstellt_am text)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v public.abo_vorgaenge;
+  v_warten integer[] := array[15, 60, 240, 720, 1440, 1440, 60];
+begin
+  for v in select x.* from public.abo_vorgaenge x where x.stand = 'eingegangen' and x.nachhol_ab <= clock_timestamp()
+    order by x.nachhol_ab limit greatest(1, least(p_anzahl, 5)) for update skip locked loop
+    if public.abo_ruecknahme_neuer(v.abo_id, v.id) then was := 'spaeter';
+    elsif v.nachhol_versuche >= 7 then was := 'aufgegeben';
+    else was := 'laufen'; end if;
+    if was = 'laufen' then
+      update public.abo_vorgaenge x set nachhol_versuche = x.nachhol_versuche + 1,
+        nachhol_ab = clock_timestamp() + make_interval(mins => v_warten[v.nachhol_versuche + 1]) where x.id = v.id;
+    else
+      update public.abo_vorgaenge x set nachhol_ab = null,
+        pruefgrund = case was when 'spaeter' then 'spaetere_erklaerung' else 'wiederholer_aufgegeben' end where x.id = v.id;
+    end if;
+    vorgang := v.id; user_id := v.user_id; art := v.art; weg := v.weg; abo_id := v.abo_id; kuendigung_art := v.kuendigung_art;
+    grund := v.grund; name := v.name; wunsch_zum := v.wunsch_zum::text; bestaetigung_an := v.bestaetigung_an;
+    erstellt_am := to_char(v.erstellt_am at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
+    select u.email into email from auth.users u where u.id = v.user_id and u.email_confirmed_at is not null;
+    return next;
+  end loop;
+end;
+$$;
+
+-- Fuer die taegliche Server-Probe (oeffentlich, nur ein Wahrheitswert): seit ueber 60 Minuten faellig und nicht angefasst
+-- heisst, der Anstoss steht. Jeder Versuch schiebt nachhol_ab weiter.
+create or replace function public.abo_nachhol_ueberfaellig()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (select 1 from public.abo_vorgaenge v where v.stand = 'eingegangen' and v.nachhol_ab < clock_timestamp() - interval '60 minutes');
+$$;
+
+revoke all on function public.abo_erklaerung_echt(text, text, text, boolean) from anon, authenticated, public, service_role;
+revoke all on function public.abo_grund_technisch(text) from anon, authenticated, public, service_role;
+revoke all on function public.abo_nachhol_anstoss() from anon, authenticated, public, service_role;
+revoke all on function public.abo_nachhol_token_nehmen(text) from anon, authenticated, public;
+revoke all on function public.abo_nachhol_nehmen(integer) from anon, authenticated, public;
+revoke all on function public.abo_meldung_nehmen(bigint, text, text) from anon, authenticated, public;
+revoke all on function public.abo_meldung_zurueck(bigint, text) from anon, authenticated, public;
+revoke all on function public.abo_lauf_darf(text, uuid, integer, bigint, boolean) from anon, authenticated, public;
+revoke all on function public.abo_nachhol_ueberfaellig() from public;
+grant execute on function public.abo_nachhol_token_nehmen(text) to service_role;
+grant execute on function public.abo_nachhol_nehmen(integer) to service_role;
+grant execute on function public.abo_meldung_nehmen(bigint, text, text) to service_role;
+grant execute on function public.abo_meldung_zurueck(bigint, text) to service_role;
+grant execute on function public.abo_lauf_darf(text, uuid, integer, bigint, boolean) to service_role;
+grant execute on function public.abo_nachhol_ueberfaellig() to anon, authenticated, service_role;
+
+-- Anstoss einplanen (gleicher Name = ersetzt). Ohne pg_cron nur ein Hinweis; die Server-Probe wird dann nach 60 Minuten rot.
+do $$
+begin
+  if exists (select 1 from pg_catalog.pg_extension where extname = 'pg_cron') then
+    execute $sql$select cron.schedule('abo-nachholen', '*/10 * * * *', 'select public.abo_nachhol_anstoss()')$sql$;
+  else
+    raise notice 'Abo: pg_cron ist nicht eingeschaltet, offene Erklaerungen werden nicht von selbst nachgeholt (ANLEITUNG lesen)';
+  end if;
+end;
+$$;

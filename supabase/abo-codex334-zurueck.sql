@@ -48,6 +48,10 @@ declare
   v text;
 begin
   perform set_config('lock_timeout', '20s', true);
+  -- zuerst den Wiederholer ausplanen, dann verliert jede offene Zeile ihre Automatik (sie bleibt Handarbeit)
+  if exists (select 1 from pg_catalog.pg_extension where extname = 'pg_cron') then
+    execute $q$select cron.unschedule(jobid) from cron.job where jobname = 'abo-nachholen'$q$;
+  end if;
   foreach v in array array['abos', 'stripe_ereignisse', 'abo_vorgaenge', 'abo_zahlungen', 'abo_streite', 'abo_erstattungen', 'abo_kassen', 'abo_versand', 'abo_ruecknahmen', 'abo_laeufe'] loop
     if to_regclass('public.' || v) is not null then
       execute format('lock table public.%I in access exclusive mode', v);
@@ -78,12 +82,24 @@ begin
   end if;
   drop table if exists public.abo_ruecknahmen;
   drop table if exists public.abo_laeufe;
+  drop table if exists public.abo_meldungen;
+  drop table if exists public.abo_nachhol_token;
+  drop table if exists public.abo_nachhol_ziel;
+  drop function if exists public.abo_nachhol_nehmen(integer);
+  drop index if exists public.abo_vorgaenge_nachholen;
+  alter table public.abo_vorgaenge drop column if exists nachhol_ab, drop column if exists nachhol_versuche;
   -- letzte_zahlung_am und offene_streite legte nur ein frueherer Entwurf dieser Datei an (nie live)
   alter table public.abos drop column if exists letzte_zahlung_am, drop column if exists offene_streite, drop column if exists zahlung_zurueck_am;
   alter table public.stripe_ereignisse drop column if exists bezug;
 end;
 $$;
 
+drop function if exists public.abo_nachhol_anstoss();
+drop function if exists public.abo_nachhol_token_nehmen(text);
+drop function if exists public.abo_nachhol_ueberfaellig();
+drop function if exists public.abo_meldung_nehmen(bigint, text, text);
+drop function if exists public.abo_meldung_zurueck(bigint, text);
+drop function if exists public.abo_lauf_darf(text, uuid, integer, bigint, boolean);
 drop function if exists public.abo_ruecknahme_anlegen(text, bigint, bigint, bigint, bigint);
 drop function if exists public.abo_ruecknahme_greifen(text);
 drop function if exists public.abo_ruecknahme_abschliessen(text, uuid);
@@ -93,6 +109,7 @@ drop function if exists public.abo_lauf_gilt(text, uuid, integer);
 drop function if exists public.abo_lauf_freigeben(text, uuid);
 drop function if exists public.abo_vorgang_pruefen(bigint, text, boolean);
 drop function if exists public.abo_ruecknahme_neuer(text, bigint);
+drop function if exists public.abo_erklaerung_echt(text, text, text, boolean);
 drop function if exists public.abo_stripe_buchen(text, text, timestamptz, text, text, uuid, text, timestamptz, text, jsonb);
 drop function if exists public.abo_wende_bezug(uuid, text, timestamptz, text, text, timestamptz, text, jsonb);
 drop function if exists public.abo_formular_eingang(text, text, text, text, date, text);
@@ -111,4 +128,5 @@ drop function if exists public.abo_kasse_offen(uuid);
 -- abo_link_anlegen nutzt abo_versand_frei; die alte Fassung kommt mit abo-beenden-schema.sql zurueck
 drop function if exists public.abo_link_anlegen(text, text, timestamptz);
 drop function if exists public.abo_versand_frei(text, text);
+drop function if exists public.abo_grund_technisch(text);
 drop index if exists public.abo_vorgaenge_formular;

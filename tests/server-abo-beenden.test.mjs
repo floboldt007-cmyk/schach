@@ -58,6 +58,7 @@ function netz(o = {}) {
     if (url === `${BASIS}/rest/v1/rpc/abo_kuendigung_eintragen`) return antwort(s.rpc312k ?? 404, null);
     // abo-codex334-schema.sql: Erklaerung erst sichern, dann abschliessen (Codex #351 Punkt 10: ohne sie kein 200)
     if (url === `${BASIS}/rest/v1/rpc/abo_lauf_nehmen`) return antwort(200, '3f0c1a52-7b1d-4c8e-9a64-1d2e3f405162');
+    if (url === `${BASIS}/rest/v1/rpc/abo_lauf_darf`) return antwort(200, 'ok');
     if (url === `${BASIS}/rest/v1/rpc/abo_lauf_gilt`) return antwort(200, true);
     if (/abo_lauf_freigeben$|abo_vorgang_pruefen$/.test(url)) return antwort(204, null);
     if (url === `${BASIS}/rest/v1/rpc/abo_kuendigung_eingang`) return antwort(s.eingang ?? 200, 7);
@@ -147,8 +148,8 @@ const mails = (n) => zu(n, RESEND_API).map((a) => JSON.parse(a.body));
   const n4 = netz({ mail: 500 });
   const r4 = json(await lauf(n4, { aktion: 'kuendigen' }));
   pruefe('Mail scheitert: Kuendigung gilt trotzdem, mail false, Nachweis mit p_mail false', r4.art === 'kuendigung' && r4.mail === false && nachweis(n4)[0].p_mail === false);
-  pruefe('Stripe nicht erreichbar: 503 stripe', json(await lauf(netz({ kuendigen: { netz: true } }), { aktion: 'kuendigen' })).fehler === 'stripe');
-  pruefe('Stripe-Schluessel ohne Recht: 503 nicht_eingerichtet', json(await lauf(netz({ kuendigen: { status: 403 } }), { aktion: 'kuendigen' })).fehler === 'nicht_eingerichtet');
+  pruefe('Stripe nicht erreichbar: nur gespeichert (200, hand, keine Wirkung)', ((x) => x.hand === true && x.wirksam_zum === null)(json(await lauf(netz({ kuendigen: { netz: true } }), { aktion: 'kuendigen' }))));
+  pruefe('Stripe-Schluessel ohne Recht: nur gespeichert (200, hand, keine Wirkung)', ((x) => x.hand === true && x.wirksam_zum === null)(json(await lauf(netz({ kuendigen: { status: 403 } }), { aktion: 'kuendigen' }))));
   const n5 = netz({ user: { id: UID, email: MAIL, email_confirmed_at: null } });
   const r5 = json(await lauf(n5, { aktion: 'kuendigen' }));
   pruefe('unbestaetigte Adresse: Kuendigung ja, aber keine Mail an sie', r5.art === 'kuendigung' && mails(n5).length === 0 && r5.mail === false);

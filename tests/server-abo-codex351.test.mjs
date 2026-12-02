@@ -165,6 +165,7 @@ function beendenNetz(o = {}) {
     if (name === 'abo_formular_eingang') return antwortVon(200, [{ vorgang: 7, user_id: s.formularTreffer ? UID : null, email: s.formularTreffer ? MAIL : null }]);
     if (name === 'abo_widerruf_eingang') return antwortVon(200, 11);
     if (name === 'abo_lauf_nehmen') return antwortVon(200, '3f0c1a52-7b1d-4c8e-9a64-1d2e3f405162');
+    if (name === 'abo_lauf_darf') return antwortVon(200, 'ok');
     if (name === 'abo_lauf_gilt') return antwortVon(200, true);
     if (name === 'abo_kuendigung_eingang') return antwortVon(200, 7);
     if (name === 'abo_link_anlegen') return antwortVon(200, s.linkTreffer);

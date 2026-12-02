@@ -1106,20 +1106,31 @@ Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft. Reihenfolge:
    „succeeded“ noch scheitern (Auftrag steht dann schon auf `erledigt`): im Stripe-Dashboard regelmäßig nach
    gescheiterten Refunds sehen und von Hand nachzahlen. (f) Angefangene Widerrufe (art `widerruf`, stand `eingegangen`: Nachweis oder Mail offen, oder **das Abo läuft noch**, weil Stripe beim Beenden gestört war; dann bei Stripe beenden, es zählt der gespeicherte Eingang) und nicht
    ausgeführte Kündigungen (Bremse: einmal je Abo in 24 Stunden, nach Fehlschlag bis 3 Versuche je Stunde, 100 je Stunde insgesamt, getrennt für „nächster Termin“, Wunschtag bis und Wunschtag nach dem Periodenende; Protokoll `formular_handpruefung`;
-   ein Fremder kann mit dem Formular diese Bremse auslösen, die Handprüfung ist dann der Weg; nicht lesbare Abos, nicht bestätigte Kündigungen und Wunschtage nach dem Periodenende stehen als `fehlgeschlagen`)
+   ein Fremder kann mit dem Formular diese Bremse auslösen, die Handprüfung ist dann der Weg; Wunschtage nach dem Periodenende stehen als `fehlgeschlagen`, nicht lesbare Abos und nicht bestätigte Kündigungen als `eingegangen`)
    mindestens täglich nachsehen: `select * from public.abo_vorgaenge where stand in ('eingegangen', 'fehlgeschlagen',
    'ohne_vertrag') or pruefgrund is not null or (stand = 'ausgefuehrt' and not mail_gesendet) order by erstellt_am;`
    (die letzte Bedingung: ausgeführt, aber die Bestätigungsmail ging nicht raus). `pruefgrund` sagt, was zu tun ist: `lauf_besetzt`,
-   `lauf_abgelaufen`, `lauf_fehlt`, `stripe_unlesbar`, `ausgang_unbekannt`: Kündigung nur gespeichert, **bei Stripe nachsehen und
-   kündigen** (es gibt keinen Wiederholer); Gründe mit `ruecknahme_`: die Kündigung kann bei Stripe schon weg sein, Stand mit der
+   `lauf_abgelaufen`, `lauf_fehlt`, `stripe_unlesbar`, `ausgang_unbekannt`, `stripe`, `server`, `nicht_eingerichtet`, `absturz`: Erklärung nur gespeichert,
+   der Wiederholer versucht es weiter (unten); ohne ihn **bei Stripe nachsehen und ausführen**. Handarbeit: `wiederholer_aufgegeben`,
+   `spaetere_erklaerung` (die jüngste zählt, ansehen), `anderes_abo`, `ohne_konto`, `wunschtag_pruefen`, `formular_handpruefung`,
+   `formular_bremse`, `stripe_abgelehnt`, `neben_ruecknahme` (Rücknahme lief, daneben liegt ein Formular: nachfragen); Gründe mit `ruecknahme_`: die Kündigung kann bei Stripe schon weg sein, Stand mit der
    jüngsten Erklärung vergleichen; `frist_vorbei`, `kein_abo`: abgelehnt, Nachweis mit Eingangszeit. Erledigt:
    `update public.abo_vorgaenge set pruefgrund = null where id = <id>;`
    **Sperre je Abo (`abo_laeufe`):** Kündigen, Rücknehmen und das Beenden beim Widerruf schreiben nie gleichzeitig bei Stripe. Ist der
    Ausgang eines Aufrufs unbekannt, hält die Sperre bis zu zwei Minuten. **Restfenster:** Was Stripe erst nach Abbruch (10 s) und
    nach Ablauf der Sperre ausführt, lässt sich nicht zurückholen; Stripe kennt keine Bedingung am Aufruf.
+   **Wiederholer:** Jede gespeicherte, nicht ausgeführte Erklärung meldet die Function einmal an `ABO_MAIL_ABSENDER` (nur Nummer
+   und Grund; höchstens 20 je Stunde, fremde Formulare 5, dann eine Sammelmeldung). Nach 5 Minuten, dann nach 15 min, 1, 4, 12, 24
+   und 24 Stunden (7 Versuche) holt `abo-beenden` sie nach. **Einschalten (Flo mit Claude):** Dashboard, Database, Extensions:
+   `pg_cron` und `pg_net`; `abo-codex334-schema.sql` erneut ausführen (plant `abo-nachholen` alle 10 Minuten); dann im SQL Editor
+   die Adresse der Function in `public.abo_nachhol_ziel.url` eintragen (`https://<projekt>.supabase.co/functions/v1/abo-beenden`).
+   Kein Geheimnis nötig (Einmal-Token, 5 Minuten). Prüfen: `select public.abo_nachhol_anstoss();` sagt `nichts`, `gesendet` oder
+   `nicht_eingerichtet`. Steht er, wird die Server-Probe rot (fällig seit über 60 Minuten). Ausschalten:
+   `select cron.unschedule('abo-nachholen');`. Ein Widerruf, der bei Stripe schon beendet, aber noch nicht erstattet ist, bleibt
+   bei Schritt (e).
    **Kündigung ohne Anmeldung (P6, entschieden 02.12.2026, rechtlich ungeprüft):** wirkt zum Ende der bezahlten Zeit. Die Mail
    ans Konto trägt „Das war ich nicht, rückgängig machen“ (Tabelle `abo_ruecknahmen`, nur Hash, einmal, höchstens 14 Tage und bis
-   zum Periodenende; die Seite nimmt erst per Knopf zurück). Gibt es zum Abo irgendeine spätere Erklärung oder einen anderen
+   zum Periodenende; die Seite nimmt erst per Knopf zurück). Gibt es zum Abo eine spätere echte Erklärung (nicht: abgelehnt oder nicht freigegebenes Formular) oder einen anderen
    Stand bei Stripe, tut der Link nichts (`ruecknahme_neuer`), dann prüft Flo von Hand. `stand = 'zurueckgenommen'`: 24 Stunden lang
    kündigt das Formular dieses Abo nicht automatisch, neue Anträge kommen in die Handprüfung (egal mit welchem
    Wunschtermin). Die Rücknahme stellt nie etwas wieder her; kommt eine Erklärung genau dazwischen, steht `pruefgrund`.
