@@ -357,6 +357,10 @@
        meldungen-aufraeumen: vor dem Live-Gang Pflichtschritt 5 in supabase/ANLEITUNG.md ("Spieler melden").
        Pruefung durch eine fachkundige Person steht aus. Beleg: .code-guardian-rechtsbelege.md -->
   <h3 id="melden">Spieler melden</h3>
+  <div class="kasten">
+  <p><b>Kurz gesagt:</b> Du kannst Spieler melden. Nur der Betreiber liest das. Nach 6 Monaten ist es weg. Du darfst
+  widersprechen: Schreib uns einfach.</p>
+  </div>
   <p>Im Profil-Blatt eines anderen Spielers (in einer laufenden Online-Partie, unter „Letzte Partien“ und in der
   Weltrangliste) kannst du ihn melden, etwa wegen eines beleidigenden Benutzernamens oder seines Verhaltens in der Partie.
   Dafür speichern wir die Konto-Kennungen von dir und vom gemeldeten Spieler, den gewählten Grund (beleidigender Name,
@@ -364,18 +368,25 @@
   gemeldeten Spielers zum Zeitpunkt der Meldung, bei einer Meldung aus einer Online-Partie deren Kennung, Tag und
   Zeitpunkt der Meldung sowie den Bearbeitungsstand. E-Mail-Adresse, IP-Adresse und Züge speichern wir dafür nicht.</p>
   <p><b>Wer was sieht:</b> Meldungen sieht nur der Betreiber (Abschnitt 1). In der App kann niemand sie lesen, auch du
-  deine eigenen nicht. Der gemeldete Spieler erfährt nicht, wer ihn gemeldet hat. Eine Meldung löst nichts automatisch
+  deine eigenen nicht. Wir nennen dem gemeldeten Spieler nicht, wer ihn gemeldet hat, außer wir sind
+  rechtlich dazu verpflichtet. Eine Meldung löst nichts automatisch
   aus: Der Betreiber sieht sie sich an und entscheidet selbst. Gegen Massenmeldungen kannst du höchstens 5 Meldungen am
   Tag abgeben und denselben Spieler höchstens einmal am Tag melden.</p>
   <p>Rechtsgrundlage ist unser berechtigtes Interesse, die Spieler vor Beleidigungen und unfairem Verhalten zu schützen
-  (Art. 6 Abs. 1 lit. f DSGVO). Du kannst dem widersprechen (Art. 21 DSGVO, Abschnitt 13). Nach 6 Monaten
+  (Art. 6 Abs. 1 lit. f DSGVO). Nach 6 Monaten
   löscht der Server Meldungen automatisch: Ein Zeitplaner in der Datenbank (pg_cron) räumt einmal am Tag auf, zusätzlich
   bei jeder neuen Meldung. Wird das Konto des meldenden oder des gemeldeten Spielers gelöscht, verschwinden seine
   Meldungen sofort. Sie liegen wie dein Konto bei Supabase in Frankfurt als Auftragsverarbeiter (siehe „Wo und durch
   wen“). In „Meine Daten herunterladen“ stehen die Meldungen, die du selbst abgegeben hast, ohne die Konto-Kennung des
-  gemeldeten Spielers. Meldungen anderer über dich stehen dort nicht, weil sie verraten würden, wer gemeldet hat
-  (Art. 15 Abs. 4 DSGVO). Auf Anfrage per E-Mail teilen wir dir mit, ob und weshalb über dein Konto Meldungen
-  vorliegen, ohne den meldenden Spieler zu nennen.</p>
+  gemeldeten Spielers. Meldungen anderer über dich stehen dort nicht, weil sie den meldenden Spieler verraten können.
+  Die Angaben darin stammen von anderen Spielern. Auf Anfrage per E-Mail geben wir dir Auskunft darüber und eine Kopie
+  (zum Beispiel Grund, Zeitpunkt, Text, Bearbeitungsstand). Angaben, die den meldenden Spieler erkennbar machen, lassen wir
+  nur weg, soweit seine Interessen nach Prüfung des Einzelfalls überwiegen. Dann nennen wir dir den Grund und deine
+  Möglichkeiten, dich zu beschweren oder zu klagen.</p>
+  <div class="kasten">
+  <p><b>Dein Widerspruchsrecht:</b> Du kannst aus Gründen, die sich aus deiner besonderen Situation ergeben, jederzeit
+  widersprechen, dass wir Meldungen speichern und bearbeiten (Art. 21 DSGVO). Schreib uns dazu an <a href="mailto:kontakt@crownmate.de">kontakt@crownmate.de</a>.</p>
+  </div>
 
   <h3>Schulmodus (Klassen)</h3>
   <p>Mit Konto kann eine Lehrkraft oder eine Trainerin im Verein eine Klasse anlegen (Leitung), andere treten mit einem
@@ -541,6 +552,11 @@
     der Landesbeauftragten für Datenschutz und Informationsfreiheit Nordrhein-Westfalen (LDI NRW),
     Kavalleriestraße 2-4, 40213 Düsseldorf.</li>
   </ul>
+  <div class="kasten">
+  <p><b>Dein Widerspruchsrecht:</b> Stützen wir eine Verarbeitung auf unser berechtigtes Interesse (Art. 6 Abs. 1 lit. f
+  DSGVO), kannst du ihr aus Gründen, die sich aus deiner besonderen Situation ergeben, jederzeit widersprechen (Art. 21
+  DSGVO). Schreib uns dazu an <a href="mailto:kontakt@crownmate.de">kontakt@crownmate.de</a>.</p>
+  </div>
 
   <h2>14. Sicherheit</h2>
   <p>Alle Verbindungen sind verschlüsselt (TLS). Auf dem Server sorgen Zugriffsregeln je Zeile (Row Level Security) dafür,
