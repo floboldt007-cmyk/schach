@@ -1,6 +1,7 @@
 -- Prueft supabase/postfach-schema.sql im Supabase SQL Editor (als Besitzer). Alles wird am Ende zurueckgerollt.
 -- Voraussetzung: schema.sql, abo-schema.sql, kronen-schema.sql, zwei-ligen-schema.sql und postfach-schema.sql eingespielt.
--- Jeder Fehler bricht mit "FEHLER: ..." ab; ohne Fehler endet der Lauf mit ROLLBACK.
+-- Jeder Fehler bricht mit "FEHLER: ..." ab; ohne Fehler endet der Lauf mit ROLLBACK. Nach einem Fehler in derselben
+-- Sitzung einmal "rollback;" ausfuehren. Immer die ganze Datei ausfuehren.
 -- Abschnitte: 1 Begruessung per Trigger; 2 Aufstieg nur aus aufstieg-banner; 3 fremde Briefe unsichtbar;
 -- 4 kein insert/update/delete direkt; 5 Abholen genau einmal, fremd nicht gefunden; 6 Premium ohne Abo bleibt zu.
 begin;
@@ -75,7 +76,7 @@ begin
   -- 5 Abholen genau einmal
   select id into brief from public.postfach_briefe where art = 'begruessung';
   r := public.postfach_abholen(brief);
-  if not (r ->> 'ok')::boolean or r ->> 'stueck_id' <> 'sandstein' then raise exception 'FEHLER: Abholen: %', r; end if;
+  if not (r ->> 'ok')::boolean or r ->> 'stueck_id' is distinct from public.postfach_konstanten() -> 'begruessung' ->> 'stueck_id' then raise exception 'FEHLER: Abholen: %', r; end if;
   r := public.postfach_abholen(brief);
   if r ->> 'grund' is distinct from 'schon_abgeholt' then raise exception 'FEHLER: zweites Abholen: %', r; end if;
 end;

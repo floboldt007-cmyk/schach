@@ -14,10 +14,17 @@
 --   (rest/v1/postfach_briefe, nur eigene Zeilen) zusammen mit public.besitz (js/ausruestung.js ladeBesitz, T-020).
 -- - stueck_id ist eine Kennung aus assets/shop/vorrat.json (z. B. Brett 'sandstein'), stueck_art wie js/ausruestung.js.
 --
+-- - Ein Fehler im Postfach laesst nie die Profil-Anlage (Anmeldung) oder liga_abrechnen scheitern: nur das Anlegen des
+--   Briefs ist abgesichert, der Grund steht als WARNING POSTFACH_BEGRUESSUNG / POSTFACH_AUFSTIEG im Protokoll. Ein
+--   verlorener Begruessungsbrief kommt beim erneuten Einspielen dieser Datei, ein Aufstiegsbrief nicht.
+-- - Ganz oder gar nicht (ein begin ... commit): eine falsche Konstante bricht mit POSTFACH_KONSTANTE ab.
+--
 -- Voraussetzung: schema.sql (profile). Mit kronen-schema.sql auch der Aufstiegsbrief, mit abo-schema.sql die
 -- Premium-Pruefung (sonst ist ein Premium-Brief nie abholbar). Rueckweg: postfach-zurueck.sql. Test im SQL Editor:
 -- postfach-rls-test.sql; ohne Netz: tests/server-postfach.test.mjs (PGlite). Einspielen nur Flo bzw. abo-sql nach Review.
 -- Wiederholbar.
+
+begin;
 
 create table if not exists public.postfach_briefe (
   id uuid primary key default gen_random_uuid(),
@@ -56,6 +63,18 @@ as $$
   select jsonb_build_object('begruessung', jsonb_build_object('stueck_id', 'sandstein', 'stueck_art', 'brett'));
 $$;
 
+-- Die Konstante gleich beim Einspielen pruefen (dieselben Formen wie die Checks oben), sonst entstuenden keine Briefe
+do $$
+declare
+  g jsonb := public.postfach_konstanten() -> 'begruessung';
+begin
+  if coalesce(g ->> 'stueck_id', '') !~ '^[a-z0-9-]{2,40}$'
+    or coalesce(g ->> 'stueck_art', '') not in ('brett', 'figuren', 'zugEffekt', 'siegEffekt', 'banner') then
+    raise exception 'POSTFACH_KONSTANTE: begruessung ungueltig: %', g;
+  end if;
+end;
+$$;
+
 -- Begruessungsbrief fuer ein Konto anlegen (intern, kein grant). Idempotent.
 create or replace function public.postfach_begruessung_anlegen(uid uuid)
 returns void
@@ -81,7 +100,12 @@ security definer
 set search_path = ''
 as $$
 begin
-  perform public.postfach_begruessung_anlegen(new.user_id);
+  -- nur der Brief ist abgesichert: sein Fehler darf keine Anmeldung verhindern, bleibt aber sichtbar
+  begin
+    perform public.postfach_begruessung_anlegen(new.user_id);
+  exception when others then
+    raise warning 'POSTFACH_BEGRUESSUNG % % %', new.user_id, sqlstate, sqlerrm;
+  end;
   return new;
 end;
 $$;
@@ -108,10 +132,15 @@ set search_path = ''
 as $$
 begin
   if new.art = 'aufstieg-banner' then
-    insert into public.postfach_briefe (user_id, art, schluessel, inhalt, stueck_art)
-    values (new.user_id, 'aufstieg', 'aufstieg:' || coalesce(to_jsonb(new) ->> 'liga', 'kronen') || ':' || new.stufe,
-      jsonb_build_object('liga', coalesce(to_jsonb(new) ->> 'liga', 'kronen'), 'stufe', new.stufe, 'woche', new.woche), 'banner')
-    on conflict on constraint postfach_einmal do nothing;
+    -- nur der Brief ist abgesichert: sein Fehler darf die Liga-Abrechnung nicht anhalten, bleibt aber sichtbar
+    begin
+      insert into public.postfach_briefe (user_id, art, schluessel, inhalt, stueck_art)
+      values (new.user_id, 'aufstieg', 'aufstieg:' || coalesce(to_jsonb(new) ->> 'liga', 'kronen') || ':' || new.stufe,
+        jsonb_build_object('liga', coalesce(to_jsonb(new) ->> 'liga', 'kronen'), 'stufe', new.stufe, 'woche', new.woche), 'banner')
+      on conflict on constraint postfach_einmal do nothing;
+    exception when others then
+      raise warning 'POSTFACH_AUFSTIEG % % %', new.user_id, sqlstate, sqlerrm;
+    end;
   end if;
   return new;
 end;
@@ -145,9 +174,15 @@ begin
   if not found then
     return jsonb_build_object('ok', false, 'grund', 'nicht_gefunden');
   end if;
-  if b.premium and not (pg_catalog.to_regprocedure('public.ist_premium_von(uuid)') is not null
-      and public.ist_premium_von(uid)) then
-    return jsonb_build_object('ok', false, 'grund', 'premium');
+  -- zwei getrennte if: PL/pgSQL liest einen Ausdruck ganz, "to_regprocedure and ist_premium_von" scheiterte ohne
+  -- abo-schema auch bei normalen Briefen
+  if b.premium then
+    if pg_catalog.to_regprocedure('public.ist_premium_von(uuid)') is null then
+      return jsonb_build_object('ok', false, 'grund', 'premium');
+    end if;
+    if not public.ist_premium_von(uid) then
+      return jsonb_build_object('ok', false, 'grund', 'premium');
+    end if;
   end if;
   update public.postfach_briefe x set abgeholt_am = now()
   where x.id = brief and x.user_id = uid and x.abgeholt_am is null
@@ -448,3 +483,5 @@ end;
 $$;
 revoke execute on function public.meine_daten() from public, anon;
 grant execute on function public.meine_daten() to authenticated;
+
+commit;

@@ -77,11 +77,13 @@ await db.exec(`insert into auth.users (id, email) values ('${A}', 'a@example.inv
   insert into public.profile (user_id, benutzername) values ('${A}', 'postfach_a'), ('${B}', 'postfach_b');`);
 const SCHEMA = lies('supabase/postfach-schema.sql');
 await db.exec(SCHEMA);
+// Das Geschenk steht nur in postfach_konstanten(): die Tests gelten auch, wenn Flo ein anderes Brett waehlt
+const G = (await db.query(`select public.postfach_konstanten() -> 'begruessung' as g`)).rows[0].g;
 
 // ---------- Erzeugen nur auf dem Server ----------
 let a = await briefe(db, A);
 pruefe('Bestandskonto bekommt beim Einspielen genau einen Begruessungsbrief', a.length === 1 && a[0].art === 'begruessung', JSON.stringify(a));
-pruefe('Begruessung schenkt das Brett aus postfach_konstanten', a[0] && a[0].stueck_id === 'sandstein' && a[0].stueck_art === 'brett' && !a[0].abgeholt_am, JSON.stringify(a[0]));
+pruefe('Begruessung schenkt das Brett aus postfach_konstanten', a[0] && a[0].stueck_id === G.stueck_id && a[0].stueck_art === G.stueck_art && !a[0].abgeholt_am, JSON.stringify(a[0]));
 await db.exec(`insert into public.profile (user_id, benutzername) values ('${C}', 'postfach_c');`);
 const c = await briefe(db, C);
 pruefe('neues Profil bekommt per Trigger den Begruessungsbrief', c.length === 1 && c[0].art === 'begruessung', JSON.stringify(c));
@@ -121,8 +123,8 @@ const anonSicht = await wert(db, ANON, 'select count(*)::int as n from public.po
 pruefe('anon sieht keine Briefe', !!anonSicht.e || anonSicht.w[0].n === 0, anonSicht.e ? anonSicht.e.message : JSON.stringify(anonSicht.w));
 const bId = (await briefe(db, B))[0].id;
 for (const [name, sql] of [
-  ['insert', `insert into public.postfach_briefe (user_id, art, schluessel, stueck_id, stueck_art) values ('${A}', 'begruessung', 'x-geschenk', 'mitternacht', 'brett')`],
-  ['update eigener Brief', `update public.postfach_briefe set stueck_id = 'mitternacht' where user_id = '${A}'`],
+  ['insert', `insert into public.postfach_briefe (user_id, art, schluessel, stueck_id, stueck_art) values ('${A}', 'begruessung', 'x-geschenk', 'fremdes-stueck', 'brett')`],
+  ['update eigener Brief', `update public.postfach_briefe set stueck_id = 'fremdes-stueck' where user_id = '${A}'`],
   ['update abgeholt_am', `update public.postfach_briefe set abgeholt_am = null where user_id = '${A}'`],
   ['delete', `delete from public.postfach_briefe where user_id = '${A}'`],
   ['Begruessung selbst anlegen', `select public.postfach_begruessung_anlegen('${A}')`],
@@ -131,12 +133,12 @@ for (const [name, sql] of [
   pruefe(`Client darf nicht: ${name}`, !!f, 'ging durch');
 }
 const unveraendert = await briefe(db, A);
-pruefe('nach den Versuchen sind die Briefe unveraendert', unveraendert.length === 2 && unveraendert.every((x) => x.stueck_id !== 'mitternacht'), JSON.stringify(unveraendert));
+pruefe('nach den Versuchen sind die Briefe unveraendert', unveraendert.length === 2 && unveraendert.every((x) => x.stueck_id !== 'fremdes-stueck'), JSON.stringify(unveraendert));
 
 // ---------- Abholen genau einmal ----------
 const begr = unveraendert.find((x) => x.art === 'begruessung');
 let r = await abholen(db, A, begr.id);
-pruefe('eigenen Brief abholen: ok mit Stueck', !r.e && r.w[0].r.ok === true && r.w[0].r.stueck_id === 'sandstein' && r.w[0].r.stueck_art === 'brett', r.e ? r.e.message : JSON.stringify(r.w));
+pruefe('eigenen Brief abholen: ok mit Stueck', !r.e && r.w[0].r.ok === true && r.w[0].r.stueck_id === G.stueck_id && r.w[0].r.stueck_art === G.stueck_art, r.e ? r.e.message : JSON.stringify(r.w));
 r = await abholen(db, A, begr.id);
 pruefe('zweites Abholen: schon_abgeholt', !r.e && r.w[0].r.ok === false && r.w[0].r.grund === 'schon_abgeholt', r.e ? r.e.message : JSON.stringify(r.w));
 pruefe('abgeholt_am ist gesetzt', !!(await briefe(db, A)).find((x) => x.id === begr.id).abgeholt_am);
@@ -180,6 +182,77 @@ pruefe('meine_daten() in postfach-, daten-, saison- und weltrang-schema.sql zeic
   kopien.every((k) => k && k === kopien[0]) && kopien[0].includes("'postfach', postfach"), kopien.map((k) => k?.length).join(', '));
 pruefe('Rueckwege der Datenauskunft (daten-verwaltung-, saison-zurueck.sql) behalten den Postfach-Block',
   ['daten-verwaltung-zurueck', 'saison-zurueck'].every((d) => (meineDaten(d) || '').includes("to_regclass('public.postfach_briefe')")));
+
+// ---------- W1 (R4, 02.12.2026): ein Postfach-Fehler laesst Profil und Liga-Abrechnung stehen, aber nicht still ----------
+const warnungen = async (sql) => {
+  const liste = [];
+  let fehler = null;
+  try { await db.exec(sql, { onNotice: (n) => liste.push(`${n.severity}: ${n.message}`) }); } catch (e) { fehler = e; await db.exec('rollback'); }
+  return { liste, fehler, text: JSON.stringify(liste) + (fehler ? ' ' + fehler.message : '') };
+};
+const F = 'f6000000-0000-4000-8000-0000000000f6';
+await db.exec(`insert into auth.users (id, email) values ('${F}', 'f@example.invalid');
+  create function public.probe_kaputt() returns trigger language plpgsql as $$ begin raise exception 'PROBE_POSTFACH_KAPUTT'; end; $$;
+  create trigger probe_kaputt before insert on public.postfach_briefe for each row execute function public.probe_kaputt();`);
+let k = await warnungen(`insert into public.profile (user_id, benutzername) values ('${F}', 'postfach_f');`);
+pruefe('Postfach kaputt: Profil entsteht trotzdem', !k.fehler
+  && (await db.query(`select 1 from public.profile where user_id = '${F}'`)).rows.length === 1, k.text);
+pruefe('Postfach kaputt: Profil-Anlage warnt sichtbar mit Grund', k.liste.some((m) => /^WARNING: POSTFACH_BEGRUESSUNG .*PROBE_POSTFACH_KAPUTT/.test(m)), k.text);
+k = await warnungen(`insert into public.liga_belohnungen (user_id, woche, stufe, platz, art, menge, liga)
+  values ('${F}', '2026-12-07', 9, 1, 'aufstieg-banner', 1, 'online');`);
+pruefe('Postfach kaputt: Liga-Beleg entsteht trotzdem', !k.fehler
+  && (await db.query(`select 1 from public.liga_belohnungen where user_id = '${F}'`)).rows.length === 1, k.text);
+pruefe('Postfach kaputt: Liga-Beleg warnt sichtbar mit Grund', k.liste.some((m) => /^WARNING: POSTFACH_AUFSTIEG .*PROBE_POSTFACH_KAPUTT/.test(m)), k.text);
+// echter Lauf: liga_abrechnen geht durch, obwohl kein Brief entstehen kann
+await db.exec(`select public.kronen_einfach_buchen('${F}', 'duell', 'postfach-f', 'sieg');
+  update public.raetsel_stand set stufe = 2 where user_id = '${F}';
+  update public.liga_gruppen g set stufe = 2 where not abgerechnet and exists (select 1 from public.liga_mitglieder m where m.gruppe = g.id and m.user_id = '${F}');
+  update public.liga_gruppen set woche = woche - 7 where not abgerechnet;
+  update public.liga_mitglieder set woche = woche - 7, kronen = kronen + 1000 where user_id = '${F}';`);
+k = await warnungen('select public.liga_abrechnen();');
+const fStufe = (await db.query(`select stufe from public.raetsel_stand where user_id = '${F}'`)).rows[0];
+pruefe('Postfach kaputt: liga_abrechnen laeuft durch und der Aufstieg zaehlt', !k.fehler && fStufe && fStufe.stufe === 3, k.text + JSON.stringify(fStufe));
+await db.exec('drop trigger probe_kaputt on public.postfach_briefe; drop function public.probe_kaputt();');
+// nur der Postfach-Insert ist abgesichert: ein Fehler des Profils selbst bleibt ein Fehler
+k = await warnungen(`insert into public.profile (user_id, benutzername) values ('${F}', 'postfach_f2');`);
+pruefe('Fehler am Profil selbst (doppelt) wird nicht verschluckt', !!k.fehler, k.text);
+await db.exec(SCHEMA);
+pruefe('erneutes Einspielen traegt den verlorenen Begruessungsbrief nach', (await briefe(db, F)).filter((x) => x.art === 'begruessung').length === 1);
+
+// Konstante wird beim Einspielen geprueft: falsche Angabe bricht die ganze Datei ab, die alte Konstante bleibt
+for (const [name, von, nach] of [['stueck_id mit Leerzeichen', `'stueck_id', '${G.stueck_id}'`, `'stueck_id', 'Sand Stein'`],
+  ['stueck_id leer', `'stueck_id', '${G.stueck_id}'`, `'stueck_id', null`],
+  ['unbekannte stueck_art', `'stueck_art', '${G.stueck_art}'`, `'stueck_art', 'hut'`],
+  ['Schluessel begruessung fehlt', `jsonb_build_object('begruessung',`, `jsonb_build_object('gruss',`]]) {
+  if (!SCHEMA.includes(von)) { pruefe(`Konstante: ${name}`, false, 'Stelle nicht gefunden'); continue; }
+  k = await warnungen(SCHEMA.replace(von, nach));
+  const noch = (await db.query(`select public.postfach_konstanten() -> 'begruessung' as g`)).rows[0].g;
+  pruefe(`Konstante falsch (${name}): Datei bricht mit POSTFACH_KONSTANTE ab, alte bleibt`,
+    !!k.fehler && /POSTFACH_KONSTANTE/.test(k.fehler.message) && JSON.stringify(noch) === JSON.stringify(G), k.text + JSON.stringify(noch));
+  await db.exec(SCHEMA);
+}
+
+// W4: ohne abo-schema geht normales Abholen, Premium bleibt zu
+await db.exec('alter function public.ist_premium_von(uuid) rename to ist_premium_von_weg;');
+const fBrief = (await briefe(db, F)).find((x) => x.art === 'begruessung');
+r = await abholen(db, F, fBrief.id);
+pruefe('ohne abo-schema: normaler Brief abholbar', !r.e && r.w[0].r.ok === true, r.e ? r.e.message : JSON.stringify(r.w));
+await db.exec(`insert into public.postfach_briefe (user_id, art, schluessel, premium) values ('${F}', 'aufstieg', 'aufstieg:online:12', true);`);
+r = await abholen(db, F, (await briefe(db, F)).find((x) => x.premium).id);
+pruefe('ohne abo-schema: Premium-Brief bleibt zu', !r.e && r.w[0].r.grund === 'premium', r.e ? r.e.message : JSON.stringify(r.w));
+await db.exec('alter function public.ist_premium_von_weg(uuid) rename to ist_premium_von;');
+
+// W3: der RLS-Test gilt fuer jedes Geschenk, rollt alles zurueck; W2: der Rueckweg sagt, was verloren geht
+for (const stueck of [G.stueck_id, 'mitternacht']) {
+  await db.exec(SCHEMA.replace(`'stueck_id', '${G.stueck_id}'`, `'stueck_id', '${stueck}'`));
+  const vorher = (await db.query('select md5(string_agg(x::text, chr(10) order by x::text)) as m from public.postfach_briefe x')).rows[0].m;
+  k = await warnungen(lies('supabase/postfach-rls-test.sql'));
+  const nachher = (await db.query('select md5(string_agg(x::text, chr(10) order by x::text)) as m from public.postfach_briefe x')).rows[0].m;
+  pruefe(`RLS-Test besteht mit Geschenk ${stueck} und hinterlaesst nichts`, !k.fehler && vorher === nachher, k.text);
+}
+await db.exec(SCHEMA);
+const kopfZurueck = lies('supabase/postfach-zurueck.sql').split('\ndo $$')[0];
+pruefe('Rueckweg-Kopf nennt Sicherung, erneute Abholung und verlorene Aufstiegsbriefe', /SICHERN/.test(kopfZurueck) && /erneut abholbar/.test(kopfZurueck) && /Aufstiegsbriefe/.test(kopfZurueck));
 
 // ---------- Rueckweg ----------
 await db.exec(lies('supabase/postfach-zurueck.sql'));
