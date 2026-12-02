@@ -685,7 +685,8 @@ async function kuendigeMitLauf(k, { z, weg, ein, art, grund, p, spaeter, pruefun
     + `Zahlungen nach dem Eingang: ${await zahlungenNach(k, z.zeile, seit)}. Bitte von Hand bei Stripe erstatten und offene Rechnungen stornieren (ANLEITUNG 5b, verlaengert_nach_eingang). Auch Rechnungen im Entwurf prüfen und am nächsten Tag noch einmal nachsehen.`;
   // B15 (S2): Hat der Kunde eine schon gesetzte Kuendigung selbst aufgehoben (Stripe-Portal), will er bleiben. Spuren: die Marke
   // aus unserem POST und die Abo-Ereignisse. Im Zweifel beendet und kuendigt der Wiederholer nicht (Handpruefung); eine neue
-  // Erklaerung des Kunden gilt zum Periodenende, die alte bleibt offen.
+  // Erklaerung des Kunden (auch nachgeholt, wenn sie nach Periodenbeginn kam und nicht selbst schon wirkte) gilt zum Periodenende,
+  // die alte bleibt offen.
   const beendet = ['canceled', 'incomplete_expired'].includes(sub.status);
   const steht = Number(sub.cancel_at) > 0 || sub.cancel_at_period_end === true;
   const marke = Number(sub.metadata && sub.metadata[MARKE]) || 0;
@@ -695,7 +696,7 @@ async function kuendigeMitLauf(k, { z, weg, ein, art, grund, p, spaeter, pruefun
     if (!a.ok || typeof a.wert !== 'boolean') return offenWegen(503, 'server', 'server');
     aufgehoben = a.wert;
   }
-  if (aufgehoben && !nachholen) { seit = null; aufgehoben = false; }
+  if (aufgehoben && (!nachholen || (t >= start * 1000 && marke !== id))) { seit = null; aufgehoben = false; }
   if (aufgehoben && !(seit && alt.wert.sofort === true) && !steht) return nurGespeichert('ende_aufgehoben');
   if (seit && alt.wert.sofort === true) return beendeVerlaengert();
   if (['canceled', 'incomplete_expired'].includes(sub.status)) return keinAbo();
@@ -1269,7 +1270,7 @@ async function holeVorgaengeNach(k) {
     if (e && e.hand && ['anderes_abo', 'ohne_konto'].includes(e.grund)) await pruefauftrag(k, id, e.grund);
     if (e && e.hand && !e.grund) await pruefauftrag(k, id, 'formular_handpruefung');
     if (e && (e.status === 409 || (e.hand && !TECHNISCH.has(e.grund)))) {
-      await melde(k, id, 'nachholen', `beim Nachholen nicht ausführbar (${e.grund || (e.status === 409 ? 'abgelehnt' : 'Handprüfung')}). Der Kunde hat nur die Eingangsmail.`);
+      await melde(k, id, 'nachholen', e.grund === 'ende_aufgehoben' ? 'nicht ausgeführt (ende_aufgehoben). Bei Stripe war eine Kündigung gesetzt und ist wieder weg. Das kann diese oder eine frühere gewesen sein, auch ein Formular, das jeder abschicken kann. Reihenfolge der Vorgänge ansehen und den Kunden fragen: Eine echte Kündigung danach gilt. Der Kunde hat nur die Eingangsmail.' : `beim Nachholen nicht ausführbar (${e.grund || (e.status === 409 ? 'abgelehnt' : 'Handprüfung')}). Der Kunde hat nur die Eingangsmail.`);
     }
   }
 }

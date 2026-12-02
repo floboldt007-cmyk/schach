@@ -918,7 +918,7 @@ $$;
 
 -- B13 (N2): Offene Kuendigungen dieses Abos bis p_vorgang, erklaert VOR Beginn der laufenden Periode: die Verlaengerung geht
 -- nicht zu Lasten des Kunden. Nicht mitgezaehlt: ein Wunschtag nach der Verlaengerung, nicht freigegebene Formulare und alles
--- vor einer Ruecknahme (danach wollte der Kunde das Abo behalten). Nur intern.
+-- vor einer Ruecknahme (danach wollte der Kunde das Abo behalten) oder mit pruefgrund ende_aufgehoben (Handfall). Nur intern.
 create or replace function public.abo_kuendigung_alte(p_abo text, p_vorgang bigint, p_start timestamptz)
 returns table (id bigint, erstellt_am timestamptz, weg text) -- kein Zeilentyp: der hinge am Rueckweg der Tabelle
 language plpgsql
@@ -928,7 +928,7 @@ set search_path = ''
 as $$
 begin
   return query select v.id, v.erstellt_am, v.weg from public.abo_vorgaenge v
-  where v.abo_id = p_abo and v.id <= p_vorgang and v.art = 'kuendigung' and v.stand = 'eingegangen' and v.erstellt_am < p_start
+  where v.abo_id = p_abo and v.id <= p_vorgang and v.art = 'kuendigung' and v.stand = 'eingegangen' and v.erstellt_am < p_start and v.pruefgrund is distinct from 'ende_aufgehoben'
     and public.abo_erklaerung_echt(v.stand, v.pruefgrund, v.weg, v.freigegeben)
     and (v.wunsch_zum is null or v.wunsch_zum <= (p_start at time zone 'Europe/Berlin')::date)
     and not exists (select 1 from public.abo_ruecknahmen r where r.abo_id = p_abo and r.verbraucht_am > v.erstellt_am);
@@ -952,7 +952,7 @@ $$;
 
 -- B15 (S2): true = eine gesetzte Kuendigung wurde wohl aufgehoben (Stripe-Portal), nie automatisch beenden. p_marke: Vorgang, dessen
 -- Kuendigung bei Stripe zuletzt gewirkt hat; p_steht: bei Stripe ist jetzt ein Ende gesetzt. Nur Abo-Ereignisse zaehlen
--- (invoice.paid sagt nichts ueber eine Kuendigung). Beim Eingang schon gekuendigt, zwischen Eingang und Verlaengerung
+-- (invoice.paid sagt nichts ueber eine Kuendigung). Beim Eingang schon gekuendigt und jetzt nicht mehr, zwischen Eingang und Verlaengerung
 -- gekuendigt (dann haette sich nichts verlaengert) oder danach gekuendigt und jetzt nicht mehr.
 create or replace function public.abo_kuendigung_aufgehoben(p_abo text, p_vorgang bigint, p_start timestamptz, p_marke bigint, p_steht boolean)
 returns boolean
@@ -964,9 +964,9 @@ as $$
   select coalesce(p_marke >= x.erste, false)
     or exists (select 1 from public.stripe_ereignisse e where e.abo_id = p_abo and e.status = 'gekuendigt'
       and e.typ like 'customer.subscription.%' and e.erstellt >= date_trunc('second', x.eingang) and (e.erstellt <= p_start or not p_steht))
-    or coalesce((select e.status = 'gekuendigt' from public.stripe_ereignisse e where e.abo_id = p_abo
+    or (not p_steht and coalesce((select e.status = 'gekuendigt' from public.stripe_ereignisse e where e.abo_id = p_abo
       and e.typ like 'customer.subscription.%' and e.erstellt < date_trunc('second', x.eingang)
-      order by e.erstellt desc, (e.status = 'gekuendigt') desc limit 1), false)
+      order by e.erstellt desc, (e.status = 'gekuendigt') desc limit 1), false))
   from (select min(v.id) erste, min(v.erstellt_am) eingang from public.abo_kuendigung_alte(p_abo, p_vorgang, p_start) v) x;
 $$;
 

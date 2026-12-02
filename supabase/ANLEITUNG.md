@@ -1142,7 +1142,8 @@ Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft. Reihenfolge:
    Kündigungen desselben Abos schließt derselbe Lauf mit. Stürzt er genau zwischen Beenden und Abschluss ab und der Kunde kauft
    vor dem nächsten Lauf neu, endet es als `anderes_abo` mit Meldung: dann auch die Bestätigung von Hand schicken.
    **`ende_aufgehoben` (B15):** Eine schon gesetzte Kündigung ist bei Stripe wieder weg (meist im Kundenportal zurückgenommen), unser Vorgang war
-   noch offen. Nichts wird beendet oder erneut gekündigt: Kunden fragen, dann von Hand ausführen oder erledigen. Erkannt an der Marke
+   noch offen. Nichts wird beendet oder erneut gekündigt. Aufgehoben sein kann auch eine frühere Kündigung oder ein fremdes Formular, und die echte Kündigung kam
+   danach: Reihenfolge der Vorgänge ansehen, Kunden fragen, dann von Hand ausführen oder erledigen. Erkannt an der Marke
    `crownmate_kuendigung` am Abo und an den gespeicherten Abo-Ereignissen. **Restfenster:** kündigt der Kunde selbst im Portal und nimmt es
    zurück, während Stripe uns kein Ereignis zustellt (oder es ist über 90 Tage alt), fehlt die Spur.
    `periode_unlesbar`: Stripe nannte keinen Periodenbeginn, nichts ausgeführt, von Hand ausführen.
