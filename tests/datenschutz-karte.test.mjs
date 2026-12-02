@@ -27,14 +27,14 @@ const FAELLE = [
     titel: /Besondere Titel wie „Erfinder“ oder „Pionier“ \(mit Nummer\) sieht nur dein Gegner in einer gemeinsamen Online-Partie, und nur, wenn der Server bestätigt, dass du sie besitzt; sonst zeigt die App sie nur auf deiner eigenen Karte\./,
     gegner: [/deine Figuren, deine Zug-Animation und deinen Finisher/, /nur solche, deren Besitz der Server bestätigt, sonst sieht er den Standard/,
       /speichern wir die drei gewählten Kennungen und den Zeitpunkt/, /auch wenn der Server ihren Besitz nicht bestätigt/,
-      /Brett, Klänge und Sieg-Effekt sieht er nicht/, /nur, was du von anderen siehst/, /auch nach dem Ende der Partie/, /noch nicht enthalten/],
+      /Brett, Klänge und Sieg-Effekt sieht er nicht/, /nur, was du von anderen siehst/, /sobald du eine Online-Partie öffnest, in der beide Spieler feststehen/, /Dein Gegner kann deine Karte auch nach dem Ende der Partie sehen, solange diese Partie gespeichert ist, etwa in seinem Verlauf, und zwar so, wie sie dann aussieht\./, /Abrufen kann dein Gegner sie auch nach dem Ende der Partie/, /noch nicht enthalten/],
     ligaOhneElo: /Mehr sehen sie nicht, insbesondere nicht[^.]*deine Elo/ },
   { sprache: 'en', datei: 'datenschutz-en.html', karte: 'Player card, achievements and thalers', liga: 'League with crowns and weekly groups',
     elo: /in rated games, your online Elo/, freunde: /[Gg]ames with friends[^.]*without Elo/,
     titel: /Special titles such as "Creator" or "Pioneer" \(with a number\) are seen only by your opponent in a shared online game, and only if the server confirms that you own them; otherwise the app shows them only on your own card\./,
     gegner: [/your pieces, your move animation and your finisher/, /only those the server confirms you own; otherwise they see the default/,
       /we store the three selected IDs and the time/, /even if the server does not confirm that you own them/,
-      /do not see your board, sounds or victory effect/, /only what you see of others/, /also after the game has ended/, /not yet included/],
+      /do not see your board, sounds or victory effect/, /only what you see of others/, /as soon as you open an online game in which both players are known/, /Your opponent can see your card also after the game has ended for as long as that game is stored, for example in their history, as it looks at that time\./, /can retrieve them also after the game has ended/, /not yet included/],
     ligaOhneElo: /They see nothing else, in particular not[^.]*your Elo/ },
 ];
 
@@ -73,6 +73,21 @@ pruefe('karte_effekte: wird mit dem Konto geloescht', /references auth\.users \(
 const von = fx.slice(fx.indexOf('function public.effekte_von'), fx.indexOf('function public.effekte_der_partie'));
 pruefe('effekte_von gibt genau figuren, zug, finisher, je nur mit effekte_besitzt',
   [...von.matchAll(/'(\w+)', case when public\.effekte_besitzt\(uid, '\1', e\.\1\) then e\.\1 end/g)].map((m) => m[1]).join() === 'figuren,zug,finisher');
+// Grundlage "sobald du eine Online-Partie oeffnest": die Meldung laeuft nur in holeGegnerFx, erst wenn beide Seiten besetzt sind
+const onl = readFileSync(new URL('../js/ui/online.js', import.meta.url), 'utf8').replace(/\r/g, '');
+const hole = (onl.match(/function holeGegnerFx\(\) \{([\s\S]*?)\n  \}/) || [])[1] || '';
+pruefe('online.js: meldeEffekte genau einmal, in holeGegnerFx, nur mit beiden Spielern, auch nach Partie-Ende',
+  (onl.match(/meldeEffekte\(/g) || []).length === 1 && /meldeEffekte\(app\.einstellungen\(\)\)/.test(hole)
+  && /^\s*if \(!p \|\| p\.status === 'offen' \|\| !p\.weiss \|\| !p\.schwarz \|\| gegnerFxFuer === p\.id\) return;/.test(hole), hole.slice(0, 200));
+// Grundlage "auch nach dem Ende" und "wie sie dann aussieht": beide Funktionen pruefen nur die Teilnahme, nie den Status, und
+// lesen Karte und Wahl frisch; der Verlauf ruft die Karte ab
+for (const [datei, name] of [['karte-elo-schema.sql', 'karte_der_partie'], ['gegner-effekte-schema.sql', 'effekte_der_partie']]) {
+  const s = readFileSync(new URL('../supabase/' + datei, import.meta.url), 'utf8').replace(/\r/g, '');
+  const f = (s.match(new RegExp(`function public\\.${name}\\([\\s\\S]*?\\n\\$\\$;`)) || [])[0] || '';
+  pruefe(`${name}: nur Teilnahme, kein Status, Stand von jetzt`, /p\.weiss is distinct from uid and p\.schwarz is distinct from uid/.test(f)
+    && !/status/.test(f) && /_von\(p\.weiss\)/.test(f) && /_von\(p\.schwarz\)/.test(f), f.slice(0, 120));
+}
+pruefe('verlauf.js holt die Karte im Verlauf', /karteDerPartie\(/.test(readFileSync(new URL('../js/ui/verlauf.js', import.meta.url), 'utf8')));
 const daten = readFileSync(new URL('../supabase/daten-schema.sql', import.meta.url), 'utf8');
 pruefe('Auskunft: karte_effekte fehlt dort noch (kommt es dazu: Satz "noch nicht enthalten" streichen)', !/karte_effekte/.test(daten));
 
