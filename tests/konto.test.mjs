@@ -491,6 +491,19 @@ pruefe('Erneuern mit 500 ohne Kennung: Sitzung bleibt', /Serverfehler/.test(serv
     setzeKontoFetch(ok204); abo.setzeAboFetch(async (url) => { await tor; return { ok: true, status: 200, async json() { return url.includes('ist_premium') ? true : []; }, async text() { return url.includes('ist_premium') ? 'true' : '[]'; } }; });
     const spaet = abo.istPremium({ neu: true }); await new Promise((r) => setTimeout(r, 20)); await abmelden({ frist: 50 }); los(); await spaet; abo.setzeAboFetch(null);
     pruefe('C30 spaete Abo-Antwort: abo:stand bleibt weg', localStorage.getItem(ABO) === null); }
+  // C31: Antwort fuer u1 kommt, nachdem u2 angemeldet ist und seinen Stand gespeichert hat: u2 bleibt unveraendert
+  { belege(); let los; const tor = new Promise((r) => { los = r; });
+    abo.setzeAboFetch(async (url) => { await tor; return { ok: true, status: 200, async json() { return url.includes('ist_premium') ? true : []; }, async text() { return url.includes('ist_premium') ? 'true' : '[]'; } }; });
+    const spaet = abo.istPremium({ neu: true }); await new Promise((r) => setTimeout(r, 20));
+    localStorage.setItem(SITZ, JSON.stringify({ ...session, refresh_token: 'rB', user: { id: 'u2' } })); localStorage.setItem(ABO, JSON.stringify({ uid: 'u2', premium: false }));
+    const vorher = bild(); los(); await spaet; abo.setzeAboFetch(null);
+    pruefe('C31 spaete Antwort fuer u1 laesst den Stand von u2 stehen', bild() === vorher, localStorage.getItem(ABO)); }
+  // C31: beim Abmelden zeigt sich, dass die Anmeldung ungueltig ist: abo:stand bleibt (Datenschutz Abschnitt 4)
+  { belege(); localStorage.setItem(SITZ, JSON.stringify({ ...session, expires_at: 1 })); localStorage.setItem(ABGEGLICHEN_SCHLUESSEL, 'u1');
+    localStorage.setItem(SYNC_SCHLUESSEL, JSON.stringify({ konto: 'u1', hash: 'alt' })); const soll = bild(IMMER); const rufe = [];
+    setzeKontoFetch(async (url) => { rufe.push(url); return { ok: false, status: 400, async json() { return { error_code: 'refresh_token_not_found' }; } }; });
+    await abmelden({ frist: 200 });
+    pruefe('C31 Anmeldung beim Abmelden ungueltig: vier Eintraege weg, abo:stand bleibt', bild() === soll && rufe.some((u) => u.includes('grant_type=refresh_token')), bild()); }
   // abgelaufene Sitzung: nur Anmeldung und Abgleich-Merker
   belege(); localStorage.setItem(SITZ, JSON.stringify({ ...session, expires_at: 1 })); const soll4 = bild([SITZ, ABGEGLICHEN_SCHLUESSEL]);
   setzeKontoFetch(async () => ({ ok: false, status: 400, async json() { return { error_code: 'refresh_token_not_found' }; } })); await erneuereSitzung().catch(() => {});
