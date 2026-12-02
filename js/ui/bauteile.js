@@ -15,7 +15,7 @@
 //       einem Schleier; Escape und Tipp auf den Schleier liefern abbrechen, der Fokus bleibt im Blatt.
 //       Zusaetze (Tester-Bericht): inhalt (Element zwischen Text und Knoepfen), klasse (zusaetzliche Klasse der
 //       .sheet-karte); je Knopf name (data-knopf), aus (disabled), beiKlick(knopf) und bleibt (true: der Knopf ruft nur
-//       beiKlick, das Blatt bleibt offen). Der Fokus wandert ueber alle Knoepfe und [tabindex="0"] im Blatt.
+//       beiKlick, das Blatt bleibt offen). Tab wandert ueber alles Bedienbare im Blatt (tabHalte).
 //   schliesseSheet()   offenes Blatt mit abbrechen schliessen (app.js beim Screen-Wechsel)
 //   halteKnopf({ text, icon, dauer = 1000, beiAusloesen(), frage: { titel, text, ja, nein }, klasse, label, hinweis })
 //       -> { el, verlasse() }   Finger oder Maus halten: ein Ring fuellt sich in dauer ms, dann beiAusloesen(); frueher
@@ -214,6 +214,21 @@ export function schluckeFolgeKlick() {
   uhr = setTimeout(weg, 600);
 }
 
+// Tab-Halte eines Blatts in der Reihenfolge des Dokuments: was der Browser per Tab erreichen wuerde (tests/r38-tabfalle.test.mjs).
+// Eine Radiogruppe (gleicher Name im selben Formular) ist ein Halt: das gerade fokussierte, sonst das gewaehlte, sonst das
+// erste (rueckwaerts das letzte).
+const TABBAR = 'a[href], button, input, select, textarea, summary, [tabindex]';
+function tabHalte(karte, zurueck = false) {
+  const alle = [...karte.querySelectorAll(TABBAR)].filter((x) => x.tabIndex >= 0 && !x.matches(':disabled') && !x.closest('[inert]')
+    && x.getClientRects().length > 0 && getComputedStyle(x).visibility === 'visible' && (!x.checkVisibility || x.checkVisibility()));
+  const gruppe = (x) => alle.filter((y) => y.matches('input[type="radio"]') && y.name === x.name && y.form === x.form);
+  return alle.filter((x) => {
+    if (!x.matches('input[type="radio"]') || !x.name) return true;
+    const g = gruppe(x);
+    return x === (g.find((y) => y === document.activeElement) || g.find((y) => y.checked) || g[zurueck ? g.length - 1 : 0]);
+  });
+}
+
 // sperreMs: Knoepfe der Art "gefahr" nehmen erst so viele ms nach dem Oeffnen einen Tipp an und nie einen Doppeltipp
 // (detail > 1). Sonst landet der zweite Tipp eines Doppeltipps auf dem Knopf, der an derselben Stelle des naechsten Blatts sitzt.
 export function sheet({ titel = '', text = '', knoepfe = [{ text: 'OK', wert: true, art: 'primaer' }], abbrechen = null, inhalt = null,
@@ -257,7 +272,7 @@ export function sheet({ titel = '', text = '', knoepfe = [{ text: 'OK', wert: tr
         return;
       }
       if (e.key === 'Tab') {
-        const k = [...karte.querySelectorAll('button, [tabindex="0"]')].filter((b) => !b.disabled);
+        const k = tabHalte(karte, e.shiftKey);
         if (!k.length) return;
         const i = k.indexOf(document.activeElement);
         const naechster = e.shiftKey ? (i <= 0 ? k[k.length - 1] : k[i - 1]) : (i < 0 || i === k.length - 1 ? k[0] : k[i + 1]);
