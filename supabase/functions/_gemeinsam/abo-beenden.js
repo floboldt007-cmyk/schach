@@ -265,9 +265,9 @@ export function erklaerungText({ art, grund, name, tag, eingang, wirksam, pruefu
   // -1 s: ein Ende um Mitternacht gehoert zum Tag davor
   z.push(wirksam ? `Wirksam zum: ${datumText(wirksam - 1000)}` : 'Wirksam zum: Ende des laufenden Abrechnungszeitraums');
   if (pruefung) {
-    z.push(`Hinweis: ${art === 'ausserordentlich' ? 'Über die außerordentliche Kündigung' : 'Über den früheren Zeitpunkt'} entscheiden wir`
-      + ' und melden uns per E-Mail. Die Kündigung wirkt mindestens ordentlich zum frühestmöglichen Zeitpunkt'
-      + (wirksam ? `, also spätestens zum ${datumText(wirksam - 1000)}.` : '.'));
+    z.push(`Hinweis: ${art === 'ausserordentlich' ? 'Über die außerordentliche Kündigung' : weg === 'formular' ? 'Über den gewünschten Zeitpunkt' : 'Über den früheren Zeitpunkt'} entscheiden wir`
+      + ' und melden uns per E-Mail.' + (weg === 'formular' && tag && !wirksam ? '' : ' Die Kündigung wirkt mindestens ordentlich zum frühestmöglichen Zeitpunkt'
+      + (wirksam ? `, also spätestens zum ${datumText(wirksam - 1000)}.` : '.')));
   }
   return z.join('\n') + '\n';
 }
@@ -291,9 +291,6 @@ function mailKuendigung({ erklaerung, offen = false }) {
   };
 }
 
-async function kurzHash(text) {
-  return (await sha256hex(text)).slice(0, 16);
-}
 function mailWiderruf({ eingang, erstattet, altOffen = 0 }) {
   return {
     betreff: 'Eingangsbestätigung deines Widerrufs: Crownmate Premium',
@@ -394,10 +391,13 @@ async function kuendige(k, { uid, email, weg, eingabe, vorgang = null, mailFrei 
     const ende = periode(sub).ende;
     const bisher = Number(sub.cancel_at) || (sub.cancel_at_period_end ? ende : null);
     const neu = spaeter ? Number(p.get('cancel_at')) : ende;
-    if (sub.cancel_at_period_end || (bisher && !(neu < bisher))) { d = { ...sub, cancel_at: bisher }; log('abo-beenden formular schon_gekuendigt'); }
+    if (sub.cancel_at_period_end || (bisher && !(neu && neu < bisher))) { d = { ...sub, cancel_at: bisher }; log('abo-beenden formular schon_gekuendigt'); }
+    // Ein spaeterer Wunschtag ohne Anmeldung wird nie automatisch ausgefuehrt (Kaltreview W6/W7)
+    else if (ein.tag && (spaeter || !ende || ein.zeitpunkt > ende * 1000)) return { status: 0, hand: true };
   }
-  // Schluessel haengt an den Parametern: ein Doppelklick ist EINE Kuendigung, eine geaenderte Angabe ein neuer Aufruf
-  const schluessel = `crownmate-kuendigen-${z.zeile.abo}-${await kurzHash(p.toString())}`;
+  // Schluessel je gespeicherter Erklaerung (Kaltreview #354): Stripe merkt sich einen Key mindestens einen Tag. Hinge er
+  // nur an den Angaben, bekaeme eine Kuendigung nach einer Ruecknahme die alte Antwort, ohne zu wirken.
+  const schluessel = `crownmate-kuendigen-${z.zeile.abo}-v${id}`;
   let s = d ? { ok: true, daten: d } : await stripe(f, 'POST', `/subscriptions/${z.zeile.abo}`, p, rk, schluessel);
   if (!s.ok && s.wiederholen) s = await stripe(f, 'POST', `/subscriptions/${z.zeile.abo}`, p, rk, schluessel);
   if (!s.ok) {
@@ -407,8 +407,25 @@ async function kuendige(k, { uid, email, weg, eingabe, vorgang = null, mailFrei 
     log(`abo-beenden stripe ${s.status || 'netz'} ${s.code || '-'}`);
     return fehler(s.wiederholen ? 503 : 502, 'stripe');
   }
+  const gelesen = !!d;
   d = s.daten || {};
   if (d.customer !== z.zeile.kunde) { await abschliessen('fehlgeschlagen', null, false, null); log('abo-beenden fremdes_abo'); return fehler(409, 'kein_abo'); }
+  // Gegenlesen: "gekuendigt" nur melden, wenn der Stand bei Stripe es zeigt (nicht lesbar = nicht ausgefuehrt)
+  if (!gelesen) {
+    let g = await stripe(f, 'GET', `/subscriptions/${z.zeile.abo}`, null, rk);
+    if (!g.ok && g.wiederholen) g = await stripe(f, 'GET', `/subscriptions/${z.zeile.abo}`, null, rk);
+    d = g.ok && g.daten ? g.daten : {};
+    const c = Number(d.cancel_at);
+    const ende = periode(d).ende;
+    const steht = d.customer === z.zeile.kunde && (d.status === 'canceled'
+      || (spaeter ? c === Number(p.get('cancel_at')) : d.cancel_at_period_end === true || (c > 0 && ende && c <= ende)));
+    if (!steht) {
+      log(`abo-beenden kuendigung_nicht_bestaetigt ${g.ok ? 'stand' : g.status || 'netz'}`);
+      if (weg === 'formular') return { status: 0, hand: true };
+      await abschliessen('fehlgeschlagen', null, false, null);
+      return fehler(503, 'stripe');
+    }
+  }
   const bis = Number(d.cancel_at) || periode(d).ende;
   const wirksam = bis ? bis * 1000 : null;
   const erklaerung = erklaerungText({ art, grund, name: ein.name, tag: ein.tag, eingang: t, wirksam, pruefung, weg });
@@ -601,6 +618,12 @@ async function widerrufe(k, { uid, email }) {
   if (!del.ok && !(del.status === 404)) {
     log(`abo-beenden stripe widerruf ${del.status || 'netz'} ${del.code || '-'}`);
     return fehler(del.wiederholen ? 503 : 502, 'stripe');
+  }
+  // Nur "beendet" melden, wenn der Stand es zeigt (DELETE hat keinen Idempotency-Key, seine Antwort IST der Stand)
+  if (!(del.ok && del.daten && del.daten.status === 'canceled')) {
+    const g2 = await stripe(f, 'GET', `/subscriptions/${z.zeile.abo}`, null, rk);
+    const weg = g2.status === 404 || (g2.ok && g2.daten && ['canceled', 'incomplete_expired'].includes(g2.daten.status));
+    if (!weg) { log(`abo-beenden widerruf_nicht_bestaetigt ${g2.ok ? 'stand' : g2.status || 'netz'}`); return fehler(503, 'stripe'); }
   }
 
   let erstattet = betrag;

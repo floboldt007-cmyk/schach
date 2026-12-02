@@ -49,7 +49,7 @@ function netz(o = {}) {
     if (name) return ant(204);
     if (url === `${BASIS}/auth/v1/user`) return ant(200, { id: UID, email: MAIL, email_confirmed_at: '2026-01-01T00:00:00Z' });
     if (url.startsWith(`${BASIS}/rest/v1/abos?`)) {
-      return ant(200, [{ status: 'aktiv', abo_id: 'sub_Neu1', kunde_id: 'cus_P1', quelle: 'stripe', gueltig_bis: new Date(ENDE * 1000).toISOString() }]);
+      return ant(200, [{ status: 'aktiv', abo_id: 'sub_Neu1', kunde_id: 'cus_P1', quelle: 'stripe', gueltig_bis: new Date(s.bisDb || ENDE * 1000).toISOString() }]);
     }
     if (url.startsWith(`${BASIS}/rest/v1/abo_vorgaenge?`)) return ant(200, []);
     if (url.includes('/v1/subscriptions/')) {
@@ -68,6 +68,7 @@ function netz(o = {}) {
         if (s.nachPost) s.nachPost(s);
         return ant(200, neu);
       }
+      if (s.subEinmal) { const x = s.subEinmal; s.subEinmal = 0; return ant(x, {}); }
       if (s.subFehler) return ant(s.subFehler, {});
       return ant(200, sub);
     }
@@ -248,6 +249,12 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
     const w = netz({ ohnePeriode: true, cancelAt: START + 6 * 86400 });
     await form(w);
     pruefe('Q6-W5: neues Ende unbekannt, bisheriges vorhanden -> nichts an Stripe', posts(w) === 0 && w.s.cancelAt === START + 6 * 86400);
+    const vk = netz({ ohnePeriode: true });
+    await form(vk, { zeitpunkt: new Date(T0 + 5 * TAG_MS).toISOString().slice(0, 10) });
+    pruefe('Q6-W6: Periodenende unbekannt, auch frueher Wunschtag -> nichts an Stripe', posts(vk) === 0);
+    const st = netz({ bisDb: ENDE * 1000 + 400 * TAG_MS });
+    await form(st, { zeitpunkt: SPAET });
+    pruefe('Q6-W6: Laufzeit in der Datenbank veraltet -> Stripe-Periodenende zaehlt, nichts an Stripe', posts(st) === 0);
     const fr = netz();
     await form(fr, { zeitpunkt: new Date(T0 + 5 * TAG_MS).toISOString().slice(0, 10) });
     pruefe('Q6-W6: Wunschtag vor dem Periodenende -> weiter automatisch zum Periodenende', posts(fr) === 1 && fr.s.zumEnde);
@@ -311,6 +318,11 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
         && ab(n).join() === 'fehlgeschlagen' && n.mails().every((m) => !/danach wird nichts mehr abgebucht/.test(m.text))
         && !n.aufrufe.some((x) => x.url.endsWith('abo_link_verbrauchen')), { s: e.status, ab: ab(n), m: n.mails() });
     }
+  }
+  {
+    const n = netz({ nachPost: (s) => { s.subEinmal = 503; } });
+    const a = await n.lauf({ aktion: 'kuendigen' });
+    pruefe('Q6: Gegenlesen hakt einmal -> zweiter Versuch, ausgefuehrt', a.status === 200 && ab(n).join() === 'ausgefuehrt', a);
   }
   for (const [name, o, status] of [['DELETE 200 ohne Wirkung', { delOhneWirkung: 200 }, 503], ['DELETE 404, Abo laeuft aber', { delOhneWirkung: 404 }, 503],
     ['DELETE 200 leer, Gegenlesen zeigt canceled', { delLeer: true }, 200]]) {

@@ -244,7 +244,7 @@ const mails = (n) => zu(n, RESEND_API).map((a) => JSON.parse(a.body));
   const ez4 = await lauf(nz4, { aktion: 'kuendigen', email: 'zweit@example.invalid' });
   pruefe('Relais: vierte Zweitadress-Mail am Tag -> keine, Kontoadresse ja, Kuendigung 200', ez4.status === 200 && json(ez4).wirksam_zum
     && mails(nz4).length === 1 && mails(nz4)[0].to[0] === MAIL && nachweis(nz4)[0].p_bestaetigung_an === null
-    && zu(nz4, "api.stripe.com/v1/subscriptions/sub_Probe1").length === 1, mails(nz4).map((x) => x.to));
+    && zu(nz4, "api.stripe.com/v1/subscriptions/sub_Probe1").filter((a) => a.method === 'POST').length === 1, mails(nz4).map((x) => x.to));
   const n5b = netz({ rpc312k: 204, zweitHeute: [{ id: 1 }, { id: 2 }] });
   await lauf(n5b, { aktion: 'kuendigen', email: 'zweit@example.invalid' });
   pruefe('Relais: dritte Zweitadress-Mail am Tag geht noch raus', mails(n5b).length === 2);

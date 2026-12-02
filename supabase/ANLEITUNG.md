@@ -1094,7 +1094,7 @@ Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft. Reihenfolge:
    „succeeded“ noch scheitern (Auftrag steht dann schon auf `erledigt`): im Stripe-Dashboard regelmäßig nach
    gescheiterten Refunds sehen und von Hand nachzahlen. (f) Nicht
    ausgeführte Kündigungen (Bremse: einmal je Abo in 24 Stunden, nach Fehlschlag bis 3 Versuche, 100 je Stunde; Protokoll `formular_handpruefung`;
-   ein Fremder kann mit dem Formular diese Bremse auslösen, die Handprüfung ist dann der Weg; nicht lesbare Abos stehen als `fehlgeschlagen`)
+   ein Fremder kann mit dem Formular diese Bremse auslösen, die Handprüfung ist dann der Weg; nicht lesbare Abos, nicht bestätigte Kündigungen und Wunschtage nach dem Periodenende stehen als `fehlgeschlagen`)
    mindestens täglich nachsehen: `select * from public.abo_vorgaenge where stand in ('eingegangen', 'fehlgeschlagen',
    'ohne_vertrag') order by erstellt_am;`
 6. **Bereitstellen:** `npx supabase functions deploy abo-beenden --no-verify-jwt` (die Function prüft die Anmeldung
