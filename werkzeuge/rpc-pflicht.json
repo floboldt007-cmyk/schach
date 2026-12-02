@@ -18,6 +18,9 @@
     "daten-schema.sql": {
       "pflicht": "jetzt"
     },
+    "freunde-grenze-schema.sql": {
+      "pflicht": "jetzt"
+    },
     "freunde-schema.sql": {
       "pflicht": "jetzt"
     },
@@ -47,6 +50,9 @@
       "pflicht": "jetzt"
     },
     "liga-bild-schema.sql": {
+      "pflicht": "jetzt"
+    },
+    "namen-filter-schema.sql": {
       "pflicht": "jetzt"
     },
     "online-elo-schema.sql": {

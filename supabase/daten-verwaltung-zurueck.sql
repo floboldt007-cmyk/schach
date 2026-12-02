@@ -18,6 +18,7 @@ declare
   protokoll jsonb := '[]'::jsonb;
   abo jsonb := null;
   abo_ereignisse jsonb := '[]'::jsonb;
+  meldungen jsonb := '[]'::jsonb;
   werkstatt jsonb := jsonb_build_object('altersangabe', null, 'besitz', '[]'::jsonb, 'reservierungen', '[]'::jsonb,
     'edition_zustimmungen', '[]'::jsonb, 'sonderstuecke', '[]'::jsonb, 'edition_ereignisse', '[]'::jsonb);
   coach jsonb := jsonb_build_object('nutzung', '[]'::jsonb);
@@ -214,6 +215,15 @@ begin
                from public.postfach_briefe b where b.user_id = $1'
       into postfach using uid;
   end if;
+  -- Spieler melden (melden-schema.sql, T-012 Teil B): nur die SELBST abgegebenen Meldungen, mit dem Namen des Gemeldeten
+  -- von damals, ohne seine Konto-Kennung. Meldungen UEBER dieses Konto stehen bewusst nicht in der Auskunft: sie verrieten,
+  -- wer gemeldet hat (Rechte anderer, Art. 15 Abs. 4 DSGVO).
+  if to_regclass('public.meldungen') is not null then
+    execute 'select coalesce(jsonb_agg(jsonb_build_object(''grund'', m.grund, ''notiz'', m.notiz, ''gemeldeter_name'',
+               m.gemeldeter_name, ''partie'', m.partie, ''tag'', m.tag, ''am'', m.am, ''stand'', m.stand) order by m.am, m.id), ''[]''::jsonb)
+             from public.meldungen m where m.melder = $1'
+      into meldungen using uid;
+  end if;
   begin
     execute 'select coalesce(jsonb_agg(jsonb_build_object(''am'', e.created_at, ''aktion'', e.payload ->> ''action'',
                ''ip'', e.ip_address) order by e.created_at), ''[]''::jsonb)
@@ -273,6 +283,8 @@ begin
     'coach', coach,
     -- Schulmodus: geleitete Klassen mit Aufgaben, eigene Mitgliedschaften mit Fortschritt, Beitrittsversuche
     'schule', schule,
+    -- Spieler melden: selbst abgegebene Meldungen (leer ohne melden-schema.sql)
+    'meldungen', meldungen,
     -- Anmeldeprotokoll von Supabase (Zeitpunkt, Art, IP); null, wenn die Funktion es nicht lesen darf
     'anmeldeprotokoll', protokoll
   ) || werkstatt;

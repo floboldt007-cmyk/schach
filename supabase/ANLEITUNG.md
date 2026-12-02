@@ -629,6 +629,9 @@ dadurch nie ab, und beide Spieler bekommen weiter dieselben Rätsel.
 1. **SQL Editor** → den ganzen Inhalt von `supabase/raetsel-duell-gesehen-schema.sql` → **Run**. Die Datei kommt
    **nach** `raetsel-duell-schema.sql` und lässt sich gefahrlos zweimal einspielen.
    Sie bringt die Datenauskunft (`meine_daten`) gleich mit, `daten-schema.sql` muss nicht noch einmal laufen.
+   Die Fassung (Stand 02.12.2026) kennt Meldungen (#346), Postfach (#315) und gemerkte Rätsel. Sie ist zeichengleich mit
+   `daten-schema.sql` aus #346. Läuft danach eine ältere Fassung (z. B. eine Postfach-Datei ohne Meldungen), danach
+   `daten-schema.sql` noch einmal ausführen.
 2. Prüfen: den ganzen Inhalt von `supabase/raetsel-duell-gesehen-rls-test.sql` ausführen. Erwartung: kein `FEHLER:`,
    Ende mit `ROLLBACK`.
 
@@ -642,6 +645,7 @@ Konto (Löschung über `auth.users`) und stehen in der Datenauskunft unter `raet
 **Rückweg:** `supabase/raetsel-duell-gesehen-zurueck.sql` stellt `duell_anlegen` und `duell_beitreten` wortgleich
 wieder her und entfernt den Trigger und die neue Funktion. Die Tabelle `duell_gesehen` bleibt stehen (kein
 Datenverlust), wer sie wirklich entfernen will, steht als Befehl in der Datei.
+`daten-auskunft-zurueck.sql` bricht ab, solange Zeilen in der Tabelle liegen.
 
 ## Pionier-Titel für die ersten 100 Konten (Stand 01.11.2026)
 

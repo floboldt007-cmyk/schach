@@ -182,6 +182,20 @@ d = await auskunft(A);
 pruefe('nach dem Abbruch: die Auskunft nennt die Weltrangliste weiter', d && 'weltrang' in (d.kronen || {}), Object.keys(d?.kronen || {}).join());
 f = await lauf(db, 'weltrang-zurueck.sql', lies('supabase/weltrang-zurueck.sql'));
 pruefe('weltrang-zurueck.sql laeuft', f === null, f);
+// Gemerkte Raetsel (T-077), Postfach (T-029), Meldungen (#346): solange Zeilen da sind, bricht der Auskunft-Rueckweg ab
+for (const [tab, form, werte, teil] of [
+  ['duell_gesehen', 'user_id uuid, raetsel text, zuletzt_am timestamptz default now()', `(user_id, raetsel) values ('${A}', 'r-anna')`, (x) => x.raetsel_duell?.gesehen],
+  ['postfach_briefe', 'id uuid default gen_random_uuid(), user_id uuid, art text, erstellt_am timestamptz default now()', `(user_id, art) values ('${A}', 'begruessung')`, (x) => x.postfach],
+  ['meldungen', 'id bigserial, melder uuid, grund text, notiz text, gemeldeter_name text, partie uuid, tag date, am timestamptz default now(), stand text', `(melder, grund) values ('${A}', 'name')`, (x) => x.meldungen]]) {
+  f = await lauf(db, tab, `create table public.${tab} (${form}); insert into public.${tab} ${werte};`);
+  pruefe(`Tabelle ${tab} mit Zeile angelegt`, f === null, f);
+  d = await auskunft(A);
+  pruefe(`die Auskunft nennt ${tab}`, teil(d)?.length === 1, JSON.stringify(teil(d)));
+  f = await lauf(db, 'daten-auskunft-zurueck.sql', lies('supabase/daten-auskunft-zurueck.sql'));
+  pruefe(`daten-auskunft-zurueck.sql bricht ab, solange ${tab} Zeilen hat`, new RegExp('ZUERST ueber public.' + tab).test(f || ''), f);
+  f = await lauf(db, 'leeren', `delete from public.${tab};`);
+  pruefe(`${tab} geleert`, f === null, f);
+}
 f = await lauf(db, 'daten-auskunft-zurueck.sql', lies('supabase/daten-auskunft-zurueck.sql'));
 pruefe('nach weltrang-zurueck.sql laeuft daten-auskunft-zurueck.sql', f === null, f);
 d = await auskunft(A);

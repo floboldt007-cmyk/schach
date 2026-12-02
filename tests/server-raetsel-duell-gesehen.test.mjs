@@ -7,7 +7,7 @@
 // (npm install --no-save --ignore-scripts @electric-sql/pglite@0.5.11).
 //   node tests/server-raetsel-duell-gesehen.test.mjs
 //   GESEHEN_OHNE=1 node tests/server-raetsel-duell-gesehen.test.mjs   Neuerung gleich wieder zurueckgenommen (zeigt das Rot)
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -86,6 +86,13 @@ const vorher = await quelltexte();
   // T-029 (#315): dieselbe Fassung traegt den Postfach-Block, sonst nimmt diese Datei ihn beim Einspielen wieder heraus
   pruefe('meine_daten in daten-schema.sql nennt auch postfach_briefe (gleiche Fassung wie postfach-schema.sql)',
     !!daten && daten.includes("to_regclass('public.postfach_briefe')") && daten.includes("'postfach', postfach"));
+  // Spieler melden (#346): jede Kopie traegt alle drei Teile, die zuletzt eingespielte gewinnt. Bewusst alt: nur der Auskunft-Rueckweg
+  const kopien = readdirSync(path.join(WURZEL, 'supabase')).filter((x) => x.endsWith('.sql') && x !== 'daten-auskunft-zurueck.sql' && fnMeine(lies('supabase/' + x)));
+  pruefe('Kopien von meine_daten() gefunden', kopien.length >= 6, kopien.join());
+  for (const x of kopien) {
+    const fehlt = ['meldungen', 'postfach_briefe', 'duell_gesehen'].filter((t) => !fnMeine(lies('supabase/' + x)).includes(`to_regclass('public.${t}')`));
+    pruefe(`meine_daten() in ${x}: Meldungen, Postfach und gemerkte Raetsel`, fehlt.length === 0, fehlt.join());
+  }
   for (const d of [VORWAERTS, 'supabase/saison-schema.sql', 'supabase/weltrang-schema.sql']) {
     pruefe(`meine_daten in ${d} == daten-schema.sql, zeichengleich`, fnMeine(lies(d)) === daten);
   }
