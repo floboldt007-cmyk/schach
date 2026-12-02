@@ -20,7 +20,7 @@ registriereTexte('p-postfach', {
     'h.offline': 'Keine Verbindung. Lesen geht, abholen bitte später noch einmal versuchen.',
     'h.server': 'Das hat nicht geklappt. Dein Brief bleibt liegen, versuch es später noch einmal.',
     'h.abgemeldet': 'Bitte melde dich neu an.', 'h.premium': 'Dieses Geschenk gehört zu Premium.', 'h.weg': 'Diesen Brief gibt es nicht mehr.',
-    'h.geholt': 'Abgeholt. {name} gehört jetzt dir.', 'h.abgelegt': 'Abgelegt.', 'h.schon': 'Schon auf einem anderen Gerät abgeholt. Es gehört dir.',
+    'h.geholt': 'Abgeholt. {name} gehört jetzt dir.', 'h.abgelegt': 'Abgelegt.', 'h.schon': 'Schon abgeholt. Es gehört dir.',
     'h.getragen': 'Angelegt.', 'h.besitz': 'Abgeholt. Das Stück erscheint bei der nächsten Verbindung in deiner Sammlung.',
   },
   en: {
@@ -41,7 +41,7 @@ registriereTexte('p-postfach', {
     'h.offline': 'No connection. You can read, please collect again later.',
     'h.server': 'That did not work. Your letter stays here, please try again later.',
     'h.abgemeldet': 'Please sign in again.', 'h.premium': 'This gift belongs to Premium.', 'h.weg': 'This letter no longer exists.',
-    'h.geholt': 'Collected. {name} is now yours.', 'h.abgelegt': 'Put away.', 'h.schon': 'Already collected on another device. It is yours.',
+    'h.geholt': 'Collected. {name} is now yours.', 'h.abgelegt': 'Put away.', 'h.schon': 'Already collected. It is yours.',
     'h.getragen': 'Now in use.', 'h.besitz': 'Collected. It will appear in your collection once you are connected again.',
   },
 });

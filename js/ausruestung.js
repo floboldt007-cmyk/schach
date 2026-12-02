@@ -136,9 +136,11 @@ export function besitzQuelle(quelle) {
   if (quelle && typeof quelle.lies === 'function' && !QUELLEN.some((q) => q.name === quelle.name)) QUELLEN.push(quelle);
 }
 let ladung = 0;
+let geschrieben = 0;
 export async function ladeBesitz() {
   if (!sitzung()) return null;
-  // nur die zuletzt begonnene Ladung schreibt: eine aeltere (vor dem Abholen gestartet) naehme das Geschenk sonst wieder weg
+  // hat eine spaeter begonnene Ladung schon geschrieben, gilt die aeltere nicht mehr: sie naehme das Geschenk sonst wieder weg.
+  // Faellt die spaetere aus, bleibt die aeltere gueltig.
   const nr = ++ladung;
   try {
     const s = await aktiveSitzung();
@@ -154,7 +156,8 @@ export async function ladeBesitz() {
       if (!ids.includes(id)) ids.push(id);
     }
     const jetzt = sitzung();
-    if (!jetzt || userId(jetzt) !== uid || nr !== ladung) return null;
+    if (!jetzt || userId(jetzt) !== uid || nr < geschrieben) return null;
+    geschrieben = nr;
     const vorher = eigenerMerker();
     try { globalThis.localStorage.setItem(BESITZ_SCHLUESSEL, JSON.stringify({ konto: uid, ids })); } catch (e) { /* nur Komfort */ }
     // geaendert (neuer Kauf, abgeholtes Geschenk, erstattet): js/app.js wendet Brett und Figuren neu an und zeichnet neu

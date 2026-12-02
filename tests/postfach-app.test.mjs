@@ -85,7 +85,8 @@ async function seite({ geraet = PC, welt, angemeldet = true, einst = {}, hash = 
   }, { sp: { [P + 'modul:start']: { v: 1, gesehen: '2026-11-01' }, [P + 'hinweis-installieren']: '1',
     [P + 'einstellungen']: { klang: false, sprache: 'de', spracheGewaehlt: true, ...einst } }, sitzung: angemeldet ? SITZUNG : null });
   const s = await k.newPage();
-  s.on('pageerror', (e) => fehler.push(e.message));
+  // WebKit meldet jede hier absichtlich abgebrochene Serveranfrage (offline, Neuladen) als Seitenfehler
+  s.on('pageerror', (e) => { if (!/supabase\.co\/.* due to access control checks\.$/.test(e.message)) fehler.push(e.message); });
   await s.goto(HOST + 'index.html?test' + hash);
   await s.waitForSelector('.screen', { timeout: 30000 });
   await s.waitForTimeout(1500);
@@ -262,6 +263,93 @@ for (const [g, geraet] of [['PC', PC], ['iPhone 13', IPHONE]]) {
   await s.waitForSelector('.pf-buehne', { timeout: 8000 });
   const text = await s.locator('.postfach-screen').innerText();
   pruefe('320 px englisch: nichts ragt heraus, keine deutschen Reste', (([a, b]) => a <= b + 1)(await breit(s)) && !/Brief|Abholen|Postfach|p-postfach/.test(text) && /Mailbox/.test(text), text);
+  await k.close();
+}
+
+// ---------- 7) Nachbesserungen Kaltreview (E7) ----------
+// W1: laeuft noch eine Ladung des alten Kontos, bekommt das neue Konto seine eigene; W2: aeltere Besitz-Antwort; W4: unbekannter Kauf
+{
+  const welt = { briefe: kopie([GRUSS]), besitz: [{ produkt_id: 'gibt-es-nicht', status: 'aktiv' }, { produkt_id: 'lagune', status: 'aktiv' }] };
+  const { k, s } = await seite({ welt });
+  const e = await s.evaluate(async (zweitSitzung) => {
+    const p = await import('./js/postfach.js'), a = await import('./js/ausruestung.js');
+    const json = (d) => ({ ok: true, status: 200, json: async () => d });
+    const briefe = JSON.parse(localStorage.getItem(p.POSTFACH_SCHLUESSEL)).briefe.map((b) => b.stueckId);
+    const lager = [];
+    a.setzeBesitzFetch((u) => (/postfach_briefe/.test(u) ? Promise.resolve(json([])) : new Promise((r) => lager.push(r))));
+    const bis = async (n) => { while (lager.length < n) await new Promise((r) => setTimeout(r, 10)); };
+    const alt = a.ladeBesitz(); await bis(1);
+    const neu = a.ladeBesitz(); await bis(2);
+    lager[1]({ ok: false, status: 500, json: async () => ({}) }); await neu;
+    lager[0](json([{ produkt_id: 'lagune', status: 'aktiv' }, { produkt_id: 'sandstein', status: 'aktiv' }])); await alt;
+    const nachAusfall = a.besitzt('sandstein');
+    const alt2 = a.ladeBesitz(); await bis(3);
+    const neu2 = a.ladeBesitz(); await bis(4);
+    lager[3](json([{ produkt_id: 'lagune', status: 'aktiv' }])); await neu2;
+    lager[2](json([{ produkt_id: 'sandstein', status: 'aktiv' }])); await alt2;
+    const nachNeuerer = [a.besitzt('lagune'), a.besitzt('sandstein')];
+    a.setzeBesitzFetch(null);
+    let n = 0; const tor = [];
+    p.setzePostfachFetch((u) => { if (!/postfach_briefe/.test(u)) return Promise.resolve(json([])); n++; return new Promise((r) => tor.push(() => r(json([])))); });
+    const l1 = p.ladePostfach(); while (n < 1) await new Promise((r) => setTimeout(r, 10));
+    const gleich = p.ladePostfach() === l1;
+    localStorage.setItem('schach-arena:konto:sitzung', JSON.stringify(zweitSitzung));
+    const l2 = p.ladePostfach(); await new Promise((r) => setTimeout(r, 300));
+    const anfragen = n; tor.forEach((f) => f()); await Promise.all([l1, l2]);
+    const konto = JSON.parse(localStorage.getItem(p.POSTFACH_SCHLUESSEL)).konto;
+    p.setzePostfachFetch(null);
+    return { briefe, nachAusfall, nachNeuerer, gleich, anfragen, konto };
+  }, { ...SITZUNG, access_token: token(UID.replace(/^0/, '1')), user: { id: UID.replace(/^0/, '1') } });
+  pruefe('unbekannter Kauf wird kein Brief, bekannter schon', e.briefe.includes('lagune') && !e.briefe.includes('gibt-es-nicht'), e.briefe);
+  pruefe('Besitz: faellt die neuere Ladung aus, gilt die aeltere', e.nachAusfall === true, e);
+  pruefe('Besitz: hat die neuere geschrieben, gilt die aeltere nicht mehr', e.nachNeuerer.join() === 'true,false', e.nachNeuerer);
+  pruefe('Kontowechsel: das neue Konto laedt selbst', e.gleich && e.anfragen === 2 && e.konto === UID.replace(/^0/, '1'), e);
+  await k.close();
+}
+{
+  const welt = { status: 500, briefe: kopie([GRUSS]), besitz: [] };
+  const { k, s } = await seite({ welt });
+  const vorher = welt.gelesen; welt.status = 0;
+  await s.evaluate(() => { location.hash = '#ich'; });
+  await s.waitForTimeout(800);
+  pruefe('nach einem Fehler wird beim naechsten Seitenwechsel neu gefragt', welt.gelesen > vorher, [vorher, welt.gelesen]);
+  const jetzt = welt.gelesen;
+  await s.evaluate(() => { location.hash = '#heim'; });
+  await s.waitForTimeout(800);
+  pruefe('nach Erfolg hoechstens eine Anfrage je Minute', await eingang(s).count() === 1 && welt.gelesen - jetzt <= 1, [jetzt, welt.gelesen]);
+  await k.close();
+}
+for (const sprache of ['de', 'en']) for (const [width, height] of [[320, 568], [320, 800], [375, 667], [390, 800], [1280, 800]]) {
+  const welt = { briefe: kopie([GRUSS, AUFSTIEG, PREMIUM]), besitz: [] };
+  const { k, s } = await seite({ welt, geraet: { viewport: { width, height } }, einst: { sprache }, hash: '#postfach' });
+  await s.waitForSelector('.pf-stapel button', { timeout: 8000 });
+  await s.locator('.pf-stapel button[data-art="begruessung"]').click();
+  await s.evaluate(() => document.fonts.ready);
+  const lage = () => s.evaluate(() => { const r = document.querySelector('.pf-rumpf'); const leiste = document.querySelector('.reiter-leiste, .reiterleiste, nav.reiter-nav');
+    return { stapel: Math.round(document.querySelector('.pf-stapel').getBoundingClientRect().top + r.scrollTop), zuHoch: r.scrollHeight - r.clientHeight,
+      unten: Math.round(Math.max(...[...document.querySelectorAll('.pf-kurz')].map((x) => x.getBoundingClientRect().bottom))), eng: [...document.querySelectorAll('.pf-kurz')].filter((x) => x.scrollWidth > x.clientWidth + 1).length }; });
+  const a = await lage();
+  await s.locator('.pf-abholen').click();
+  await s.waitForFunction(() => document.querySelector('.pf-hinweis').textContent, null, { timeout: 8000 });
+  await s.waitForTimeout(700);
+  const b = await lage();
+  pruefe(`${sprache} ${width}x${height}: Meldung nach dem Abholen verschiebt nichts`, a.stapel === b.stapel, [a, b]);
+  if (height >= 800) pruefe(`${sprache} ${width}x${height}: Beschriftung im Stapel ohne Scrollen ganz zu sehen`, a.zuHoch <= 0 && b.zuHoch <= 0 && !a.eng, [a, b]);
+  pruefe(`${sprache} ${width}x${height}: Meldung passt in ihren Platz`, await s.evaluate(() => { const h = document.querySelector('.pf-hinweis'); return h.scrollHeight <= h.clientHeight + 1; }));
+  await bild(s, `e7-${sprache}-${width}x${height}`);
+  await k.close();
+}
+// "schon abgeholt" behauptet kein anderes Geraet (dasselbe Geraet mit verlorener Antwort sieht genauso aus)
+{
+  const welt = { briefe: kopie([GRUSS]), besitz: [] };
+  const { k, s } = await seite({ welt, hash: '#postfach' });
+  await s.waitForSelector('.pf-abholen', { timeout: 8000 });
+  welt.briefe[0].abgeholt_am = '2026-12-02T17:00:00Z';
+  await s.locator('.pf-abholen').click();
+  await s.waitForSelector('.pf-tragen', { timeout: 8000 });
+  await s.waitForTimeout(300);
+  const text = await s.locator('.pf-hinweis').innerText();
+  pruefe('schon abgeholt: neutral', text === 'Schon abgeholt. Es gehört dir.', text);
   await k.close();
 }
 

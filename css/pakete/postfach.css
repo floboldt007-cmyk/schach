@@ -46,7 +46,7 @@
 .pf-buehne :is(.pf-gold, .pf-still):focus-visible { outline-color: var(--auf-nacht); }
 .pf-stand { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; color: var(--auf-nacht); font-size: 15px; }
 .pf-stand .ico { width: 20px; height: 20px; }
-.pf-hinweis { margin: 0; min-height: 20px; text-align: center; color: var(--text-2); font-size: 14px; }
+.pf-hinweis { margin: 0; min-height: 21px; line-height: 1.5; text-align: center; color: var(--text-2); font-size: 14px; }
 .pf-stapel { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
 .pf-stapel button { position: relative; min-width: 72px; padding: 4px; border: 0; border-radius: 12px; background: transparent; color: var(--text); font: inherit;
   display: grid; justify-items: center; gap: 4px; cursor: pointer; }
@@ -71,8 +71,14 @@
   .pf-siegel img { width: 24px; height: 24px; }
   .pf-buehne h2 { margin-bottom: 12px; font-size: 22px; }
   .pf-bild { width: min(60vw, 20vh); margin-bottom: 12px; }
-  .pf-satz { margin-bottom: 12px; }
-  .pf-hinweis { min-height: 0; }
+  .pf-satz { margin-bottom: 8px; }
+  .pf-hinweis { min-height: 42px; }
+}
+/* Niedriges Fenster: auch die Beschriftung im Stapel ohne Scrollen */
+@media (min-width: 521px) and (max-height: 880px) {
+  .pf-siegel { width: 40px; height: 40px; margin-bottom: 8px; }
+  .pf-siegel img { width: 24px; height: 24px; }
+  .pf-bild { width: max(112px, 17vh); }
 }
 @keyframes pf-schweben { 0%, 100% { transform: none; } 50% { transform: translateY(-6px); } }
 @media (prefers-reduced-motion: reduce) { .pf-bild { animation: none; } }

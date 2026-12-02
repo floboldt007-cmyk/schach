@@ -18,7 +18,7 @@
 //   Ereignis 'schach:postfach' am window, wenn sich der Stand geaendert hat. setzePostfachFetch(fn) nur fuer Tests.
 import { SUPABASE_URL, SUPABASE_KEY } from './konto-config.js';
 import { sitzung, aktiveSitzung, userId } from './konto.js';
-import { besitzQuelle, besitzt, ladeBesitz } from './ausruestung.js';
+import { besitzQuelle, besitzt, ladeBesitz, stueck } from './ausruestung.js';
 import { premiumStand } from './abo.js';
 
 export const POSTFACH_SCHLUESSEL = 'schach-arena:konto:postfach';
@@ -41,7 +41,8 @@ function brief(z) {
     stufe: Number.isInteger(inhalt.stufe) ? inhalt.stufe : null, liga: typeof inhalt.liga === 'string' ? inhalt.liga : null,
     am: typeof z.erstellt_am === 'string' ? z.erstellt_am : '', geholt: !!z.abgeholt_am };
 }
-const kaufBrief = (z) => (z && z.status === 'aktiv' && typeof z.produkt_id === 'string'
+// ein Kauf, den diese App-Version nicht kennt, waere ein Brief ohne Namen und Bild
+const kaufBrief = (z) => (z && z.status === 'aktiv' && stueck(z.produkt_id)
   ? { id: 'kauf-' + z.produkt_id, art: 'kauf', stueckId: z.produkt_id, stueckArt: null, premium: false, stufe: null, liga: null,
     am: typeof z.erworben_am === 'string' ? z.erworben_am : '', geholt: true } : null);
 
@@ -78,11 +79,15 @@ export function postfachStand() {
   return { briefe, neu: briefe.filter(istOffen).length };
 }
 
-let laeuft = null;
+let laeuft = null;   // { konto, p }: ein Kontowechsel bekommt seine eigene Ladung
 let abgeholt = 0;   // zaehlt Abholungen: eine Antwort von davor zeigte den Brief sonst wieder als neu
 export function ladePostfach() {
-  if (!laeuft) laeuft = lade().finally(() => { laeuft = null; });
-  return laeuft;
+  const konto = ichId();
+  if (laeuft && laeuft.konto === konto) return laeuft.p;
+  const dies = { konto };
+  laeuft = dies;
+  dies.p = lade().finally(() => { if (laeuft === dies) laeuft = null; });
+  return dies.p;
 }
 async function lade() {
   const konto = ichId();

@@ -43,9 +43,11 @@ let zuletzt = 0;
 let zuletztFuer = '';
 function frischeAuf(konto) {
   if (Date.now() - zuletzt < 60000 && konto === zuletztFuer) return;
-  zuletzt = Date.now();
-  zuletztFuer = konto;
-  ladePostfach().catch(() => {});
+  ladePostfach().then((e) => {
+    if (e !== 'ok' && e !== 'fehlt') return;   // nach einem Fehler fragt der naechste Seitenwechsel neu
+    zuletzt = Date.now();
+    zuletztFuer = konto;
+  }).catch(() => {});
 }
 function eingang(bau, app) {
   const [el, male] = bau();
