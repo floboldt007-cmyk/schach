@@ -188,7 +188,7 @@
   Dabei löschen wir sofort alles, was in unserer Datenbank zu deinem Konto gehört: Konto und Anmeldedaten (auch die
   Verknüpfung mit Google oder Apple), Benutzername, Freundschaften, Anfragen, Einladungscode und Wochenwertung, Cloud-Spielstand,
   geteilte Partien und Nutzungsdaten sowie das Anmeldeprotokoll und das Protokoll der Verwaltung, außerdem alles, was die Abschnitte unten nennen
-  (Visitenkarte, Liga, Seasons, Weltrangliste, Rätsel-Duelle, Online-Partien, Schulmodus), der Stand deines Abos (Abschnitt 7) und die Zähler
+  (Visitenkarte, Liga, Seasons, Weltrangliste, Postfach, Rätsel-Duelle, Online-Partien, Schulmodus), der Stand deines Abos (Abschnitt 7) und die Zähler
   des Coachs (Abschnitt 8).
   Ausnahme beim Abo: Technische Zahlungsereignisse von Stripe (Abschnitt 7) bleiben ohne deine Konto-Kennung, aber mit der
   Stripe-Kundennummer stehen, bis sie nach Ablauf von 90 Tagen beim nächsten eingehenden Zahlungsereignis gelöscht werden. Ein laufendes Abo endet mit dem Konto nicht; kündige
@@ -232,7 +232,7 @@
     höchstens zählen); dafür gibt es keine eigenen Zähler,</li>
     <li>je Woche deine Gruppe (Woche, Stufe), deine Kronen in dieser Woche und den Zeitpunkt deines Beitritts. In eine Gruppe
     kommst du erst mit der ersten Krone der Woche,</li>
-    <li>die Belohnung für deinen Platz am Wochenende (Woche, Stufe, Platz, Art und Menge) und ob sie schon gutgeschrieben ist,</li>
+    <li>die Belohnung für deinen Platz am Ende einer Woche (Woche, Stufe, Platz, Art und Menge) und ob sie schon gutgeschrieben ist,</li>
     <li>während der Gegnersuche: dass du suchst, seit wann, mit welcher Bedenkzeit und deine Spielstärke (Elo), damit ein ähnlich starker Gegner
     gefunden wird. Findet sich kein Mensch, erhältst du
     einen Beleg für eine Partie gegen den KI-Gegner.</li>
@@ -304,6 +304,24 @@
   (siehe „Wo und durch wen“), wird mit deinem Konto gelöscht und ist in „Meine Daten herunterladen“ enthalten.</p>
 
   <!-- Etappe B (Raetsel-Duell), Stand 14.11.2026: Pruefung durch eine fachkundige Person steht aus -->
+  <!-- Postfach (T-029), Stand 02.12.2026, gilt erst zusammen mit supabase/postfach-schema.sql. Quellen: RECHTS-BELEG in
+       .code-guardian-rechtsbelege.md. Pruefung durch eine fachkundige Person steht aus. -->
+  <h3>Postfach (Briefe und Begrüßungsgeschenk)</h3>
+  <p>Mit Konto legt der Server dir Briefe in ein Postfach in der App: sobald du ein Profil mit Benutzernamen hast, einmal einen
+  Begrüßungsbrief mit einem Brett als Geschenk und je Liga und Stufe höchstens einen Brief, wenn du am Ende einer Woche
+  aufsteigst und dafür ein Banner bekommst (siehe „Liga mit Kronen und Wochen-Gruppen“). Je Brief speichern wir die Zuordnung zu deinem
+  Konto, eine eigene Kennung, die Art des Briefs, bei einem Aufstieg Liga, Stufe und Woche, beim Begrüßungsbrief das Brett
+  (Kennung und Art), bei einem Aufstieg nur die Art „Banner“ (das Banner selbst kommt aus der Liga, nicht aus dem Brief), ob der Brief das Premium-Abo voraussetzt, und wann er entstanden ist und du ihn abgeholt hast. Holst
+  du das Brett ab, ist der Begrüßungsbrief zugleich der Nachweis, dass es dir gehört. Freie Texte und Nachrichten anderer Nutzer
+  enthält das Postfach nicht, und es dient nicht der Werbung.</p>
+  <p><b>Wer was sieht:</b> Deine Briefe siehst nur du, andere Nutzer haben darauf keinen Zugriff. Diese Daten sind
+  erforderlich, um dir deine Belohnungen zu zeigen, das Brett genau einmal auszugeben und es deinem Konto zuzuordnen (Art. 6 Abs. 1
+  lit. b DSGVO). Sie liegen wie dein Konto bei Supabase in Frankfurt (siehe „Wo und durch wen“). Scheitert das Anlegen
+  eines Briefs, steht deine Konto-Kennung mit der technischen Fehlermeldung in den Server-Protokollen (Frist oben unter
+  „Rechtsgrundlage und Dauer“).</p>
+  <p>Briefe verfallen nicht: Sie bleiben gespeichert, bis du dein Konto löschst, und werden dann zusammen mit dem
+  Brett automatisch mitgelöscht. Unter „Meine Daten herunterladen“ erhältst du alle deine Briefe mit.</p>
+
   <h3>Rätsel-Duell</h3>
   <p>Im Rätsel-Duell lösen zwei Spieler drei Minuten lang dieselben Schach-Rätsel. Mit Konto speichern wir je Duell die
   Art (gewertet, unter Freunden oder gegen die KI), die Konto-Kennungen beider Spieler, bei einem Duell unter Freunden den
