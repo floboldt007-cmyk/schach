@@ -242,6 +242,7 @@ export async function laufTests(pruefe, PGlite) {
     const a = await w.zurueck(token, { stripeMs: 40, tor: async (n, url, opt, ph) => { if (ph === 'vor' && istPost(url, opt)) { await pause(200); spaet = true; } } });
     const l = await eine("select art, bis > clock_timestamp() + interval '60 seconds' haelt from public.abo_laeufe");
     pruefe('Ausgang unbekannt: 503, die Sperre bleibt bis zu ihrem Ende', a.status === 503 && l.art === 'ruecknahme' && l.haelt, { a, l });
+    pruefe('Ausgang unbekannt: die Ruecknahme steht als Pruefauftrag, nicht nur im Protokoll', (await w.vorgaenge())[0].pruefgrund === 'ruecknahme_laeuft', await w.vorgaenge());
     const k1 = await w.lauf({ aktion: 'kuendigen' });
     const vk = (await w.vorgaenge())[1] || {};
     pruefe('Ausgang unbekannt: solange wartet eine neue Kuendigung (gespeichert, Pruefauftrag, Mail, kein Versprechen)',
@@ -287,12 +288,13 @@ export async function laufTests(pruefe, PGlite) {
           let b = null;
           let erreicht = false;
           let aus = '';
-          const a = await p.a(w, { tor: async (nr, url, opt, ph) => {
+          // Abgelaufen heisst: es ist Zeit vergangen, auch fuer die Schreibfrist nach der letzten Pruefung
+          const a = await p.a(w, { schreibMs: abgelaufen ? 60 : undefined, tor: async (nr, url, opt, ph) => {
             if (nr !== stelle || ph !== phase || erreicht) return;
             erreicht = true;
             aus = `${opt.method} ${url.replace(/^https:\/\/[^/]+/, '').slice(0, 60)}`;
             if (abgelaufen && istPost(url, opt) && phase === 'vor') { b = 'rest'; return; }
-            if (abgelaufen) await ablaufen();
+            if (abgelaufen) { await ablaufen(); if (/_(pruefen|gilt)$/.test(url)) await pause(90); }
             b = await p.b(w);
           } });
           if (!erreicht) break;

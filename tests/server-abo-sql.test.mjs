@@ -332,7 +332,8 @@ do $$ declare u text; v bigint; z record; n int; begin
   perform public.abo_erstattung_erledigt('sub_W1', 're_W1');
   if exists (select 1 from public.abo_erstattung_offen('c3333333-3333-4333-8333-333333333333')) then raise exception 'FEHLER: erledigte Erstattung noch offen'; end if;
   v := public.abo_kuendigung_eingang('c3333333-3333-4333-8333-333333333333', 'angemeldet', 'sub_W1', 'ordentlich', null, null, null, null, false, 'Erklaerung vorlaeufig');
-  perform public.abo_kuendigung_abschliessen(v, 'ausgefuehrt', now() + interval '20 days', true, 'Erklaerung endgueltig');
+  if public.abo_kuendigung_abschliessen(v, 'ausgefuehrt', now() + interval '20 days', true, 'Erklaerung endgueltig', gen_random_uuid()) then raise exception 'FEHLER: Abschluss ohne gueltige Laufkennung'; end if;
+  perform public.abo_kuendigung_abschliessen(v, 'ausgefuehrt', now() + interval '20 days', true, 'Erklaerung endgueltig', public.abo_lauf_nehmen('sub_W1', 'kuendigung'));
   if not exists (select 1 from public.abo_vorgaenge where id = v and stand = 'ausgefuehrt' and mail_gesendet and erklaerung = 'Erklaerung endgueltig') then
     raise exception 'FEHLER: Kuendigung nicht abgeschlossen'; end if;
   select * into z from public.abo_formular_eingang('codex@example.invalid', 'Erika Probe', 'ordentlich', null, null, 'Formular-Erklaerung');
@@ -744,20 +745,24 @@ do $$ declare z record; g record; begin
   ${EIN}
   if not ${ANLEGEN('a')} then raise exception 'FEHLER P6a: anlegen'; end if;
   if (select ablauf from public.abo_ruecknahmen) > now() + interval '14 days 1 second' then raise exception 'FEHLER P6a: laenger als 14 Tage'; end if;
-  perform public.abo_kuendigung_abschliessen(z.vorgang, 'ausgefuehrt', now() + interval '20 days', true, null);
+  if not public.abo_kuendigung_abschliessen(z.vorgang, 'ausgefuehrt', now() + interval '20 days', true, null, public.abo_lauf_nehmen(z.abo_id, 'kuendigung')) then raise exception 'FEHLER P6: ausgefuehrt'; end if;
+  delete from public.abo_laeufe;
   if (select x.grund from public.abo_ruecknahme_greifen(${H('b')}) x) <> 'ungueltig' then raise exception 'FEHLER P6a: fremder Hash'; end if;
   select * into g from public.abo_ruecknahme_greifen(${H('a')});
   if g.grund <> 'ok' or g.vorgang <> z.vorgang or g.abo_id <> 'sub_P1' or g.gesetzt <> 1700 then raise exception 'FEHLER P6a: greifen %', g; end if;
   if (select x.grund from public.abo_ruecknahme_greifen(${H('a')}) x) <> 'laeuft' then raise exception 'FEHLER P6a: gleichzeitig'; end if;
-  update public.abo_ruecknahmen set lauf_bis = now() - interval '1 second';
-  if not public.abo_ruecknahme_abschliessen(${H('a')}) then raise exception 'FEHLER P6a: abschliessen'; end if;
+  if public.abo_ruecknahme_abschliessen(${H('a')}, gen_random_uuid()) <> 'abgelaufen' then raise exception 'FEHLER P6a: fremde Laufkennung'; end if;
+  if public.abo_ruecknahme_abschliessen(${H('a')}, g.lauf) <> 'fertig' or public.abo_ruecknahme_abschliessen(${H('a')}, g.lauf) <> 'schon_fertig' then raise exception 'FEHLER P6a: abschliessen'; end if;
   if (select v.stand from public.abo_vorgaenge v where v.id = z.vorgang) <> 'zurueckgenommen' then raise exception 'FEHLER P6a: stand'; end if;
   if (select x.grund from public.abo_ruecknahme_greifen(${H('a')}) x) <> 'benutzt' then raise exception 'FEHLER P6a: einmalig'; end if;
   ${EIN}
   if z.ausfuehren then raise exception 'FEHLER P6a: nach der Ruecknahme sofort wieder automatisch kuendbar (Pingpong)'; end if;
   if has_table_privilege('anon', 'public.abo_ruecknahmen', 'select') or has_table_privilege('authenticated', 'public.abo_ruecknahmen', 'select')
-    or has_function_privilege('anon', 'public.abo_ruecknahme_greifen(text)', 'execute') or has_function_privilege('authenticated', 'public.abo_ruecknahme_abschliessen(text)', 'execute')
+    or has_function_privilege('anon', 'public.abo_ruecknahme_greifen(text)', 'execute') or has_function_privilege('authenticated', 'public.abo_ruecknahme_abschliessen(text, uuid)', 'execute')
     or has_function_privilege('anon', 'public.abo_ruecknahme_anlegen(text, bigint, bigint, bigint, bigint)', 'execute')
+    or has_table_privilege('anon', 'public.abo_laeufe', 'select') or has_table_privilege('authenticated', 'public.abo_laeufe', 'select')
+    or exists (select 1 from pg_proc p cross join unnest(array['anon', 'authenticated']) b where p.proname in ('abo_lauf_nehmen', 'abo_lauf_gilt', 'abo_lauf_freigeben',
+      'abo_vorgang_pruefen', 'abo_ruecknahme_pruefen', 'abo_ruecknahme_grund', 'abo_kuendigung_abschliessen') and has_function_privilege(b, p.oid, 'execute'))
     or not has_function_privilege('service_role', 'public.abo_ruecknahme_greifen(text)', 'execute') then raise exception 'FEHLER P6a: Rechte'; end if;
 end $$;`);
     pruefe('P6: Ruecknahme einmalig, begrenzt, nur Service-Rolle, kein Pingpong', r.ok, r.info);
@@ -765,12 +770,13 @@ end $$;`);
 do $$ declare z record; n bigint; begin
   ${EIN}
   perform ${ANLEGEN('c')};
-  perform public.abo_kuendigung_abschliessen(z.vorgang, 'ausgefuehrt', now() + interval '20 days', true, null);
+  if not public.abo_kuendigung_abschliessen(z.vorgang, 'ausgefuehrt', now() + interval '20 days', true, null, public.abo_lauf_nehmen(z.abo_id, 'kuendigung')) then raise exception 'FEHLER P6: ausgefuehrt'; end if;
+  delete from public.abo_laeufe;
   perform public.abo_ruecknahme_greifen(${H('c')});
   n := public.abo_kuendigung_eingang('c3333333-3333-4333-8333-333333333333', 'angemeldet', 'sub_P2', 'ordentlich', null, null, null, null, false, 'x');
-  if public.abo_ruecknahme_abschliessen(${H('c')}) then raise exception 'FEHLER P6b: spaetere Erklaerung uebergangen'; end if;
+  if public.abo_ruecknahme_abschliessen(${H('c')}, (select lauf from public.abo_laeufe)) <> 'konflikt' then raise exception 'FEHLER P6b: spaetere Erklaerung uebergangen'; end if;
   if (select v.stand from public.abo_vorgaenge v where v.id = z.vorgang) <> 'ausgefuehrt' then raise exception 'FEHLER P6b: trotzdem zurueckgenommen'; end if;
-  update public.abo_ruecknahmen set lauf_bis = null;
+  delete from public.abo_laeufe;
   if (select x.grund from public.abo_ruecknahme_greifen(${H('c')}) x) <> 'neuer' then raise exception 'FEHLER P6b: spaetere angemeldete Kuendigung'; end if;
   delete from public.abo_vorgaenge where id = n;
   update public.abo_ruecknahmen set ablauf = now() - interval '1 second';
@@ -784,7 +790,7 @@ end $$;`);
     pruefe('P6: nie eine spaetere oder angemeldete Kuendigung, Ablauf, Periodenende', r2.ok, r2.info);
     const weg = await fall('P6c', `${lies('supabase/abo-codex334-zurueck.sql')}
 do $$ begin
-  if to_regclass('public.abo_ruecknahmen') is not null or exists (select 1 from pg_proc where proname like 'abo\\_ruecknahme\\_%') then raise exception 'FEHLER P6c: Rueckweg laesst Reste'; end if;
+  if to_regclass('public.abo_ruecknahmen') is not null or exists (select 1 from pg_proc where proname ~ '^abo_(ruecknahme_|lauf_|vorgang_pruefen)') or to_regclass('public.abo_laeufe') is not null then raise exception 'FEHLER P6c: Rueckweg laesst Reste'; end if;
 end $$;`);
     pruefe('P6: Rueckweg entfernt Tabelle und Funktionen der Ruecknahme', weg.ok, weg.info);
     pruefe('P6: Schema legt die Ruecknahme an', /create table if not exists public\.abo_ruecknahmen/.test(lies('supabase/abo-codex334-schema.sql')));
@@ -828,8 +834,8 @@ end $$;`);
     // Befund 5: Anleitung nennt die passende Serverfassung aller drei Functions
     const anl = lies('supabase/ANLEITUNG.md');
     for (const [name, text] of [['Kopf der Datei', kopf], ['ANLEITUNG.md', anl.slice(anl.indexOf('5b. **'), anl.indexOf('6. **Bereitstellen:** `npx supabase functions deploy abo-beenden'))]]) {
-      pruefe(`R3-5: ${name} nennt fuer den Rueckweg Commit und alle drei Functions`, /8aa982dfdf8c4ffb88f53189b79594255e5493f9/.test(text)
-        && ['stripe-webhook', 'abo-kasse', 'abo-beenden'].every((x) => text.includes(`functions deploy ${x}`)));
+      pruefe(`R3-5: ${name} nennt fuer den Rueckweg Commit, Webhook, Kasse und den Rueckweg-Modus von abo-beenden (8eb2bf68 Befund 5)`, /8aa982dfdf8c4ffb88f53189b79594255e5493f9/.test(text)
+        && ['stripe-webhook', 'abo-kasse'].every((x) => text.includes(`functions deploy ${x}`)) && text.includes('secrets set ABO_RUECKWEG=1') && !text.includes('functions deploy abo-beenden'));
     }
     pruefe('R3-2: ANLEITUNG verlangt vor jeder Handerstattung die Sperre und nennt das Restfenster', /abo_erstattung_von_hand\('<abo_id>'\)/.test(anl) && /Restfenster/.test(anl));
   }
@@ -904,6 +910,10 @@ end $$;`);
     !z1.fehler && !z2.fehler && weg.letzte === '{"ok":true}' && !neu1.fehler && !neu2.fehler && !test.fehler,
     z1.fehler || z2.fehler || weg.letzte || neu1.fehler || neu2.fehler || test.fehler);
 }
+
+// Codex 8eb2bf68: Laeufe desselben Abos gegen die echte SQL (eigene Datenbank)
+const { laufTests } = await import('./server-abo-lauf.mjs');
+await laufTests((n, gut, info) => pruefe(n, gut, info === undefined ? undefined : JSON.stringify(info).slice(0, 1500)), PGlite);
 
 console.log(`\n${ok}/${gesamt} bestanden`);
 process.exit(ok === gesamt ? 0 : 1);

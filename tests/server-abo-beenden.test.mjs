@@ -57,6 +57,9 @@ function netz(o = {}) {
     if (url === `${BASIS}/rest/v1/rpc/abo_vorgang_eintragen`) return antwort(204, null);
     if (url === `${BASIS}/rest/v1/rpc/abo_kuendigung_eintragen`) return antwort(s.rpc312k ?? 404, null);
     // abo-codex334-schema.sql: Erklaerung erst sichern, dann abschliessen (Codex #351 Punkt 10: ohne sie kein 200)
+    if (url === `${BASIS}/rest/v1/rpc/abo_lauf_nehmen`) return antwort(200, '3f0c1a52-7b1d-4c8e-9a64-1d2e3f405162');
+    if (url === `${BASIS}/rest/v1/rpc/abo_lauf_gilt`) return antwort(200, true);
+    if (/abo_lauf_freigeben$|abo_vorgang_pruefen$/.test(url)) return antwort(204, null);
     if (url === `${BASIS}/rest/v1/rpc/abo_kuendigung_eingang`) return antwort(s.eingang ?? 200, 7);
     if (url === `${BASIS}/rest/v1/rpc/abo_kuendigung_abschliessen`) return antwort(204, null);
     if (url === `${BASIS}/rest/v1/rpc/abo_erstattung_vormerken`) return antwort(200, []);
@@ -90,7 +93,9 @@ const rpcDaten = (n, name) => zu(n, `/rpc/${name}`).map((a) => JSON.parse(a.body
 // Nachweis einer ausgefuehrten Kuendigung = Eingang (Angaben) + Abschluss (Wirksamkeit, Mail, endgueltige Erklaerung)
 const nachweis = (n) => {
   const ein = rpcDaten(n, 'abo_kuendigung_eingang');
-  return rpcDaten(n, 'abo_kuendigung_abschliessen').filter((a) => a.p_stand === 'ausgefuehrt')
+  // Der Mailvermerk kommt als eigener Aufruf nach dem Abschluss (8eb2bf68 Befund 12)
+  const alle = rpcDaten(n, 'abo_kuendigung_abschliessen');
+  return alle.map((a, i) => ({ ...a, p_mail: a.p_mail || (alle[i + 1] && alle[i + 1].p_stand === null ? alle[i + 1].p_mail : false) })).filter((a) => a.p_stand === 'ausgefuehrt')
     .map((a, i) => ({ ...ein[i], p_art: 'kuendigung', p_wirksam: a.p_wirksam, p_mail: a.p_mail, p_erklaerung: a.p_erklaerung }));
 };
 const mails = (n) => zu(n, RESEND_API).map((a) => JSON.parse(a.body));
@@ -120,7 +125,7 @@ const mails = (n) => zu(n, RESEND_API).map((a) => JSON.parse(a.body));
   const n = netz();
   const e = await lauf(n, { aktion: 'kuendigen' });
   const d = json(e);
-  const st = zu(n, 'api.stripe.com/v1/subscriptions/sub_Probe1')[0];
+  const st = zu(n, 'api.stripe.com/v1/subscriptions/sub_Probe1').find((a) => a.method === 'POST');
   pruefe('kuendigen: 200, wirksam zum Periodenende, Mail raus', e.status === 200 && d.art === 'kuendigung'
     && d.wirksam_zum === new Date(ENDE_S * 1000).toISOString() && d.mail === true, d);
   pruefe('kuendigen: Stripe cancel_at_period_end per POST mit Idempotency-Key', st && st.method === 'POST'
@@ -193,10 +198,10 @@ const mails = (n) => zu(n, RESEND_API).map((a) => JSON.parse(a.body));
   const m = mails(n);
   pruefe('312k Mail: an die eingetragene UND die Kontoadresse, beide mit der vollen Erklaerung', m.length === 2
     && m.map((x) => x.to[0]).sort().join() === [MAIL, 'zweit@example.invalid'].sort().join() && m.every((x) => x.text.includes(erk.trim())), m.map((x) => x.to));
-  const k = zu(n, 'api.stripe.com/v1/subscriptions/sub_Probe1')[0];
+  const k = zu(n, 'api.stripe.com/v1/subscriptions/sub_Probe1').find((a) => a.method === 'POST');
   const kp = new URLSearchParams(k.body);
   pruefe('312k Stripe: Notiz mit Art und Grund, Idempotency-Key haengt am Vorgang', /ausserordentlich: Umzug/.test(kp.get('cancellation_details[comment]') || '')
-    && /^crownmate-kuendigen-sub_Probe1-v\d+$/.test(k.headers['Idempotency-Key']));
+    && /^crownmate-kuendigen-sub_Probe1-v\d+-l[0-9a-f-]{36}$/.test(k.headers['Idempotency-Key']));
   const r = nachweis(n)[0];
   pruefe('312k Nachweis: neue RPC mit allen Angaben und der Erklaerung, alte RPC nicht', r && r.p_user === UID && r.p_weg === 'angemeldet'
     && r.p_kuendigung_art === 'ausserordentlich' && r.p_grund === 'Umzug' && r.p_name === 'Erika Probe' && r.p_wunsch_zum === null
@@ -231,7 +236,7 @@ const mails = (n) => zu(n, RESEND_API).map((a) => JSON.parse(a.body));
   const anZweit = mails(nl).find((x) => x.to[0] === 'zweit@example.invalid');
   pruefe('Erklaerung, Seite, Nachweis und Stripe-Notiz mit dem Grund im Original', (dl.erklaerung || '').includes(`Grund: ${LINKS}`)
     && nachweis(nl)[0].p_grund === LINKS && nachweis(nl)[0].p_erklaerung === dl.erklaerung
-    && (new URLSearchParams(zu(nl, 'api.stripe.com/v1/subscriptions/sub_Probe1')[0].body).get('cancellation_details[comment]') || '').includes('https://boese.example/a'), dl.erklaerung);
+    && (new URLSearchParams(zu(nl, 'api.stripe.com/v1/subscriptions/sub_Probe1').find((a) => a.method === 'POST').body).get('cancellation_details[comment]') || '').includes('https://boese.example/a'), dl.erklaerung);
   pruefe('Kontoadress-Mail: volle Erklaerung mit Link (der Kunde selbst, kein Relais)', !!anKonto && anKonto.text.includes(`Grund: ${LINKS}`));
   pruefe('Relais: Zweitadress-Mail ohne jeden Link, sonst gleich', !!anZweit && !/boese|https?:|www\./i.test(anZweit.text + anZweit.subject)
     && anZweit.text.includes(`Grund: ${ohneLinks(LINKS)}`) && anZweit.subject === anKonto.subject, anZweit && anZweit.text);
@@ -262,7 +267,7 @@ const mails = (n) => zu(n, RESEND_API).map((a) => JSON.parse(a.body));
   const tag = new Date(tagMs).toISOString().slice(0, 10);
   const n4 = netz({ rpc312k: 204, kuendigen: { status: 200, daten: { ...SUB, cancel_at: Math.floor(Date.parse(tag + 'T23:00:00Z') / 1000) } } });
   const d4 = json(await lauf(n4, { aktion: 'kuendigen', zeitpunkt: tag }));
-  pruefe('312k Wunschtag spaeter: cancel_at an Stripe, wunsch_zum im Nachweis, Tag in der Erklaerung', new URLSearchParams(zu(n4, 'sub_Probe1')[0].body).has('cancel_at')
+  pruefe('312k Wunschtag spaeter: cancel_at an Stripe, wunsch_zum im Nachweis, Tag in der Erklaerung', new URLSearchParams(zu(n4, "sub_Probe1").find((a) => a.method === "POST").body).has('cancel_at')
     && nachweis(n4)[0].p_wunsch_zum === tag && d4.pruefung === false
     && (d4.erklaerung || '').includes(datumText(Date.parse(tag + 'T12:00:00Z'))), d4);
 

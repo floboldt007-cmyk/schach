@@ -38,6 +38,9 @@ function netz(o = {}) {
       return ant(200, [{ vorgang: s.vorgang++, user_id: s.treffer ? UID : null, email: s.treffer ? MAIL : null, mail_frei: s.treffer && s.mailFrei, ausfuehren: s.treffer && (typeof s.ausfuehren === 'function' ? s.ausfuehren() : s.ausfuehren !== false) }]);
     }
     if (name === 'abo_link_anlegen') return ant(200, s.linkTreffer);
+    if (name === 'abo_lauf_nehmen') return ant(200, s.besetzt ? null : '3f0c1a52-7b1d-4c8e-9a64-1d2e3f405162');
+    if (name === 'abo_lauf_gilt') return ant(200, s.gilt !== false);
+    if (name === 'abo_kuendigung_abschliessen' && d.p_stand === 'ausgefuehrt' && s.abschlussNein) return ant(200, false);
     if (name === 'abo_kuendigung_eingang') return ant(200, s.vorgang++);
     if (name === 'abo_link_pruefen') return ant(200, [{ user_id: UID, email: MAIL }]);
     if (name === 'abo_widerruf_eingang') {
@@ -69,13 +72,14 @@ function netz(o = {}) {
     if (name === 'abo_ruecknahme_greifen') {
       const r = s.ruecknahme;
       const grund = s.ruecknahmeGrund || (!r || r.hash !== d.p_hash ? 'ungueltig' : r.benutzt ? 'benutzt' : 'ok');
-      return ant(200, [grund === 'ok' ? { grund, vorgang: r.vorgang, user_id: UID, abo_id: r.abo || 'sub_Neu1', ende: r.ende, gesetzt: r.gesetzt, vorher: r.vorher } : { grund }]);
+      return ant(200, [grund === 'ok' ? { grund, vorgang: r.vorgang, user_id: UID, abo_id: r.abo || 'sub_Neu1', ende: r.ende, gesetzt: r.gesetzt, vorher: r.vorher, lauf: '3f0c1a52-7b1d-4c8e-9a64-1d2e3f405162' } : { grund }]);
     }
+    if (name === 'abo_ruecknahme_pruefen') return ant(200, s.darf || 'ok');
     if (name === 'abo_ruecknahme_abschliessen') {
       if (s.abschlussFehler) { s.abschlussFehler--; return ant(503, {}); }
-      if (s.inzwischenNeuer) return ant(200, false);
+      if (s.inzwischenNeuer) return ant(200, 'konflikt');
       s.ruecknahme.benutzt = true;
-      return ant(200, true);
+      return ant(200, 'fertig');
     }
     if (name) return ant(204);
     if (url === `${BASIS}/auth/v1/user`) return ant(200, { id: UID, email: MAIL, email_confirmed_at: '2026-01-01T00:00:00Z' });
@@ -173,7 +177,7 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
     { anon: true, hintergrund: (p) => aufgaben.push(p) });
   await Promise.all(aufgaben);
   const text = n.mails()[0] && n.mails()[0].text;
-  const gespeichert = n.aufrufe.filter((x) => x.url.endsWith('abo_kuendigung_abschliessen')).map((x) => JSON.parse(x.body).p_erklaerung).pop();
+  const gespeichert = n.aufrufe.filter((x) => x.url.endsWith('abo_kuendigung_abschliessen') && JSON.parse(x.body).p_stand !== null).map((x) => JSON.parse(x.body).p_erklaerung).pop();
   pruefe('P6: Formular-Mail an die Kontoadresse traegt keine Links aus dem Freitext, Seite und Nachweis bleiben woertlich',
     text && !/boese\.example/.test(text) && /boese\.example\/probe/.test(json(a).erklaerung) && /boese\.example\/probe/.test(gespeichert), text);
 }
@@ -256,7 +260,7 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
     return a;
   };
   const posts = (n) => n.aufrufe.filter((x) => x.url.includes('/v1/subscriptions/') && x.methode === 'POST').length;
-  const abschluss = (n) => n.aufrufe.filter((x) => x.url.endsWith('abo_kuendigung_abschliessen')).map((x) => JSON.parse(x.body)).pop() || {};
+  const abschluss = (n) => n.aufrufe.filter((x) => x.url.endsWith('abo_kuendigung_abschliessen') && JSON.parse(x.body).p_stand !== null).map((x) => JSON.parse(x.body)).pop() || {};
   for (const [name, stand, daten] of [['zum Periodenende gekuendigt, spaeterer Wunschtag', { zumEnde: true, cancelAt: ENDE }, { zeitpunkt: SPAET }],
     ['nur cancel_at_period_end gesetzt (cancel_at leer)', { zumEnde: true }, { zeitpunkt: SPAET }],
     ['frueheres cancel_at, Formular zum Periodenende', { cancelAt: ENDE - 86400 }, {}], ['gleiches Ende', { cancelAt: ENDE }, {}]]) {
@@ -330,7 +334,7 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
       return a;
     },
   };
-  const ab = (n) => n.aufrufe.filter((x) => x.url.endsWith('abo_kuendigung_abschliessen')).map((x) => JSON.parse(x.body).p_stand);
+  const ab = (n) => n.aufrufe.filter((x) => x.url.endsWith('abo_kuendigung_abschliessen') && JSON.parse(x.body).p_stand !== null).map((x) => JSON.parse(x.body).p_stand);
   const keys = (n) => [...n.s.keys.keys()];
   for (const [weg, g] of Object.entries(WEGE)) {
     let n = netz();
@@ -410,7 +414,7 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
   const auf = [];
   await n.lauf({ aktion: 'formular_kuendigen', email: MAIL }, { anon: true, hintergrund: (x) => auf.push(x) });
   await Promise.all(auf);
-  const st = n.aufrufe.filter((x) => x.url.endsWith('abo_kuendigung_abschliessen')).map((x) => JSON.parse(x.body).p_stand);
+  const st = n.aufrufe.filter((x) => x.url.endsWith('abo_kuendigung_abschliessen') && JSON.parse(x.body).p_stand !== null).map((x) => JSON.parse(x.body).p_stand);
   pruefe('Q7-W9: Handpruefung, nichts an Stripe', st.join() === 'fehlgeschlagen' && n.s.keys.size === 0 && /von Hand/.test(n.mails()[0].text), st);
 }
 // Q7 W10: zwei Kuendigungen in derselben Minute haben verschiedene Mail-Keys
@@ -485,7 +489,7 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
   {
     const n = netz();
     const a = await n.lauf(W, SPAET);
-    pruefe('R3-1: nie erklaert, nach Fristende -> weiter 409, nichts gespeichert, nichts beendet', a.status === 409 && json(a).fehler === 'frist_vorbei' && n.s.widerrufe.length === 0 && n.s.subStatus === 'active');
+    pruefe('R3-1: nie erklaert, nach Fristende -> weiter 409, nichts beendet, der Eingang bleibt als Nachweis (8eb2bf68 Auflage)', a.status === 409 && json(a).fehler === 'frist_vorbei' && n.aufrufe.some((x) => x.url.endsWith('abo_vorgang_pruefen') && JSON.parse(x.body).p_grund === 'frist_vorbei' && JSON.parse(x.body).p_fehlt) && n.s.subStatus === 'active');
     const zu = netz({ widerrufe: [{ id: 3, abo_id: 'sub_Neu1', erstattet_cent: null, erstellt_am: new Date(SPAET.jetzt - 3600000).toISOString(), stand: 'eingegangen' }] });
     pruefe('R3-1: gespeichert, aber Eingang erst nach der Frist -> 409', (await zu.lauf(W, SPAET)).status === 409 && zu.s.subStatus === 'active');
     const les = netz({ lesenFehler: true });
@@ -612,7 +616,7 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
     const n = netz({ inzwischenNeuer: true });
     await warten(n);
     const a = await n.lauf(R, { anon: true });
-    pruefe('P6: neue Erklaerung WAEHREND der Ruecknahme -> Kuendigung wieder gesetzt, 409, nichts als zurueckgenommen gemeldet', a.status === 409 && n.s.zumEnde === true, a);
+    pruefe('P6: neue Erklaerung WAEHREND der Ruecknahme -> 409, nichts wird von selbst wieder gesetzt (8eb2bf68 Befund 10)', a.status === 409 && n.s.zumEnde === false, a);
   }
   for (const [grund, status, code] of [['ungueltig', 410, 'ruecknahme_ungueltig'], ['benutzt', 410, 'ruecknahme_ungueltig'], ['zu_spaet', 410, 'ruecknahme_zu_spaet'], ['neuer', 409, 'ruecknahme_neuer'], ['laeuft', 503, 'server'], ['quatsch', 503, 'server']]) {
     const n = netz();
@@ -650,6 +654,24 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
     await warten(l);
     l.s.subFehler = 503;
     pruefe('P6: Stripe nicht lesbar -> 503, nichts geaendert', (await l.lauf(R, { anon: true })).status === 503 && l.s.zumEnde);
+  }
+  {
+    // unlesbare Antwort der letzten Pruefung -> kein POST
+    const n = netz();
+    await warten(n);
+    n.s.darf = 'abgelaufen';
+    const a = await n.lauf(R, { anon: true });
+    pruefe('8eb-10: Laufkennung vor dem POST abgelaufen -> 503, nichts geaendert', a.status === 503 && n.s.zumEnde, a);
+  }
+  for (const [name, o] of [['Laufkennung vor dem POST abgelaufen', { gilt: false }], ['Abschluss lehnt die Laufkennung ab', { abschlussNein: true }], ['anderer Lauf haelt das Abo', { besetzt: true }]]) {
+    const n = netz(o);
+    const a = await n.lauf({ aktion: 'kuendigen' }, { warte: async () => {} });
+    const p = n.aufrufe.some((x) => x.url.endsWith('abo_vorgang_pruefen') && JSON.parse(x.body).p_fehlt === false);
+    pruefe(`8eb-10: kuendigen, ${name} -> nur gespeichert, kein Versprechen, Pruefauftrag`, a.status === 200 && json(a).hand === true && json(a).wirksam_zum === null && p
+      && (o.abschlussNein || !n.s.zumEnde), a);
+    const l = netz(o);
+    await l.lauf({ aktion: 'link_kuendigen', token: 'a'.repeat(64) }, { anon: true, warte: async () => {} });
+    pruefe(`8eb-10: Link, ${name} -> der Link bleibt gueltig`, !l.aufrufe.some((x) => x.url.endsWith('abo_link_verbrauchen')));
   }
   {
     const n = netz({ cancelAt: ENDE + 40 * 86400, gekuendigtAm: START + 50 });

@@ -304,7 +304,7 @@ async function nodeTeil() {
     const { kuendigenAusAdresse } = await import('../js/pakete/abo/index.js');
     const kd = readFileSync(new URL('../js/pakete/abo/kuendigen.js', import.meta.url), 'utf8');
     pruefe('Q5 W4: Texte zu Handpruefung und offener Erstattung in beiden Sprachen und in der Seite benutzt',
-      ['b.erstattungPruefen', 'b.erstattungOffen'].every((x) => DE[x] && EN[x] && DE[x] !== EN[x] && kd.includes(`A('${x}')`)));
+      ['b.erstattungPruefen', 'b.erstattungOffen', 'b.okHand'].every((x) => DE[x] && EN[x] && DE[x] !== EN[x] && kd.includes(`A('${x}'`)) && [DE, EN].every((s) => s['b.erstattungPruefen'].includes('{datum}')));
     pruefe('Pflichtwoerter: "Verträge hier kündigen", "jetzt kündigen", "Vertrag widerrufen", "Widerruf bestätigen"',
       WORTE.kuendigen === 'Verträge hier kündigen' && WORTE.jetzt === 'jetzt kündigen' && WORTE.widerrufen === 'Vertrag widerrufen' && WORTE.bestaetigen === 'Widerruf bestätigen', WORTE);
     pruefe('Texte (Deutsch) fuehren die Pflichtwoerter zeichengenau', DE.kuendigenKnopf === WORTE.kuendigen && DE.jetztKnopf === WORTE.jetzt
@@ -865,11 +865,14 @@ async function browserTeil(browser) {
     pruefe('Widerruf: Titel "Vertrag widerrufen", Knopf "Widerruf bestätigen", fuenf Angaben, Trainer-Blatt zu',
       b.titel === 'Vertrag widerrufen' && b.knoepfe[0] === 'Widerruf bestätigen' && b.angaben === 5 && !b.trainerOffen, b);
     // Q5 W4: Handpruefung ehrlich anzeigen, auch ohne Mail
-    srv.beenden = { art: 'widerruf', eingang: new Date().toISOString(), erstattet_cent: null, mail: false, handpruefung: true };
+    // 8eb2bf68 Befund 8: die Frist zaehlt ab dem gespeicherten Eingang (hier vor drei Tagen), nicht ab heute
+    const wEin = Date.now() - 3 * 86400000;
+    const wFrist = new Date(wEin); wFrist.setDate(wFrist.getDate() + 14);
+    srv.beenden = { art: 'widerruf', eingang: new Date(wEin).toISOString(), erstattet_cent: null, mail: false, handpruefung: true };
     await seite.click('.beenden-knoepfe [data-beenden="los"]');
     await seite.waitForFunction(() => /Widerrufen am/.test(document.querySelector('.beenden-stand')?.textContent || ''), null, { timeout: 5000 }).catch(() => {});
     const wStand = await seite.locator('.beenden-stand').innerText();
-    pruefe('Widerruf mit Handpruefung: Seite sagt es, kein Betrag, Hinweis auf fehlende Mail', /Deine Erstattung prüfen wir noch/.test(wStand) && !/ € /.test(wStand) && /Bildschirmfoto/.test(wStand), wStand);
+    pruefe('Widerruf mit Handpruefung: Seite sagt es, kein Betrag, Hinweis auf fehlende Mail', /Deine Erstattung prüfen wir noch/.test(wStand) && wStand.includes(wFrist.toLocaleDateString('de-DE')) && !/ € /.test(wStand) && /Bildschirmfoto/.test(wStand), wStand);
     const wPasst = await seite.evaluate(() => { const k = document.querySelector('.beenden-karte'); return k.scrollWidth <= k.clientWidth; });
     pruefe('Widerruf mit Handpruefung: Text passt in die Breite', wPasst);
     await bild(seite, 'abo-widerruf-handpruefung');

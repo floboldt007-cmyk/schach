@@ -32,6 +32,7 @@ Deno.serve(async (anfrage: Request): Promise<Response> => {
       RESEND_API_KEY: Deno.env.get('RESEND_API_KEY') ?? '',
       ABO_MAIL_ABSENDER: Deno.env.get('ABO_MAIL_ABSENDER') ?? '',
       ABO_RUECKKEHR: Deno.env.get('ABO_RUECKKEHR') ?? '',
+      ABO_RUECKWEG: Deno.env.get('ABO_RUECKWEG') ?? '',
     },
     // Nur Kennungen und Statuszahlen ins Protokoll, nie Nutzer, E-Mail, Token oder Schluessel.
     // hintergrund (Codex #351): Formular und Link anfordern antworten sofort, Stripe und Mail laufen nach der Antwort,

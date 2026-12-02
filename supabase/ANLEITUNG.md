@@ -1072,10 +1072,12 @@ Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft. Reihenfolge:
    als Hülle). Die Datei ist wiederholbar und bricht ohne Änderung ab (`ABO_STRIPE_BESTAND`), wenn Stripe-Daten
    ohne ihren Zustand da sind (auch nach dem Rückweg).
    Rückweg: `abo-codex334-zurueck.sql`, danach `abo-schema.sql` und `abo-beenden-schema.sql` erneut, **dann die passende
-   Serverfassung** (Commit `8aa982dfdf8c4ffb88f53189b79594255e5493f9`, im eigenen Arbeitsbaum):
-   `npx supabase functions deploy stripe-webhook --no-verify-jwt`, `npx supabase functions deploy abo-beenden --no-verify-jwt`
-   und erst zum Weiterverkaufen `npx supabase functions deploy abo-kasse`. Ohne sie antworten Kündigen und Widerrufen mit 503.
-   Angefangene Widerrufe (`stand = 'eingegangen'`) danach von Hand erledigen, Erstattungen frühestens nach 15 Minuten. Der Rückweg
+   Serverfassung** (Commit `8aa982dfdf8c4ffb88f53189b79594255e5493f9`, im eigenen Arbeitsbaum) für
+   `npx supabase functions deploy stripe-webhook --no-verify-jwt` und erst zum Weiterverkaufen `npx supabase functions deploy abo-kasse`.
+   `abo-beenden` bleibt in der **aktuellen** Fassung und wird umgeschaltet: `npx supabase secrets set ABO_RUECKWEG=1`
+   (zurück: `npx supabase secrets unset ABO_RUECKWEG`). Dann wird jede Kündigung (auch das Formular ohne Anmeldung) und jeder Widerruf
+   nur gespeichert und per Mail an `ABO_MAIL_ABSENDER` gemeldet (höchstens 20 Meldungen je Stunde). Ohne den Schalter antworten beide mit 503.
+   Alle Vorgänge mit `stand = 'eingegangen'` mindestens täglich von Hand bei Stripe ausführen und dem Kunden bestätigen, Erstattungen frühestens nach 15 Minuten. Der Rückweg
    sichert offene Erstattungen, Zahlungen und Streitfälle vorher selbst in `abo_rueckweg_sicherung` (wird nie gelöscht;
    offene Erstattungen danach von Hand in Stripe erstatten, Abfrage im Kopf der Datei).
    **Neu bei der Kasse:** Vor jeder Bezahlseite fragt sie Stripe nach allen Abos des Kunden (`status=all`, alle
@@ -1106,13 +1108,21 @@ Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft. Reihenfolge:
    ausgeführte Kündigungen (Bremse: einmal je Abo in 24 Stunden, nach Fehlschlag bis 3 Versuche je Stunde, 100 je Stunde insgesamt, getrennt für „nächster Termin“, Wunschtag bis und Wunschtag nach dem Periodenende; Protokoll `formular_handpruefung`;
    ein Fremder kann mit dem Formular diese Bremse auslösen, die Handprüfung ist dann der Weg; nicht lesbare Abos, nicht bestätigte Kündigungen und Wunschtage nach dem Periodenende stehen als `fehlgeschlagen`)
    mindestens täglich nachsehen: `select * from public.abo_vorgaenge where stand in ('eingegangen', 'fehlgeschlagen',
-   'ohne_vertrag') order by erstellt_am;`
+   'ohne_vertrag') or pruefgrund is not null or (stand = 'ausgefuehrt' and not mail_gesendet) order by erstellt_am;`
+   (die letzte Bedingung: ausgeführt, aber die Bestätigungsmail ging nicht raus). `pruefgrund` sagt, was zu tun ist: `lauf_besetzt`,
+   `lauf_abgelaufen`, `lauf_fehlt`, `stripe_unlesbar`, `ausgang_unbekannt`: Kündigung nur gespeichert, **bei Stripe nachsehen und
+   kündigen** (es gibt keinen Wiederholer); Gründe mit `ruecknahme_`: die Kündigung kann bei Stripe schon weg sein, Stand mit der
+   jüngsten Erklärung vergleichen; `frist_vorbei`, `kein_abo`: abgelehnt, Nachweis mit Eingangszeit. Erledigt:
+   `update public.abo_vorgaenge set pruefgrund = null where id = <id>;`
+   **Sperre je Abo (`abo_laeufe`):** Kündigen, Rücknehmen und das Beenden beim Widerruf schreiben nie gleichzeitig bei Stripe. Ist der
+   Ausgang eines Aufrufs unbekannt, hält die Sperre bis zu zwei Minuten. **Restfenster:** Was Stripe erst nach Abbruch (10 s) und
+   nach Ablauf der Sperre ausführt, lässt sich nicht zurückholen; Stripe kennt keine Bedingung am Aufruf.
    **Kündigung ohne Anmeldung (P6, entschieden 02.12.2026, rechtlich ungeprüft):** wirkt zum Ende der bezahlten Zeit. Die Mail
    ans Konto trägt „Das war ich nicht, rückgängig machen“ (Tabelle `abo_ruecknahmen`, nur Hash, einmal, höchstens 14 Tage und bis
    zum Periodenende; die Seite nimmt erst per Knopf zurück). Gibt es zum Abo irgendeine spätere Erklärung oder einen anderen
    Stand bei Stripe, tut der Link nichts (`ruecknahme_neuer`), dann prüft Flo von Hand. `stand = 'zurueckgenommen'`: 24 Stunden lang
-   kündigt das Formular dieses Abo nicht automatisch, neue Anträge kommen in die Handprüfung. Steht im Protokoll
-   `ruecknahme_neuer … handpruefung`, kam eine Kündigung genau dazwischen und ließ sich nicht wieder setzen: bei Stripe kündigen.
+   kündigt das Formular dieses Abo nicht automatisch, neue Anträge kommen in die Handprüfung (egal mit welchem
+   Wunschtermin). Die Rücknahme stellt nie etwas wieder her; kommt eine Erklärung genau dazwischen, steht `pruefgrund`.
 6. **Bereitstellen:** `npx supabase functions deploy abo-beenden --no-verify-jwt` (die Function prüft die Anmeldung
    selbst, weil der Link-Weg ohne Anmeldung funktionieren muss).
 7. **Im Testmodus ausprobieren:** Testabo abschließen, „Vertrag widerrufen“ (Erstattung im Stripe-Dashboard sichtbar,

@@ -695,7 +695,78 @@ alter table public.abo_vorgaenge add constraint abo_vorgaenge_stand
   check (stand is null or stand in ('eingegangen', 'ausgefuehrt', 'fehlgeschlagen', 'ohne_vertrag', 'zurueckgenommen'));
 alter table public.abo_vorgaenge drop constraint if exists abo_vorgaenge_weg;
 alter table public.abo_vorgaenge add constraint abo_vorgaenge_weg check (weg in ('angemeldet', 'link', 'formular'));
+-- Pruefauftrag fuer Flo (Codex 8eb2bf68): warum dieser Vorgang von Hand anzusehen ist, oder warum er nicht ausgefuehrt wurde
+alter table public.abo_vorgaenge add column if not exists pruefgrund text;
 create index if not exists abo_vorgaenge_formular on public.abo_vorgaenge (lower(bestaetigung_an), erstellt_am) where weg = 'formular';
+
+-- ---------------------------------------------------------------------------
+-- Sperre je Abo (Codex 8eb2bf68, Befunde 9, 10, 12, 13): Kuendigen, Ruecknehmen und das Beenden beim Widerruf desselben Abos
+-- schreiben nie gleichzeitig bei Stripe. Jeder Lauf hat eine Kennung; wer sie verloren hat, schreibt nichts mehr.
+-- Ist der Ausgang eines Stripe-POST unbekannt, gibt abo-beenden.js die Sperre NICHT frei: sie haelt bis 'bis', danach
+-- nimmt sie der naechste Lauf (und liest zuerst den Stand bei Stripe).
+-- ---------------------------------------------------------------------------
+create table if not exists public.abo_laeufe (
+  abo_id text primary key,
+  lauf uuid not null,
+  art text not null,
+  bis timestamptz not null,
+  constraint abo_laeufe_art check (art in ('kuendigung', 'ruecknahme', 'widerruf'))
+);
+alter table public.abo_laeufe enable row level security;
+revoke all on table public.abo_laeufe from anon, authenticated, public;
+grant select on table public.abo_laeufe to service_role;
+
+-- Laufkennung, oder null: ein anderer Lauf haelt das Abo
+create or replace function public.abo_lauf_nehmen(p_abo text, p_art text)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v uuid := gen_random_uuid();
+begin
+  insert into public.abo_laeufe as l (abo_id, lauf, art, bis) values (p_abo, v, p_art, clock_timestamp() + interval '2 minutes')
+    on conflict (abo_id) do update set lauf = excluded.lauf, art = excluded.art, bis = excluded.bis
+    where l.bis <= clock_timestamp();
+  return case when found then v end;
+end;
+$$;
+
+-- Haelt dieser Lauf das Abo noch mindestens p_sekunden? Sperrt die Zeile bis zum Ende der Transaktion (Abschluss).
+create or replace function public.abo_lauf_gilt(p_abo text, p_lauf uuid, p_sekunden integer)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform 1 from public.abo_laeufe l where l.abo_id = p_abo and l.lauf = p_lauf
+    and l.bis > clock_timestamp() + make_interval(secs => p_sekunden) for update;
+  return found;
+end;
+$$;
+
+create or replace function public.abo_lauf_freigeben(p_abo text, p_lauf uuid)
+returns void
+language sql
+security definer
+set search_path = ''
+as $$
+  delete from public.abo_laeufe where abo_id = p_abo and lauf = p_lauf;
+$$;
+
+-- Pruefauftrag; p_fehlt: zugleich 'fehlgeschlagen' (nur, wenn noch nichts ausgefuehrt ist). Der Eingang bleibt als Nachweis.
+create or replace function public.abo_vorgang_pruefen(p_id bigint, p_grund text, p_fehlt boolean)
+returns void
+language sql
+security definer
+set search_path = ''
+as $$
+  update public.abo_vorgaenge
+  set pruefgrund = left(p_grund, 100), stand = case when p_fehlt and stand = 'eingegangen' then 'fehlgeschlagen' else stand end
+  where id = p_id and (not p_fehlt or stand in ('eingegangen', 'fehlgeschlagen'));
+$$;
 
 create or replace function public.abo_kuendigung_eingang(
   p_user uuid, p_weg text, p_abo text, p_kuendigung_art text, p_grund text, p_name text, p_wunsch_zum date,
@@ -747,20 +818,40 @@ as $$
   update public.abo_vorgaenge
   set stand = 'ausgefuehrt', wirksam_zum = coalesce(wirksam_zum, p_wirksam), erstattet_cent = coalesce(p_erstattet, erstattet_cent),
       mail_gesendet = mail_gesendet or coalesce(p_mail, false)
-  where id = p_id and art = 'widerruf';
+  where id = p_id and art = 'widerruf' and stand in ('eingegangen', 'ausgefuehrt');
 $$;
 
+-- Erlaubte Wechsel: eingegangen -> ausgefuehrt (nur mit gueltiger Laufkennung) | fehlgeschlagen. Alles andere aendert nur
+-- den Mailvermerk: ein spaeter Abschluss ueberschreibt nie 'zurueckgenommen' (Befund 12). p_stand null: nur Mailvermerk.
+drop function if exists public.abo_kuendigung_abschliessen(bigint, text, timestamptz, boolean, text);
 create or replace function public.abo_kuendigung_abschliessen(
-  p_id bigint, p_stand text, p_wirksam timestamptz, p_mail boolean, p_erklaerung text)
-returns void
-language sql
+  p_id bigint, p_stand text, p_wirksam timestamptz, p_mail boolean, p_erklaerung text, p_lauf uuid default null)
+returns boolean
+language plpgsql
 security definer
 set search_path = ''
 as $$
-  update public.abo_vorgaenge
-  set stand = p_stand, wirksam_zum = coalesce(p_wirksam, wirksam_zum), mail_gesendet = coalesce(p_mail, mail_gesendet),
-      erklaerung = coalesce(p_erklaerung, erklaerung)
-  where id = p_id and art = 'kuendigung';
+declare
+  v public.abo_vorgaenge;
+  v_ok boolean;
+begin
+  select * into v from public.abo_vorgaenge x where x.id = p_id and x.art = 'kuendigung' for update;
+  if not found then return false; end if;
+  v_ok := v.stand = 'eingegangen' and (p_stand in ('eingegangen', 'fehlgeschlagen')
+    or (p_stand = 'ausgefuehrt' and public.abo_lauf_gilt(v.abo_id, p_lauf, 0)));
+  if v_ok then
+    update public.abo_vorgaenge x
+    set stand = p_stand, wirksam_zum = coalesce(p_wirksam, x.wirksam_zum), mail_gesendet = x.mail_gesendet or coalesce(p_mail, false),
+        erklaerung = coalesce(p_erklaerung, x.erklaerung)
+    where x.id = p_id;
+    return true;
+  end if;
+  update public.abo_vorgaenge x
+  set mail_gesendet = x.mail_gesendet or coalesce(p_mail, false),
+      pruefgrund = case when p_stand = 'ausgefuehrt' and x.stand = 'eingegangen' then 'lauf_abgelaufen' else x.pruefgrund end
+  where x.id = p_id;
+  return p_stand is null;
+end;
 $$;
 
 -- Kuendigung ohne Anmeldung (Paragraf 312k Abs. 2). Speichert JEDE Erklaerung (auch ohne passendes Konto: dann user_id
@@ -797,7 +888,9 @@ begin
   perform pg_advisory_xact_lock(hashtextextended('abo_formular', 0));
   v_klasse := case when p_wunsch_zum is null then 'naechster'
     when p_wunsch_zum <= (v_bis at time zone 'Europe/Berlin')::date then 'frueh' else 'spaet' end;
+  -- Befund 11: nach einer Ruecknahme 24 Stunden keine automatische Kuendigung, egal mit welchem Wunschtermin
   v_aus := v_user is not null
+    and not exists (select 1 from public.abo_ruecknahmen r where r.abo_id = v_abo and r.verbraucht_am > now() - interval '24 hours')
     and not exists (select 1 from public.abo_vorgaenge v where v.freigegeben and v.abo_id = v_abo and coalesce(v.formular_klasse, 'naechster') = v_klasse
       and v.stand <> 'fehlgeschlagen' and v.erstellt_am > now() - interval '24 hours')
     and (select count(*) from public.abo_vorgaenge v where v.freigegeben and v.abo_id = v_abo and coalesce(v.formular_klasse, 'naechster') = v_klasse
@@ -828,11 +921,11 @@ create table if not exists public.abo_ruecknahmen (
   gesetzt bigint not null,
   vorher bigint,
   ablauf timestamptz not null,
-  lauf_bis timestamptz,
   verbraucht_am timestamptz,
   erstellt_am timestamptz not null default now(),
   constraint abo_ruecknahmen_hash check (hash ~ '^[0-9a-f]{64}$')
 );
+alter table public.abo_ruecknahmen drop column if exists lauf_bis;
 alter table public.abo_ruecknahmen enable row level security;
 revoke all on table public.abo_ruecknahmen from anon, authenticated, public;
 grant select, insert, update, delete on table public.abo_ruecknahmen to service_role;
@@ -865,9 +958,26 @@ as $$
   select exists (select 1 from public.abo_vorgaenge v where v.abo_id = p_abo and v.id > p_vorgang);
 $$;
 
--- grund: ok | ungueltig | benutzt | zu_spaet | neuer | laeuft. ok sperrt weitere Versuche fuer zwei Minuten.
+-- Zustand eines Links ohne Sperre: ok | ungueltig | benutzt | zu_spaet | neuer
+create or replace function public.abo_ruecknahme_grund(r public.abo_ruecknahmen, p_sekunden integer)
+returns text
+language sql
+security definer
+set search_path = ''
+as $$
+  select case
+    when r.hash is null then 'ungueltig'
+    when r.verbraucht_am is not null then 'benutzt'
+    when to_timestamp(r.ende) <= clock_timestamp() + make_interval(secs => p_sekunden) then 'zu_spaet'
+    when public.abo_ruecknahme_neuer(r.abo_id, r.vorgang) then 'neuer'
+    when r.ablauf <= clock_timestamp() then 'ungueltig'
+    else 'ok' end;
+$$;
+
+-- grund: ok | ungueltig | benutzt | zu_spaet | neuer | laeuft. Bei ok haelt der Aufrufer die Sperre des Abos (lauf).
+drop function if exists public.abo_ruecknahme_greifen(text);
 create or replace function public.abo_ruecknahme_greifen(p_hash text)
-returns table (grund text, vorgang bigint, user_id uuid, abo_id text, ende bigint, gesetzt bigint, vorher bigint)
+returns table (grund text, vorgang bigint, user_id uuid, abo_id text, ende bigint, gesetzt bigint, vorher bigint, lauf uuid)
 language plpgsql
 security definer
 set search_path = ''
@@ -876,37 +986,69 @@ declare
   r public.abo_ruecknahmen;
 begin
   select * into r from public.abo_ruecknahmen x where x.hash = p_hash for update;
-  grund := case
-    when r.hash is null then 'ungueltig'
-    when r.verbraucht_am is not null then 'benutzt'
-    when to_timestamp(r.ende) <= clock_timestamp() then 'zu_spaet'
-    when r.ablauf <= clock_timestamp() then 'ungueltig'
-    when public.abo_ruecknahme_neuer(r.abo_id, r.vorgang) then 'neuer'
-    when r.lauf_bis > clock_timestamp() then 'laeuft'
-    else 'ok' end;
+  grund := public.abo_ruecknahme_grund(r, 0);
   if grund = 'ok' then
-    update public.abo_ruecknahmen x set lauf_bis = clock_timestamp() + interval '2 minutes' where x.hash = p_hash;
-    vorgang := r.vorgang; user_id := r.user_id; abo_id := r.abo_id; ende := r.ende; gesetzt := r.gesetzt; vorher := r.vorher;
+    lauf := public.abo_lauf_nehmen(r.abo_id, 'ruecknahme');
+    if lauf is null then
+      grund := 'laeuft';
+    else
+      vorgang := r.vorgang; user_id := r.user_id; abo_id := r.abo_id; ende := r.ende; gesetzt := r.gesetzt; vorher := r.vorher;
+    end if;
   end if;
   return next;
 end;
 $$;
 
--- true: zurueckgenommen und verbraucht. false: inzwischen gibt es eine neuere Erklaerung, der Aufrufer stellt wieder her.
-create or replace function public.abo_ruecknahme_abschliessen(p_hash text)
-returns boolean
+-- Direkt vor dem POST: ok | abgelaufen (Sperre verloren) | benutzt | neuer | zu_spaet | ungueltig. 30 Sekunden Luft: die
+-- beiden Versuche mit je 10 s Abbruch liegen sicher vor dem Ende der Sperre und vor dem Periodenende (Befund 13).
+create or replace function public.abo_ruecknahme_pruefen(p_hash text, p_lauf uuid)
+returns text
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
   r public.abo_ruecknahmen;
+  g text;
 begin
-  select * into r from public.abo_ruecknahmen x where x.hash = p_hash and x.verbraucht_am is null for update;
-  if not found or public.abo_ruecknahme_neuer(r.abo_id, r.vorgang) then return false; end if;
-  update public.abo_ruecknahmen x set verbraucht_am = now() where x.hash = p_hash;
-  update public.abo_vorgaenge v set stand = 'zurueckgenommen' where v.id = r.vorgang;
-  return true;
+  select * into r from public.abo_ruecknahmen x where x.hash = p_hash for update;
+  g := public.abo_ruecknahme_grund(r, 30);
+  if g <> 'ok' then return g; end if;
+  if not public.abo_lauf_gilt(r.abo_id, p_lauf, 30) then return 'abgelaufen'; end if;
+  -- ab hier kann die Kuendigung bei Stripe weg sein: bricht der Lauf ab, bleibt das als Pruefauftrag sichtbar
+  update public.abo_vorgaenge v set pruefgrund = 'ruecknahme_laeuft' where v.id = r.vorgang;
+  return 'ok';
+end;
+$$;
+
+-- fertig | schon_fertig (ein anderer Lauf hat dieselbe Ruecknahme abgeschlossen) | konflikt (neuere Erklaerung) | abgelaufen
+-- | zu_spaet | ungueltig. Nur fertig aendert den Vorgang; konflikt, abgelaufen und zu_spaet legen einen Pruefauftrag an.
+drop function if exists public.abo_ruecknahme_abschliessen(text);
+create or replace function public.abo_ruecknahme_abschliessen(p_hash text, p_lauf uuid)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  r public.abo_ruecknahmen;
+  g text;
+begin
+  select * into r from public.abo_ruecknahmen x where x.hash = p_hash for update;
+  g := public.abo_ruecknahme_grund(r, 0);
+  g := case g when 'benutzt' then 'schon_fertig' when 'neuer' then 'konflikt' else g end;
+  -- Ablauf des Links (14 Tage) waehrend des Laufs schadet nicht, er war beim Start gueltig
+  if g in ('ok', 'ungueltig') and r.hash is not null then
+    g := case when public.abo_lauf_gilt(r.abo_id, p_lauf, 0) then 'fertig' else 'abgelaufen' end;
+  end if;
+  if g = 'fertig' then
+    update public.abo_ruecknahmen x set verbraucht_am = clock_timestamp() where x.hash = p_hash;
+    update public.abo_vorgaenge v set stand = 'zurueckgenommen', pruefgrund = null
+      where v.id = r.vorgang and v.stand in ('eingegangen', 'ausgefuehrt');
+  elsif g in ('konflikt', 'abgelaufen', 'zu_spaet') then
+    update public.abo_vorgaenge v set pruefgrund = 'ruecknahme_' || g where v.id = r.vorgang;
+  end if;
+  return g;
 end;
 $$;
 
@@ -988,12 +1130,18 @@ revoke all on function public.abo_erstattung_pruefen(text, text) from anon, auth
 revoke all on function public.abo_kuendigung_eingang(uuid, text, text, text, text, text, date, text, boolean, text) from anon, authenticated, public;
 revoke all on function public.abo_widerruf_eingang(uuid, text, integer) from anon, authenticated, public;
 revoke all on function public.abo_widerruf_abschliessen(bigint, timestamptz, integer, boolean) from anon, authenticated, public;
-revoke all on function public.abo_kuendigung_abschliessen(bigint, text, timestamptz, boolean, text) from anon, authenticated, public;
+revoke all on function public.abo_kuendigung_abschliessen(bigint, text, timestamptz, boolean, text, uuid) from anon, authenticated, public;
 revoke all on function public.abo_formular_eingang(text, text, text, text, date, text) from anon, authenticated, public;
 revoke all on function public.abo_ruecknahme_anlegen(text, bigint, bigint, bigint, bigint) from anon, authenticated, public;
 revoke all on function public.abo_ruecknahme_neuer(text, bigint) from anon, authenticated, public;
 revoke all on function public.abo_ruecknahme_greifen(text) from anon, authenticated, public;
-revoke all on function public.abo_ruecknahme_abschliessen(text) from anon, authenticated, public;
+revoke all on function public.abo_ruecknahme_abschliessen(text, uuid) from anon, authenticated, public;
+revoke all on function public.abo_lauf_nehmen(text, text) from anon, authenticated, public;
+revoke all on function public.abo_lauf_gilt(text, uuid, integer) from anon, authenticated, public;
+revoke all on function public.abo_lauf_freigeben(text, uuid) from anon, authenticated, public;
+revoke all on function public.abo_vorgang_pruefen(bigint, text, boolean) from anon, authenticated, public;
+revoke all on function public.abo_ruecknahme_pruefen(text, uuid) from anon, authenticated, public;
+revoke all on function public.abo_ruecknahme_grund(public.abo_ruecknahmen, integer) from anon, authenticated, public, service_role;
 revoke all on function public.abo_link_anlegen(text, text, timestamptz) from anon, authenticated, public;
 grant execute on function public.abo_kasse_offen(uuid) to service_role;
 grant execute on function public.abo_kasse_merken(uuid, text, text, timestamptz) to service_role;
@@ -1006,10 +1154,15 @@ grant execute on function public.abo_erstattung_pruefen(text, text) to service_r
 grant execute on function public.abo_kuendigung_eingang(uuid, text, text, text, text, text, date, text, boolean, text) to service_role;
 grant execute on function public.abo_widerruf_eingang(uuid, text, integer) to service_role;
 grant execute on function public.abo_widerruf_abschliessen(bigint, timestamptz, integer, boolean) to service_role;
-grant execute on function public.abo_kuendigung_abschliessen(bigint, text, timestamptz, boolean, text) to service_role;
+grant execute on function public.abo_kuendigung_abschliessen(bigint, text, timestamptz, boolean, text, uuid) to service_role;
 grant execute on function public.abo_formular_eingang(text, text, text, text, date, text) to service_role;
 grant execute on function public.abo_ruecknahme_anlegen(text, bigint, bigint, bigint, bigint) to service_role;
 grant execute on function public.abo_ruecknahme_neuer(text, bigint) to service_role;
 grant execute on function public.abo_ruecknahme_greifen(text) to service_role;
-grant execute on function public.abo_ruecknahme_abschliessen(text) to service_role;
+grant execute on function public.abo_ruecknahme_abschliessen(text, uuid) to service_role;
+grant execute on function public.abo_lauf_nehmen(text, text) to service_role;
+grant execute on function public.abo_lauf_gilt(text, uuid, integer) to service_role;
+grant execute on function public.abo_lauf_freigeben(text, uuid) to service_role;
+grant execute on function public.abo_vorgang_pruefen(bigint, text, boolean) to service_role;
+grant execute on function public.abo_ruecknahme_pruefen(text, uuid) to service_role;
 grant execute on function public.abo_link_anlegen(text, text, timestamptz) to service_role;

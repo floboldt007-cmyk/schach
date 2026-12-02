@@ -166,6 +166,8 @@ function beendenNetz(o = {}) {
     if (name === 'abo_erstattung_offen') return antwortVon(200, vorgemerkt.filter((v) => v.stand === 'offen'));
     if (name === 'abo_erstattung_erledigt') { const d = JSON.parse(opt.body); vorgemerkt.forEach((v) => { if (v.abo_id === d.p_abo) v.stand = 'erledigt'; }); return antwortVon(204); }
     if (name === 'abo_widerruf_eingang') return antwortVon(200, 11);
+    if (name === 'abo_lauf_nehmen') return antwortVon(200, '3f0c1a52-7b1d-4c8e-9a64-1d2e3f405162');
+    if (name === 'abo_lauf_gilt') return antwortVon(200, true);
     if (name === 'abo_kuendigung_eingang' || name === 'abo_formular_eingang') return antwortVon(200, name === 'abo_formular_eingang' ? [{ vorgang: 7, user_id: s.formularTreffer ? UID : null, email: s.formularTreffer ? MAIL : null }] : 7);
     if (name) return antwortVon(204);
     if (url === RESEND_API) return antwortVon(s.mail, { id: 'mail_x' });
@@ -270,7 +272,7 @@ const zu = (n, teil) => n.aufrufe.filter((a) => a.url.includes(teil));
   const e = await beenden({ methode: 'POST', koerper: JSON.stringify({ aktion: 'kuendigen' }), autorisierung: `Bearer ${JWT}` }, UMG_B,
     { fetch: n.f, jetzt: T0, protokoll: (z) => prot.push(z) });
   pruefe('Befund 11: echte Response(204) beim Abschluss gilt als Erfolg: kein zweiter Nachweis, kein Fehler im Protokoll',
-    e.status === 200 && zu(n, '/rpc/abo_kuendigung_abschliessen').length === 1 && zu(n, '/rpc/abo_vorgang_eintragen').length === 0
+    e.status === 200 && zu(n, '/rpc/abo_kuendigung_abschliessen').map((a) => JSON.parse(a.body).p_stand).join() === 'ausgefuehrt,' && zu(n, '/rpc/abo_vorgang_eintragen').length === 0
     && !prot.some((z) => /abschluss_fehlt|nachweis/.test(z)), { s: e.status, prot });
 }
 
