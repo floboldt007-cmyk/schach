@@ -804,6 +804,34 @@ group by gemeldeter_name order by melder desc, zuletzt desc;
 Abhaken: `update public.meldungen set stand = 'erledigt' where gemeldeter_name = '…' and stand = 'offen';`
 (oder `'abgelehnt'`). Meldungen werden nach 6 Monaten gelöscht und mit dem Konto des Melders oder des Gemeldeten.
 
+**Auskunft an einen Gemeldeten** (die Datenschutzerklärung sagt sie auf Anfrage per E-Mail zu; keine Rechtsberatung):
+
+1. **Eingang notieren.** Frist: unverzüglich, spätestens **einen Monat** nach Eingang (Art. 12 Abs. 3 DSGVO). Bis zu zwei
+   Monate mehr nur, wenn es wegen Umfang oder Zahl der Anträge nötig ist; das und die Gründe im ersten Monat mitteilen.
+   Die Auskunft kostet nichts (Abs. 5).
+2. **Identität prüfen.** Kommt die Mail von der Adresse des Kontos, an genau diese Adresse antworten (nicht an eine
+   abweichende Antwort-Adresse). Kommt sie von einer anderen, um eine Mail von der Konto-Adresse bitten. Mehr nur bei
+   begründeten Zweifeln verlangen (Abs. 6), keinen Ausweis auf Vorrat.
+3. **Abfrage für genau dieses Konto**, Adresse einsetzen. Sie liest nur und lässt Melder, Partie und Kennungen weg:
+   ```sql
+   select m.am, m.grund, m.notiz, m.gemeldeter_name, m.stand
+   from public.meldungen m join auth.users u on u.id = m.gemeldet
+   where lower(u.email) = lower(trim('konto@beispiel.de'))
+   order by m.am;
+   ```
+4. **Jede Zeile lesen, bevor du sie schickst.** Auch Text oder genauer Zeitpunkt können den Melder verraten. Dann je Fall
+   abwägen, nur diese Stelle weglassen und kurz notieren, warum. Nicht alles pauschal verweigern. Im Zweifel erst eine
+   fachkundige Person fragen (auf welche Norm sich das Weglassen stützt, ist strittig).
+5. **Antworten** mit der Vorlage und der Kopie. Den Vorgang danach nicht länger aufheben als nötig.
+
+> Hallo, zu deinem Konto [Benutzername] liegen [keine / Anzahl] Meldungen anderer Spieler vor. Kopie: [je Meldung
+> Zeitpunkt, Grund, Text, Name zum Zeitpunkt der Meldung, Bearbeitungsstand]. Zweck: Spieler vor Beleidigungen und unfairem
+> Verhalten schützen (Art. 6 Abs. 1 lit. f DSGVO). Die Angaben stammen von anderen Spielern. Gelesen hat sie nur der
+> Betreiber, gespeichert sind sie bei Supabase in Frankfurt. Nach 6 Monaten werden sie automatisch gelöscht. Es gibt keine
+> automatische Entscheidung. Du kannst Berichtigung, Löschung oder Einschränkung verlangen, widersprechen und dich bei einer
+> Datenschutz-Aufsichtsbehörde beschweren (zum Beispiel LDI NRW). [Nur wenn etwas fehlt: Weggelassen haben wir (Was), weil
+> (Grund). Dagegen kannst du dich bei der Aufsichtsbehörde beschweren oder klagen.]
+
 **Rückweg:** `supabase/melden-zurueck.sql` entfernt Funktionen und Cron-Job, der Knopf verschwindet. Die Tabelle
 bleibt **mit allen Meldungen** stehen. Ob sie gelöscht wird, entscheidest du (`drop table` steht im Kopf der Datei);
 ohne Cron-Job läuft dann aber auch die 6-Monats-Löschung nicht mehr. `daten-auskunft-zurueck.sql` bricht ab, solange

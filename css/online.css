@@ -406,9 +406,6 @@ html[data-bewegung="aus"] .on-ring-rest { transition: none; }
 .melden-form { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; text-align: left; }
 .melden-frage, .melden-hinweis { margin: 0; }
 .melden-hinweis { color: var(--text-2); font-size: var(--fs-klein); }
-.melden-mail { display: flex; align-items: center; min-height: 44px; color: var(--akzent-text); font-size: var(--fs-klein); text-decoration: underline;
-  text-underline-offset: 2px; overflow-wrap: anywhere; }
-.melden-mail:focus-visible { outline: var(--fokus); outline-offset: 2px; border-radius: 8px; }
 .melden-gruende { display: flex; flex-direction: column; gap: 6px; }
 .melden-grund { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border: 1px solid var(--linie);
   border-radius: 12px; background: var(--flaeche-2); cursor: pointer; }
