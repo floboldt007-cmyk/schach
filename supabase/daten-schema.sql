@@ -330,6 +330,8 @@ declare
     'belohnungen', '[]'::jsonb, 'suche', null, 'ki_belege', '[]'::jsonb);
   karte jsonb := jsonb_build_object('stufen', '[]'::jsonb, 'taler', '[]'::jsonb, 'banner', '[]'::jsonb, 'wahl', null);
   duelle jsonb := jsonb_build_object('duelle', '[]'::jsonb, 'suche', null);
+  gesehen jsonb;
+  postfach jsonb := '[]'::jsonb;
   saison jsonb := jsonb_build_object('abzeichen', '[]'::jsonb, 'titel', '[]'::jsonb, 'gewaehlt', null, 'sichtbar', false, 'alter_bestaetigt_am', null);
   raetsel jsonb;
   verwaltung jsonb := jsonb_build_object('verwalter', null, 'protokoll', '[]'::jsonb); -- [verwaltung]
@@ -501,6 +503,20 @@ begin
                ''suche'', (select to_jsonb(q) - ''user_id'' from public.duell_warteschlange q where q.user_id = $1))'
       into duelle using uid;
   end if;
+  -- T-077 (raetsel-duell-gesehen-schema.sql): welche Raetsel das Konto im Duell schon gezeigt bekam und wann zuletzt;
+  -- nur Gezeigtes, also kein Blick auf kommende Raetsel
+  if to_regclass('public.duell_gesehen') is not null then
+    execute 'select coalesce(jsonb_agg(jsonb_build_object(''raetsel'', g.raetsel, ''zuletzt_am'', g.zuletzt_am)
+               order by g.zuletzt_am, g.raetsel), ''[]''::jsonb) from public.duell_gesehen g where g.user_id = $1'
+      into gesehen using uid;
+    duelle := duelle || jsonb_build_object('gesehen', gesehen);
+  end if;
+  -- T-029 (postfach-schema.sql): Briefe im Postfach mit Inhalt, Geschenk und Zeitpunkt der Abholung
+  if to_regclass('public.postfach_briefe') is not null then
+    execute 'select coalesce(jsonb_agg(to_jsonb(b) - ''user_id'' order by b.erstellt_am, b.id), ''[]''::jsonb)
+               from public.postfach_briefe b where b.user_id = $1'
+      into postfach using uid;
+  end if;
   -- [verwaltung] Verwaltung (verwaltung-schema.sql): Aenderungen der Verwaltung an diesem Konto (was, vorher, nachher,
   -- [verwaltung] wann), ohne die Kennung des Verwalters; dazu, seit wann das Konto selbst verwalten darf
   if to_regclass('public.verwaltung_protokoll') is not null then -- [verwaltung]
@@ -546,6 +562,8 @@ begin
     'saison', saison,
     -- Raetsel-Duell: eigene Duelle mit eigenem Stand, laufende Suche (leer ohne raetsel-duell-schema.sql)
     'raetsel_duell', duelle,
+    -- Postfach: Briefe mit Geschenk, erstellt und abgeholt (leer ohne postfach-schema.sql)
+    'postfach', postfach,
     'partien_online', online,
     -- Fehlversuche beim Beitreten zu Online-Partien (Zahl je Tag; leer, wenn online-schema.sql fehlt)
     'online_versuche', versuche,
