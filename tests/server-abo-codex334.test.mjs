@@ -98,10 +98,10 @@ function stripeNetz(extra = {}) {
       return antwortVon(200, { data: [] });
     if (url === 'https://api.stripe.com/v1/invoices/in_Alt1') return antwortVon(200, RECHNUNG_ALT);
     if (url === 'https://api.stripe.com/v1/invoices/in_Neu1') return antwortVon(200, { ...RECHNUNG_ALT, id: 'in_Neu1', parent: { subscription_details: { subscription: 'sub_Neu1' } } });
-    if (url.startsWith(`${BASIS}/rest/v1/rpc/abo_stripe_ereignis`)) return antwortVon(200, 'neu');
+    if (url.startsWith(`${BASIS}/rest/v1/rpc/abo_stripe_`)) return antwortVon(200, 'neu');
     return antwortVon(404, {});
   };
-  return { f, aufrufe, rpc: () => aufrufe.filter((a) => a.url.includes('/rpc/abo_stripe_ereignis')).map((a) => JSON.parse(a.body)) };
+  return { f, aufrufe, rpc: () => aufrufe.filter((a) => a.url.includes('/rpc/abo_stripe_')).map((a) => JSON.parse(a.body)) };
 }
 {
   const charge = { id: 'ch_Alt1', object: 'charge', amount: 399, amount_refunded: 399, refunded: true, customer: 'cus_Probe1',
@@ -259,12 +259,14 @@ const zu = (n, teil) => n.aufrufe.filter((a) => a.url.includes(teil));
 {
   // Befund 11: PostgREST antwortet auf RETURNS void mit leerem 204. Das ist ein Erfolg, kein Anlass fuer einen zweiten Nachweis.
   const leer = () => new Response(null, { status: 204 });
-  const n = beendenNetz({ rpc: { abo_kuendigung_eingang: () => new Response('404', { status: 404 }), abo_kuendigung_eintragen: leer } });
+  // Seit Codex #351 Punkt 10 gibt es keinen alten Weg mehr; der void-Aufruf ist jetzt abo_kuendigung_abschliessen.
+  const n = beendenNetz({ rpc: { abo_kuendigung_abschliessen: leer } });
   const prot = [];
   const e = await beenden({ methode: 'POST', koerper: JSON.stringify({ aktion: 'kuendigen' }), autorisierung: `Bearer ${JWT}` }, UMG_B,
     { fetch: n.f, jetzt: T0, protokoll: (z) => prot.push(z) });
-  pruefe('Befund 11: echte Response(204) gilt als Erfolg: kein zweiter Nachweis ueber abo_vorgang_eintragen, kein Fehler im Protokoll',
-    e.status === 200 && zu(n, '/rpc/abo_vorgang_eintragen').length === 0 && !prot.some((z) => /nachweis/.test(z)), { prot, n: zu(n, '/rpc/abo_vorgang_eintragen').length });
+  pruefe('Befund 11: echte Response(204) beim Abschluss gilt als Erfolg: kein zweiter Nachweis, kein Fehler im Protokoll',
+    e.status === 200 && zu(n, '/rpc/abo_kuendigung_abschliessen').length === 1 && zu(n, '/rpc/abo_vorgang_eintragen').length === 0
+    && !prot.some((z) => /abschluss_fehlt|nachweis/.test(z)), { s: e.status, prot });
 }
 
 console.log(`\n${ok}/${gesamt} bestanden`);

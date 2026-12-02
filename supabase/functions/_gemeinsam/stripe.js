@@ -113,6 +113,7 @@ export async function pruefeSignatur(koerper, kopf, geheimnis, { jetzt, toleranz
 // ---------------------------------------------------------------------------
 // Stripe liefert Verweise als ID-Text oder (erweitert) als Objekt mit id
 const idVon = (x) => (typeof x === 'string' ? x : (x && typeof x === 'object' && typeof x.id === 'string' ? x.id : null));
+const MUSTER_RECHNUNG = /^in_[A-Za-z0-9]{1,200}$/;
 // Stripe-Zeit (Unix-Sekunden) als Zeitstempel fuer Postgres. Ein Zeitpunkt, kein Kalendertag: toISOString ist hier richtig.
 const zeitstempel = (s) => (Number.isFinite(s) && s > 0 ? new Date(s * 1000).toISOString() : null);
 const groesste = (liste) => {
@@ -291,8 +292,33 @@ export function auswerten(e, erlaubt = null) {
   if (abo != null && !MUSTER.sub.test(abo)) return { ignoriert: 'form' };
   if (!bis) return { ignoriert: 'keine_periode' };
   return {
-    daten: { ereignis_id: e.id, typ: e.type, erstellt, kunde_id: kunde, abo_id: abo, nutzer, status, gueltig_bis: bis, plan },
+    daten: { ereignis_id: e.id, typ: e.type, erstellt, kunde_id: kunde, abo_id: abo, nutzer, status, gueltig_bis: bis, plan,
+      bezug: bezugVon(e, o) },
   };
+}
+
+// Codex #351: Bezug der Zahlung fuer abo_stripe_buchen. rechnung_id: die bezahlte bzw. erstattete Rechnung
+// (Periodenentzug nach Rechnung und Leistungszeitraum), periode_ende: Ende ihres Leistungszeitraums (bei Erstattungen
+// laedt verarbeite() die Rechnung nach), streit_id: die Dispute-ID (Zustand je Streit statt Zaehler).
+const MUSTER_STREIT = /^(dp|du)_[A-Za-z0-9]{1,200}$/;
+function bezugVon(e, o) {
+  const b = {};
+  if (e.type === 'invoice.paid') {
+    if (typeof o.id === 'string' && MUSTER_RECHNUNG.test(o.id)) b.rechnung_id = o.id;
+  } else if (e.type.startsWith('charge.')) {
+    if (e.type.startsWith('charge.dispute.') && typeof o.id === 'string' && MUSTER_STREIT.test(o.id)) b.streit_id = o.id;
+    const charge = o.object === 'charge' ? o : (o.charge && typeof o.charge === 'object' ? o.charge : null);
+    const r = charge ? idVon(charge.invoice) : null;
+    if (r && MUSTER_RECHNUNG.test(r)) b.rechnung_id = r;
+    const ende = charge && charge.invoice && typeof charge.invoice === 'object' ? periodeDerRechnung(charge.invoice) : null;
+    if (ende) b.periode_ende = zeitstempel(ende);
+  }
+  return Object.keys(b).length ? b : null;
+}
+// Ende des Leistungszeitraums einer Rechnung (wie gueltig_bis bei invoice.paid: die Zeilen tragen ihn)
+function periodeDerRechnung(r) {
+  const zeilen = r && r.lines && Array.isArray(r.lines.data) ? r.lines.data : [];
+  return groesste(zeilen.map((z) => z && z.period && z.period.end));
 }
 
 // Ein Dispute nennt seine Charge nur als ID. Mit dem eingeschraenkten Schluessel der Kasse (Recht "Charges: Lesen")
@@ -324,12 +350,20 @@ export async function ladeDisputeCharge(ereignis, rk, f) {
 // liefert /v1/invoice_payments. Die Rechnung nennt dann das Abo (aboDerRechnung). Braucht beim eingeschraenkten
 // Schluessel die Rechte "Invoices: Lesen" (Rechnungen und Rechnungszahlungen).
 // -> { abo: 'sub_...' } | { abo: null } (sicher keine Abo-Zahlung) | { fehler: status|'netz' } (nicht entscheidbar)
-const MUSTER_RECHNUNG = /^in_[A-Za-z0-9]{1,200}$/;
 const MUSTER_PI = /^pi_[A-Za-z0-9]{1,200}$/;
 export async function aboDerZahlung(charge, rk, f) {
   if (!charge || typeof charge !== 'object') return { abo: null };
   const direkt = zahlungsBezug(charge).abo;
   if (direkt) return { abo: direkt };
+  const z = await rechnungDerZahlung(charge, rk, f);
+  if (z.fehler) return { fehler: z.fehler };
+  return { abo: z.abo };
+}
+
+// Rechnung einer Zahlung (Codex #351, Periodenentzug): { abo, rechnung_id, periode_ende (Unix-Sekunden) } |
+// { abo: null } (keine Abo-Rechnung) | { fehler }. charge.invoice (alte API) oder payment_intent -> invoice_payments.
+export async function rechnungDerZahlung(charge, rk, f) {
+  if (!charge || typeof charge !== 'object') return { abo: null };
   const schluessel = String(rk || '').trim();
   if (!/^rk_(test|live)_[A-Za-z0-9]{1,300}$/.test(schluessel)) return { fehler: 'stripe_schluessel' };
   const hole = async (pfad) => {
@@ -338,6 +372,12 @@ export async function aboDerZahlung(charge, rk, f) {
     if (!r || !r.ok) return { fehler: r ? r.status : 'netz' };
     try { return { daten: await r.json() }; } catch (e) { return { fehler: 'antwort' }; }
   };
+  const ergebnis = (rechnung) => {
+    const abo = aboDerRechnung(rechnung);
+    return { abo: abo && MUSTER.sub.test(abo) ? abo : null, rechnung_id: rechnung.id, periode_ende: periodeDerRechnung(rechnung) };
+  };
+  if (charge.invoice && typeof charge.invoice === 'object' && MUSTER_RECHNUNG.test(String(charge.invoice.id || ''))
+    && periodeDerRechnung(charge.invoice)) return ergebnis(charge.invoice);
   let rechnungId = idVon(charge.invoice);
   if (!rechnungId) {
     const pi = idVon(charge.payment_intent);
@@ -346,15 +386,15 @@ export async function aboDerZahlung(charge, rk, f) {
     if (z.fehler) return { fehler: z.fehler };
     const eintrag = z.daten && Array.isArray(z.daten.data) ? z.daten.data[0] : null;
     if (!eintrag) return { abo: null };
-    if (eintrag.invoice && typeof eintrag.invoice === 'object' && aboDerRechnung(eintrag.invoice)) return { abo: aboDerRechnung(eintrag.invoice) };
+    if (eintrag.invoice && typeof eintrag.invoice === 'object' && MUSTER_RECHNUNG.test(String(eintrag.invoice.id || ''))
+      && aboDerRechnung(eintrag.invoice) && periodeDerRechnung(eintrag.invoice)) return ergebnis(eintrag.invoice);
     rechnungId = idVon(eintrag.invoice);
   }
   if (!rechnungId || !MUSTER_RECHNUNG.test(rechnungId)) return { abo: null };
   const r = await hole('invoices/' + rechnungId);
   if (r.fehler) return { fehler: r.fehler };
   if (!r.daten || r.daten.id !== rechnungId) return { fehler: 'antwort' };
-  const abo = aboDerRechnung(r.daten);
-  return { abo: abo && MUSTER.sub.test(abo) ? abo : null };
+  return ergebnis(r.daten);
 }
 
 // Charge eines charge.*-Ereignisses (bei Disputes nach ladeDisputeCharge das geladene Objekt)
@@ -410,9 +450,24 @@ export async function verarbeite({ methode, koerper, signatur, zuGross = false }
     }
   }
   if (!a.daten) return antwort(200, { ok: true, ignoriert: a.ignoriert });
+  // Codex #351 Periodenentzug: Geld zurueck (Vollerstattung, verlorener Streit) -> Rechnung und Leistungszeitraum der
+  // Zahlung nachladen. Laesst sich keine Rechnung finden, bleibt der Bezug leer (die Datenbank nimmt dann Premium).
+  const zurueck = a.daten.typ === 'charge.refunded' || (a.daten.typ === 'charge.dispute.closed' && a.daten.status === 'abgelaufen');
+  if (zurueck && !(a.daten.bezug && a.daten.bezug.periode_ende)) {
+    const ch = chargeAus(geladen.ereignis);
+    if (ch) {
+      const z = await rechnungDerZahlung(ch, umgebung.ABO_STRIPE_RK, f);
+      if (z.fehler === 'stripe_schluessel') return antwort(500, { fehler: 'Konfiguration unvollstaendig', grund: 'stripe_schluessel' });
+      if (z.fehler) return antwort(502, { fehler: 'Stripe-Fehler', status: typeof z.fehler === 'number' ? z.fehler : null });
+      if (z.rechnung_id && (!z.abo || z.abo === a.daten.abo_id)) {
+        a.daten.bezug = { ...(a.daten.bezug || {}), rechnung_id: z.rechnung_id };
+        if (z.periode_ende) a.daten.bezug.periode_ende = zeitstempel(z.periode_ende);
+      }
+    }
+  }
   let r = null;
   try {
-    r = await f(`${basis}/rest/v1/rpc/abo_stripe_ereignis`, {
+    r = await f(`${basis}/rest/v1/rpc/abo_stripe_buchen`, {
       method: 'POST', headers: dienstKopf(schluessel), body: JSON.stringify(a.daten),
     });
   } catch (fehler) {

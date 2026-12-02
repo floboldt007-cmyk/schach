@@ -38,6 +38,10 @@ export const TAG_MS = 24 * 60 * 60 * 1000;
 export const WIDERRUF_MS = 14 * TAG_MS;
 export const KULANZ_MS = TAG_MS;
 export const LINK_GUELTIG_MS = 60 * 60 * 1000;
+// Codex #351: hoechstens so viele Seiten (je 100) Charges je Widerruf; mehr -> 503 statt einer Erstattung von null
+export const MAX_SEITEN = 20;
+// Codex #351: Mindestdauer der Antworten ohne Anmeldung, wenn die Laufzeit keine Hintergrund-Ausfuehrung bietet
+export const MIN_DAUER_MS = 2500;
 export const AKTIONEN = Object.freeze(['kuendigen', 'widerrufen', 'link_anfordern', 'link_kuendigen', 'formular_kuendigen']);
 
 const MUSTER = Object.freeze({
@@ -329,8 +333,8 @@ async function zweitMailsHeute(holen, basis, schluessel, uid, t) {
 // Kuendigung ausfuehren. vorgang: die Erklaerung steht schon in abo_vorgaenge (Formular, abo_formular_eingang), sonst
 // legt kuendige() sie selbst an. Codex #334 Befund 10: Die Erklaerung wird VOR dem Stripe-Aufruf gespeichert; laesst sie
 // sich nicht speichern, wird nichts gekuendigt und kein Erfolg gemeldet. Danach wird der Vorgang abgeschlossen
-// (ausgefuehrt mit Wirksamkeit und Mail-Status, oder fehlgeschlagen). Ohne abo-codex334-schema.sql (Funktion fehlt, 404)
-// gilt der alte Ablauf: erst Stripe, dann Nachweis.
+// (ausgefuehrt mit Wirksamkeit und Mail-Status, oder fehlgeschlagen). Codex #351 Punkt 10: Es gibt keinen Rueckfall
+// mehr auf den alten Ablauf (erst Stripe, dann Nachweis). Fehlt abo-codex334-schema.sql (404), antwortet kuendigen 503.
 async function kuendige(k, { uid, email, weg, eingabe, vorgang = null }) {
   const { f, basis, dienst, rk, t, log, umgebung } = k;
   const z = await aboZeile(f, basis, dienst, uid);
@@ -362,7 +366,6 @@ async function kuendige(k, { uid, email, weg, eingabe, vorgang = null }) {
 
   // Erst sichern (Befund 10). Die vorlaeufige Erklaerung nennt noch keinen Wirksamkeitstag, abschliessen ersetzt sie.
   let id = vorgang;
-  let alterWeg = false;
   if (id == null) {
     const vorlaeufig = erklaerungText({ art, grund, name: ein.name, tag: ein.tag, eingang: t, wirksam: null, pruefung, weg });
     const ein1 = await rpc(f, basis, dienst, 'abo_kuendigung_eingang', {
@@ -370,8 +373,7 @@ async function kuendige(k, { uid, email, weg, eingabe, vorgang = null }) {
       p_wunsch_zum: ein.tag, p_bestaetigung_an: zweit, p_pruefung: pruefung, p_erklaerung: vorlaeufig,
     });
     if (ein1.ok && Number.isSafeInteger(Number(ein1.wert)) && Number(ein1.wert) > 0) id = Number(ein1.wert);
-    else if (!ein1.ok && ein1.fehlt) { alterWeg = true; log('abo-beenden eingang_ohne_codex334'); }
-    else { log('abo-beenden eingang_fehlt'); return fehler(503, 'server'); }
+    else { log(ein1.fehlt ? 'abo-beenden eingang_ohne_codex334' : 'abo-beenden eingang_fehlt'); return fehler(503, 'server'); }
   }
   const abschliessen = async (stand, wirksamIso, mail, text) => {
     if (id == null) return;
@@ -412,25 +414,49 @@ async function kuendige(k, { uid, email, weg, eingabe, vorgang = null }) {
     }
   }
   const wirksamIso = wirksam ? new Date(wirksam).toISOString() : null;
-  if (!alterWeg) {
-    await abschliessen('ausgefuehrt', wirksamIso, mail, erklaerung);
-  } else {
-    const e = await rpc(f, basis, dienst, 'abo_kuendigung_eintragen', {
-      p_user: uid, p_weg: weg, p_abo: z.zeile.abo, p_wirksam: wirksamIso, p_mail: mail,
-      p_kuendigung_art: art, p_grund: grund || null, p_name: ein.name || null, p_wunsch_zum: ein.tag, p_bestaetigung_an: zweit,
-      p_pruefung: pruefung, p_erklaerung: erklaerung,
-    });
-    if (!e.ok) {
-      // abo-kuendigung-312k-schema.sql noch nicht eingespielt: Nachweis wie bisher, ohne die neuen Angaben
-      log('abo-beenden nachweis_ohne_312k');
-      const alt = await rpc(f, basis, dienst, 'abo_vorgang_eintragen', {
-        p_user: uid, p_art: 'kuendigung', p_weg: weg, p_abo: z.zeile.abo, p_wirksam: wirksamIso, p_erstattet: null, p_mail: mail,
-      });
-      if (!alt.ok) log('abo-beenden nachweis_fehlt kuendigung');
-    }
-  }
+  // Die Erklaerung ist gespeichert (eingegangen); scheitert nur der Abschluss, bleibt sie mit diesem Stand stehen
+  await abschliessen('ausgefuehrt', wirksamIso, mail, erklaerung);
   log(`abo-beenden kuendigung ${weg} ${art} pruefung=${pruefung} mail=${mail}`);
   return antwort(200, { art: 'kuendigung', eingang: new Date(t).toISOString(), wirksam_zum: wirksamIso, mail, pruefung, erklaerung });
+}
+
+// Erstattung (Codex #334 Befund 7): je Abo immer mit DEMSELBEN Idempotency-Key, damit ein Nachholen nie doppelt
+// erstattet. Erfolgreich -> der Auftrag wird als erledigt markiert.
+async function erstatte(k, abo, charge, betrag) {
+  const { f, basis, dienst, rk, log } = k;
+  const schluessel = `crownmate-widerruf-erstattung-${abo}`;
+  const p = new URLSearchParams();
+  p.append('charge', charge);
+  p.append('amount', String(betrag));
+  p.append('reason', 'requested_by_customer');
+  p.append('metadata[grund]', 'widerruf');
+  let r = await stripe(f, 'POST', '/refunds', p, rk, schluessel);
+  if (!r.ok && r.wiederholen) r = await stripe(f, 'POST', '/refunds', p, rk, schluessel);
+  if (r.ok) {
+    const refund = r.daten && typeof r.daten.id === 'string' ? r.daten.id.slice(0, 255) : null;
+    const e = await rpc(f, basis, dienst, 'abo_erstattung_erledigt', { p_abo: abo, p_refund: refund });
+    if (!e.ok) log('abo-beenden erstattung_erledigt_fehlt');
+    return true;
+  }
+  log(`abo-beenden erstattung_offen ${r.status || 'netz'}`);
+  return false;
+}
+
+// Codex #351 Punkt 7: alle offenen Erstattungsauftraege des Kontos abarbeiten, unabhaengig von der aktuellen Abo-ID
+// (ausser: das laufende Abo, dessen Widerruf selbst erstattet). -> { ok, fehlt?, anzahl, offen, summe, abos }
+async function erstattungenNachholen(k, { uid, ausser = null }) {
+  const { f, basis, dienst } = k;
+  const o = await rpc(f, basis, dienst, 'abo_erstattung_offen', { p_user: uid });
+  if (!o.ok) return { ok: false, fehlt: !!o.fehlt };
+  const auftraege = (Array.isArray(o.wert) ? o.wert : []).filter((x) => x && x.stand === 'offen' && x.abo_id !== ausser
+    && MUSTER.sub.test(String(x.abo_id || '')) && MUSTER.ch.test(String(x.charge_id || '')) && Number(x.betrag_cent) > 0);
+  let summe = 0;
+  let offen = 0;
+  for (const x of auftraege) {
+    if (await erstatte(k, x.abo_id, x.charge_id, Number(x.betrag_cent))) summe += Number(x.betrag_cent);
+    else offen++;
+  }
+  return { ok: true, anzahl: auftraege.length, offen, summe, abos: auftraege.map((x) => x.abo_id) };
 }
 
 async function widerrufe(k, { uid, email }) {
@@ -446,60 +472,51 @@ async function widerrufe(k, { uid, email }) {
   }
   const sub = g.daten || {};
   if (sub.customer !== z.zeile.kunde) return fehler(409, 'kein_abo');
-  const schluesselErstattung = `crownmate-widerruf-erstattung-${z.zeile.abo}`;
-  // Erstattung (Codex #334 Befund 7): immer mit DEMSELBEN Idempotency-Key, damit ein Nachholen nie doppelt erstattet
-  const erstatte = async (charge, betrag) => {
-    const p = new URLSearchParams();
-    p.append('charge', charge);
-    p.append('amount', String(betrag));
-    p.append('reason', 'requested_by_customer');
-    p.append('metadata[grund]', 'widerruf');
-    let r = await stripe(f, 'POST', '/refunds', p, rk, schluesselErstattung);
-    if (!r.ok && r.wiederholen) r = await stripe(f, 'POST', '/refunds', p, rk, schluesselErstattung);
-    if (r.ok) {
-      const refund = r.daten && typeof r.daten.id === 'string' ? r.daten.id.slice(0, 255) : null;
-      const e = await rpc(f, basis, dienst, 'abo_erstattung_erledigt', { p_abo: z.zeile.abo, p_refund: refund });
-      if (!e.ok && !e.fehlt) log('abo-beenden erstattung_erledigt_fehlt');
-      return true;
-    }
-    log(`abo-beenden erstattung_offen ${r.status || 'netz'}`);
-    return false;
-  };
+  const beendet = sub.status === 'canceled';
 
-  if (sub.status === 'canceled') {
-    // Abo schon beendet: nur eine vorgemerkte, noch offene Erstattung dieses Abos wird nachgeholt (Befund 7)
-    const o = await rpc(f, basis, dienst, 'abo_erstattung_offen', { p_user: uid });
-    if (!o.ok) return o.fehlt ? fehler(409, 'kein_abo') : fehler(503, 'server');
-    const auftrag = (Array.isArray(o.wert) ? o.wert : []).find((x) => x && x.abo_id === z.zeile.abo && x.stand === 'offen');
-    if (!auftrag || !MUSTER.ch.test(String(auftrag.charge_id || '')) || !(Number(auftrag.betrag_cent) > 0)) return fehler(409, 'kein_abo');
-    const betrag = Number(auftrag.betrag_cent);
-    const ok = await erstatte(auftrag.charge_id, betrag);
-    log(`abo-beenden widerruf_nachgeholt erstattung=${ok ? 'ok' : 'offen'}`);
-    if (!ok) return fehler(503, 'stripe');
+  // Codex #351 Punkt 7: offene Erstattungen ALLER Abos dieses Kontos nachholen, auch die eines alten Abos nach einem
+  // Neukauf. Das laufende Abo nur, wenn es schon beendet ist (sonst erstattet unten der Widerruf selbst).
+  const n = await erstattungenNachholen(k, { uid, ausser: beendet ? null : z.zeile.abo });
+  if (beendet || sub.status === 'incomplete_expired') {
+    if (!n.ok) return n.fehlt ? fehler(409, 'kein_abo') : fehler(503, 'server');
+    if (!n.anzahl) return fehler(409, 'kein_abo');
+    log(`abo-beenden widerruf_nachgeholt anzahl=${n.anzahl} offen=${n.offen}`);
+    if (n.offen) return fehler(503, 'stripe');
     let mail = false;
     if (email) {
-      const m = mailWiderruf({ eingang: t, erstattet: betrag });
-      mail = (await sendeMail(f, umgebung, { an: email, betreff: m.betreff, text: m.text, idempotenz: `widerruf-erstattung-${z.zeile.abo}` })).ok;
+      const m = mailWiderruf({ eingang: t, erstattet: n.summe });
+      mail = (await sendeMail(f, umgebung, { an: email, betreff: m.betreff, text: m.text, idempotenz: `widerruf-erstattung-${n.abos.join('-')}` })).ok;
     }
-    return antwort(200, { art: 'widerruf', eingang: new Date(t).toISOString(), erstattet_cent: betrag, mail });
+    return antwort(200, { art: 'widerruf', eingang: new Date(t).toISOString(), erstattet_cent: n.summe, mail });
   }
-  if (sub.status === 'incomplete_expired') return fehler(409, 'kein_abo');
   const start = Number(sub.start_date) * 1000;
   if (!start || t > start + WIDERRUF_MS + KULANZ_MS) return fehler(409, 'frist_vorbei');
 
   // Zahlung DIESES Abos seit Vertragsbeginn (Codex #334 Befund 3: nicht einfach die neueste des Kunden, die kann zu einem
-  // alten Abo gehoeren). Das Abo einer Charge steht nur in ihrer Rechnung (aboDerZahlung). Kann das vor dem Beenden
-  // nicht geklaert werden, wird nichts beendet (503, der Kunde versucht es erneut).
+  // alten Abo gehoeren). Das Abo einer Charge steht nur in ihrer Rechnung (aboDerZahlung). Codex #351: alle Charges seit
+  // Vertragsbeginn, vollstaendig paginiert (vorher nur die neuesten zehn). Kann das vor dem Beenden nicht geklaert
+  // werden, wird nichts beendet (503, der Kunde versucht es erneut).
   let zahlung = null;
-  const c = await stripe(f, 'GET', `/charges?customer=${encodeURIComponent(z.zeile.kunde)}&limit=10`, null, rk);
-  if (!c.ok || !c.daten || !Array.isArray(c.daten.data)) { log(`abo-beenden widerruf charges ${c.status || 'netz'}`); return fehler(503, 'stripe'); }
-  for (const x of c.daten.data) {
-    if (!x || x.paid !== true || x.status !== 'succeeded' || x.refunded || !MUSTER.ch.test(String(x.id || ''))
-      || Number(x.created) * 1000 < start - 60 * 60 * 1000) continue;
-    const a = await aboDerZahlung(x, rk, f);
-    if (a.fehler) { log(`abo-beenden widerruf zahlung_abo ${a.fehler}`); return fehler(503, 'stripe'); }
-    if (a.abo === z.zeile.abo) { zahlung = x; break; }
+  const ab = Math.floor((start - 60 * 60 * 1000) / 1000);
+  let nach = null;
+  let fertig = false;
+  for (let seite = 0; seite < MAX_SEITEN && !fertig; seite++) {
+    const c = await stripe(f, 'GET', `/charges?customer=${encodeURIComponent(z.zeile.kunde)}&limit=100&created%5Bgte%5D=${ab}`
+      + (nach ? `&starting_after=${encodeURIComponent(nach)}` : ''), null, rk);
+    if (!c.ok || !c.daten || !Array.isArray(c.daten.data)) { log(`abo-beenden widerruf charges ${c.status || 'netz'}`); return fehler(503, 'stripe'); }
+    for (const x of c.daten.data) {
+      if (!x || x.paid !== true || x.status !== 'succeeded' || x.refunded || !MUSTER.ch.test(String(x.id || ''))
+        || Number(x.created) * 1000 < start - 60 * 60 * 1000) continue;
+      const a = await aboDerZahlung(x, rk, f);
+      if (a.fehler) { log(`abo-beenden widerruf zahlung_abo ${a.fehler}`); return fehler(503, 'stripe'); }
+      if (a.abo === z.zeile.abo) { zahlung = x; break; }
+    }
+    if (zahlung || !c.daten.has_more) { fertig = true; break; }
+    const letzte = c.daten.data[c.daten.data.length - 1];
+    nach = letzte && MUSTER.ch.test(String(letzte.id || '')) ? letzte.id : null;
+    if (!nach) { log('abo-beenden widerruf charges seite'); return fehler(503, 'stripe'); }
   }
+  if (!fertig) { log('abo-beenden widerruf charges zu_viele'); return fehler(503, 'stripe'); }
 
   // Betrag rechnen und VOR dem Beenden vormerken (Befund 7): scheitert die Erstattung danach, holt ein zweiter Widerruf
   // sie nach. Ohne abo-codex334-schema.sql (404) wie bisher ohne Vormerkung.
@@ -512,14 +529,16 @@ async function widerrufe(k, { uid, email }) {
     });
   }
   let erstattungCharge = zahlung ? zahlung.id : null;
+  let schonErledigt = false;
   if (betrag > 0) {
     const v = await rpc(f, basis, dienst, 'abo_erstattung_vormerken', { p_user: uid, p_abo: z.zeile.abo, p_charge: zahlung.id, p_betrag: betrag });
-    if (!v.ok && !v.fehlt) { log('abo-beenden erstattung_vormerken_fehlt'); return fehler(503, 'server'); }
-    // Schon vorgemerkt (zweiter Klick): es gilt der zuerst gemerkte Auftrag
-    const gemerkt = v.ok && Array.isArray(v.wert) ? v.wert[0] : null;
+    if (!v.ok) { log(v.fehlt ? 'abo-beenden erstattung_vormerken_ohne_codex334' : 'abo-beenden erstattung_vormerken_fehlt'); return fehler(503, 'server'); }
+    // Schon vorgemerkt (zweiter Klick): es gilt der zuerst gemerkte Auftrag; schon erledigt wird nie ein zweites Mal erstattet
+    const gemerkt = Array.isArray(v.wert) ? v.wert[0] : null;
     if (gemerkt && MUSTER.ch.test(String(gemerkt.charge_id || '')) && Number(gemerkt.betrag_cent) > 0) {
       erstattungCharge = gemerkt.charge_id;
       betrag = Number(gemerkt.betrag_cent);
+      schonErledigt = gemerkt.stand === 'erledigt';
     }
   }
 
@@ -530,7 +549,7 @@ async function widerrufe(k, { uid, email }) {
   }
 
   let erstattet = 0;
-  if (betrag > 0) erstattet = (await erstatte(erstattungCharge, betrag)) ? betrag : null;
+  if (betrag > 0) erstattet = schonErledigt || (await erstatte(k, z.zeile.abo, erstattungCharge, betrag)) ? betrag : null;
 
   let mail = false;
   if (email) {
@@ -546,8 +565,29 @@ async function widerrufe(k, { uid, email }) {
   return antwort(200, { art: 'widerruf', eingang: new Date(t).toISOString(), erstattet_cent: erstattet, mail });
 }
 
-export async function verarbeite({ methode, koerper, autorisierung } = {}, umgebung = {}, { fetch: holen, jetzt, protokoll, zufall } = {}) {
+// Codex #351: Wege ohne Anmeldung (Formular, Link anfordern) duerfen an der Laufzeit nicht verraten, ob die Adresse ein
+// Abo hat. Die Arbeit nach dem Treffer (Stripe, Mail) laeuft darum entkoppelt: mit hintergrund (Supabase:
+// EdgeRuntime.waitUntil) nach der Antwort, sonst vor ihr und mit fester Mindestdauer aufgefuellt. Bei einem Nicht-Treffer
+// laeuft derselbe Ablauf mit leerer Arbeit.
+async function gleichfoermig({ hintergrund, warte, log }, arbeit) {
+  const sicher = () => Promise.resolve().then(arbeit).catch(() => log('abo-beenden hintergrund_fehler'));
+  if (typeof hintergrund === 'function') {
+    // Erst im naechsten Takt beginnen: vor der Antwort laeuft so bei Treffer und Nicht-Treffer kein einziger Aufruf mehr
+    const spaeter = new Promise((weiter) => setTimeout(weiter, 0)).then(sicher);
+    try { hintergrund(spaeter); return; } catch (e) { log('abo-beenden hintergrund_nicht_moeglich'); await spaeter; }
+    const start = Date.now();
+    await warte(Math.max(1, MIN_DAUER_MS - (Date.now() - start)));
+    return;
+  }
+  const start = Date.now();
+  await sicher();
+  await warte(Math.max(1, MIN_DAUER_MS - (Date.now() - start)));
+}
+const schlafe = (ms) => new Promise((fertig) => setTimeout(fertig, ms));
+
+export async function verarbeite({ methode, koerper, autorisierung } = {}, umgebung = {}, { fetch: holen, jetzt, protokoll, zufall, hintergrund, warte = schlafe } = {}) {
   const log = (zeile) => { try { if (typeof protokoll === 'function') protokoll(zeile); } catch (e) { /* egal */ } };
+  const takt = { hintergrund, warte, log };
   if (methode === 'OPTIONS') return { status: 204, kopf: { ...KOPF }, koerper: '' };
   if (methode !== 'POST') return fehler(405, 'methode');
   if (typeof koerper !== 'string' || koerper.length > MAX_KOERPER) return fehler(typeof koerper === 'string' ? 413 : 400, 'eingabe');
@@ -577,7 +617,9 @@ export async function verarbeite({ methode, koerper, autorisierung } = {}, umgeb
     const hash = await sha256hex(token);
     const r = await rpc(f, basis, dienst, 'abo_link_anlegen', { p_email: email.toLowerCase(), p_hash: hash, p_ablauf: new Date(t + LINK_GUELTIG_MS).toISOString() });
     if (!r.ok) return fehler(503, 'server');
-    if (r.wert === true) {
+    const treffer = r.wert === true;
+    await gleichfoermig(takt, async () => {
+      if (!treffer) return;
       const link = `${rueckkehr}#kuendigen=${token}`;
       const m = await sendeMail(f, umgebung, {
         an: email,
@@ -586,8 +628,8 @@ export async function verarbeite({ methode, koerper, autorisierung } = {}, umgeb
           `Hier kündigen: ${link}`, '', 'Der Link gilt 60 Minuten und nur einmal. Hast du ihn nicht angefordert, kannst du diese Mail ignorieren.', '', 'Crownmate'].join('\n'),
       });
       log('abo-beenden link mail=' + m.ok);
-    }
-    // Immer dieselbe Antwort: ob die Adresse ein Abo hat, bleibt geheim
+    });
+    // Immer dieselbe Antwort nach derselben Zeit: ob die Adresse ein Abo hat, bleibt geheim
     return antwort(200, { ok: true });
   }
 
@@ -613,13 +655,15 @@ export async function verarbeite({ methode, koerper, autorisierung } = {}, umgeb
     const z = Array.isArray(r.wert) ? r.wert[0] : null;
     if (!z || z.vorgang == null) return fehler(429, 'zu_oft');
     const uid = typeof z.user_id === 'string' && MUSTER.uuid.test(z.user_id) ? z.user_id.toLowerCase() : null;
-    if (uid) {
-      const konto = typeof z.email === 'string' && MUSTER.email.test(z.email) ? z.email : null;
-      const a = await kuendige(k, { uid, email: konto, weg: 'formular', eingabe, vorgang: Number(z.vorgang) });
-      log(`abo-beenden formular treffer status=${a.status}`);
-    } else {
-      log('abo-beenden formular ohne_vertrag');
-    }
+    await gleichfoermig(takt, async () => {
+      if (uid) {
+        const konto = typeof z.email === 'string' && MUSTER.email.test(z.email) ? z.email : null;
+        const a = await kuendige(k, { uid, email: konto, weg: 'formular', eingabe, vorgang: Number(z.vorgang) });
+        log(`abo-beenden formular treffer status=${a.status}`);
+      } else {
+        log('abo-beenden formular ohne_vertrag');
+      }
+    });
     return antwort(200, { art: 'kuendigung', eingang: new Date(t).toISOString(), erklaerung });
   }
 

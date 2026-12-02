@@ -1065,9 +1065,17 @@ Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft. Reihenfolge:
    `abo-codex334-schema.sql` ausführen, danach zur Probe `abo-rls-test.sql` und `abo-beenden-rls-test.sql` (beide
    müssen weiter „erfolgreich“ melden). Neu: offene Bezahlseiten (`abo_kassen`, gegen Doppelabos), vorgemerkte
    Erstattungen aus Widerrufen (`abo_erstattungen`), Erklärung vor Stripe speichern (`abo_vorgaenge.stand`),
-   Kündigungsformular ohne Anmeldung (`weg = 'formular'`), Streit-Zähler und Erstattungs-Riegel in `abos`.
-   Rückweg: `abo-codex334-zurueck.sql`, danach `abo-schema.sql` und `abo-beenden-schema.sql` erneut (Kopf der Datei
-   lesen, offene Erstattungen vorher sichern). **Reihenfolge beim Bereitstellen:** erst SQL, dann die Functions
+   Kündigungsformular ohne Anmeldung (`weg = 'formular'`). Seit Codex #351 (Runde 2): Zahlungen je Rechnung mit
+   Leistungszeitraum (`abo_zahlungen`, eine Erstattung nimmt nur die eigene Periode), Streitfälle je Dispute-ID
+   (`abo_streite`), gemeinsame Versand-Drossel für Formular und Link (`abo_versand`: 3 je Adresse und Stunde, 300
+   insgesamt je Stunde) und der neue Webhook-Aufruf `abo_stripe_buchen` (die alte Funktion `abo_stripe_ereignis` bleibt
+   als Hülle). Die Datei baut den Bestand nach (frühere Erstattungen und Streitfälle) und ist wiederholbar.
+   Rückweg: `abo-codex334-zurueck.sql`, danach `abo-schema.sql` und `abo-beenden-schema.sql` erneut. Der Rückweg
+   sichert offene Erstattungen, Zahlungen und Streitfälle vorher selbst in `abo_rueckweg_sicherung` (wird nie gelöscht;
+   offene Erstattungen danach von Hand in Stripe erstatten, Abfrage im Kopf der Datei).
+   **Neu bei der Kasse:** Vor jeder Bezahlseite fragt sie Stripe nach allen Abos des Kunden (`status=all`, alle
+   Seiten). Läuft noch eines (auch mit offener Zahlung, `past_due`), antwortet sie 409 `vertrag_laeuft` und die App
+   erklärt das. Ist Stripe nicht erreichbar, verkauft sie nichts (503). **Reihenfolge beim Bereitstellen:** erst SQL, dann die Functions
    (`stripe-webhook`, `abo-kasse`, `abo-beenden`); die Kasse verkauft ohne die SQL-Datei nichts (`kasse_offen_fehlt`).
    **Stripe-Schlüssel:** `crownmate-abo-kasse` braucht zusätzlich **Invoices: Lesen** (Rechnung und Rechnungszahlung
    einer Charge, damit Erstattung, Streit und Widerruf das richtige Abo finden). Ohne das Recht antwortet der Webhook

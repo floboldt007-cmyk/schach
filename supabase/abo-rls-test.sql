@@ -415,7 +415,9 @@ begin
   end if;
   -- 12c. Derselbe Kunde schliesst nach seiner Kuendigung, waehrend der Restlaufzeit, noch einmal ab (C: cus_C1, sub_C2
   -- gekuendigt): kein Konflikt. Laeuft das alte Abo UNGEKUENDIGT weiter, ist es ein Doppelabo und wird 'konflikt'
-  -- (Codex #334 Befund 1, abo-codex334-schema.sql, Fall in tests/server-abo-sql.test.mjs).
+  -- (Codex #334 Befund 1, abo-codex334-schema.sql, Fall in tests/server-abo-sql.test.mjs). Die Zweitbelastung selbst
+  -- verhindert seit Codex #351 Punkt 1 die Kasse: tests/server-abo-codex351.test.mjs, "Punkt 1: Vertrag bei Stripe ...
+  -- -> 409, KEINE neue Bezahlseite (keine Zweitbelastung)" (laufender Vertrag bei Stripe, auch past_due, auch Seite 2).
   perform public.abo_stripe_ereignis('evt_k4b', 'customer.subscription.updated', t0 + interval '113 seconds', 'cus_C1', 'sub_C2',
     null, 'gekuendigt', t0 + interval '30 days', 'monat');
   r := public.abo_stripe_ereignis('evt_k5', 'checkout.session.completed', t0 + interval '114 seconds', 'cus_C1', 'sub_C4',

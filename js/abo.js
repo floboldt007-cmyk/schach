@@ -41,6 +41,7 @@
 //   kaufen({ produkt, oeffne } = {}) -> Promise<{ ok, url? , grund? }>
 //       grund: 'store' | 'abgemeldet' | 'alter' (Altersfrage nicht mit "18 oder aelter" beantwortet) | 'kein_produkt' | 'kein_link'
 //         | 'schon_premium' (Server: das Konto hat den Trainer schon) | 'offline' | 'kasse' (Server oder Stripe gerade nicht)
+//         | 'kauf_laeuft' | 'vertrag_laeuft' (bei Stripe laeuft noch ein Vertrag, etwa mit offener Zahlung)
 //       Ohne eigenes oeffne oeffnet kaufen() noch im Klick (vor dem ersten await) ein leeres Fenster, damit Safari es nicht
 //       blockiert, fragt dann POST KASSE_PFAD und laedt die Bezahlseite (nur https://checkout.stripe.com/...) hinein; bei
 //       einem Fehler schliesst es das Fenster wieder. Merkt sich den Kauf (kaufGestartet), damit das Paket nach der
@@ -353,7 +354,7 @@ export async function kaufen({ produkt, oeffne } = {}) {
     const sg = await gueltigeSitzung();
     d = await anfrage(mitRegion(KASSE_PFAD), { methode: 'POST', daten: {}, token: sg.access_token });
   } catch (e) {
-    if (e && e.status === 409) return abbruch(e.kennung === 'kauf_laeuft' ? 'kauf_laeuft' : 'schon_premium');
+    if (e && e.status === 409) return abbruch(['kauf_laeuft', 'vertrag_laeuft'].includes(e.kennung) ? e.kennung : 'schon_premium');
     if (e && e.status === 401) return abbruch('abgemeldet');
     return abbruch(e && e.offline ? 'offline' : 'kasse');
   }

@@ -54,6 +54,12 @@ function netz(o = {}) {
     if (url.startsWith(`${BASIS}/rest/v1/abo_vorgaenge?`)) return antwort(s.zweitStatus ?? 200, s.zweitHeute ?? []);
     if (url === `${BASIS}/rest/v1/rpc/abo_vorgang_eintragen`) return antwort(204, null);
     if (url === `${BASIS}/rest/v1/rpc/abo_kuendigung_eintragen`) return antwort(s.rpc312k ?? 404, null);
+    // abo-codex334-schema.sql: Erklaerung erst sichern, dann abschliessen (Codex #351 Punkt 10: ohne sie kein 200)
+    if (url === `${BASIS}/rest/v1/rpc/abo_kuendigung_eingang`) return antwort(s.eingang ?? 200, 7);
+    if (url === `${BASIS}/rest/v1/rpc/abo_kuendigung_abschliessen`) return antwort(204, null);
+    if (url === `${BASIS}/rest/v1/rpc/abo_erstattung_vormerken`) return antwort(200, []);
+    if (url === `${BASIS}/rest/v1/rpc/abo_erstattung_offen`) return antwort(200, []);
+    if (url === `${BASIS}/rest/v1/rpc/abo_erstattung_erledigt`) return antwort(204, null);
     if (url === `${BASIS}/rest/v1/rpc/abo_link_anlegen`) return antwort(200, s.linkAnlegen);
     if (url === `${BASIS}/rest/v1/rpc/abo_link_pruefen`) return antwort(200, s.linkPruefen);
     if (url === `${BASIS}/rest/v1/rpc/abo_link_verbrauchen`) return antwort(204, null);
@@ -75,6 +81,12 @@ const lauf = (n, daten, { autorisierung = `Bearer ${JWT}`, methode = 'POST', umg
 const json = (e) => { try { return JSON.parse(e.koerper); } catch (x) { return null; } };
 const zu = (n, teil) => n.aufrufe.filter((a) => a.url.includes(teil));
 const rpcDaten = (n, name) => zu(n, `/rpc/${name}`).map((a) => JSON.parse(a.body));
+// Nachweis einer ausgefuehrten Kuendigung = Eingang (Angaben) + Abschluss (Wirksamkeit, Mail, endgueltige Erklaerung)
+const nachweis = (n) => {
+  const ein = rpcDaten(n, 'abo_kuendigung_eingang');
+  return rpcDaten(n, 'abo_kuendigung_abschliessen').filter((a) => a.p_stand === 'ausgefuehrt')
+    .map((a, i) => ({ ...ein[i], p_art: 'kuendigung', p_wirksam: a.p_wirksam, p_mail: a.p_mail, p_erklaerung: a.p_erklaerung }));
+};
 const mails = (n) => zu(n, RESEND_API).map((a) => JSON.parse(a.body));
 
 // ---------------------------------------------------------------------------
@@ -110,7 +122,7 @@ const mails = (n) => zu(n, RESEND_API).map((a) => JSON.parse(a.body));
   const m = mails(n)[0];
   pruefe('kuendigen: Mail an die bestaetigte Adresse mit Datum und Uhrzeit, nur Text', m && m.to[0] === MAIL
     && /Eingegangen am: 05\.11\.2026, 13:00 Uhr/.test(m.text) && /Wirksam zum: 02\.12\.2026/.test(m.text) && !('html' in m), m && m.text);
-  const v = rpcDaten(n, 'abo_vorgang_eintragen')[0];
+  const v = nachweis(n)[0];
   pruefe('kuendigen: Nachweis mit Art, Weg und Mail-Status', v && v.p_user === UID && v.p_art === 'kuendigung' && v.p_weg === 'angemeldet' && v.p_mail === true);
   pruefe('kuendigen: Antwort ohne Nutzer-ID, E-Mail, Stripe-Kennung', !/sub_|cus_|@|0f8b6c1e/.test(e.koerper));
   pruefe('kuendigen ohne Anmeldung: 401', (await lauf(netz(), { aktion: 'kuendigen' }, { autorisierung: '' })).status === 401);
@@ -120,10 +132,10 @@ const mails = (n) => zu(n, RESEND_API).map((a) => JSON.parse(a.body));
   pruefe('manuelles Abo (Testerin): 409 kein_abo', json(await lauf(netz({ abo: [{ ...ZEILE[0], quelle: 'manuell' }] }), { aktion: 'kuendigen' })).fehler === 'kein_abo');
   const n3 = netz({ kuendigen: { status: 200, daten: { ...SUB, customer: 'cus_Fremd' } } });
   const r3 = json(await lauf(n3, { aktion: 'kuendigen' }));
-  pruefe('Stripe meldet anderen Kunden: 409 kein_abo, keine Mail, kein Nachweis', r3.fehler === 'kein_abo' && mails(n3).length === 0 && rpcDaten(n3, 'abo_vorgang_eintragen').length === 0);
+  pruefe('Stripe meldet anderen Kunden: 409 kein_abo, keine Mail, kein Nachweis', r3.fehler === 'kein_abo' && mails(n3).length === 0 && nachweis(n3).length === 0);
   const n4 = netz({ mail: 500 });
   const r4 = json(await lauf(n4, { aktion: 'kuendigen' }));
-  pruefe('Mail scheitert: Kuendigung gilt trotzdem, mail false, Nachweis mit p_mail false', r4.art === 'kuendigung' && r4.mail === false && rpcDaten(n4, 'abo_vorgang_eintragen')[0].p_mail === false);
+  pruefe('Mail scheitert: Kuendigung gilt trotzdem, mail false, Nachweis mit p_mail false', r4.art === 'kuendigung' && r4.mail === false && nachweis(n4)[0].p_mail === false);
   pruefe('Stripe nicht erreichbar: 503 stripe', json(await lauf(netz({ kuendigen: { netz: true } }), { aktion: 'kuendigen' })).fehler === 'stripe');
   pruefe('Stripe-Schluessel ohne Recht: 503 nicht_eingerichtet', json(await lauf(netz({ kuendigen: { status: 403 } }), { aktion: 'kuendigen' })).fehler === 'nicht_eingerichtet');
   const n5 = netz({ user: { id: UID, email: MAIL, email_confirmed_at: null } });
@@ -179,7 +191,7 @@ const mails = (n) => zu(n, RESEND_API).map((a) => JSON.parse(a.body));
   const kp = new URLSearchParams(k.body);
   pruefe('312k Stripe: Notiz mit Art und Grund, Idempotency-Key haengt an den Parametern', /ausserordentlich: Umzug/.test(kp.get('cancellation_details[comment]') || '')
     && /^crownmate-kuendigen-sub_Probe1-[0-9a-f]{12,}$/.test(k.headers['Idempotency-Key']));
-  const r = rpcDaten(n, 'abo_kuendigung_eintragen')[0];
+  const r = nachweis(n)[0];
   pruefe('312k Nachweis: neue RPC mit allen Angaben und der Erklaerung, alte RPC nicht', r && r.p_user === UID && r.p_weg === 'angemeldet'
     && r.p_kuendigung_art === 'ausserordentlich' && r.p_grund === 'Umzug' && r.p_name === 'Erika Probe' && r.p_wunsch_zum === null
     && r.p_bestaetigung_an === 'zweit@example.invalid' && r.p_pruefung === true && r.p_erklaerung === erk && r.p_mail === true
@@ -192,7 +204,7 @@ const mails = (n) => zu(n, RESEND_API).map((a) => JSON.parse(a.body));
   pruefe('312k ausserordentlich ohne Grund: 200, pruefung true, Wirkungszeitpunkt da', e2.status === 200 && d2.pruefung === true && !!d2.wirksam_zum, d2);
   pruefe('312k ohne Grund: Erklaerung und Mail sagen "kein Grund angegeben" und "mindestens ordentlich"', /Grund: kein Grund angegeben/.test(d2.erklaerung || '')
     && /mindestens ordentlich/.test(d2.erklaerung || '') && mails(n2)[0].text.includes('kein Grund angegeben'));
-  pruefe('312k ohne Grund: Nachweis mit leerem Grund', rpcDaten(n2, 'abo_kuendigung_eintragen')[0].p_grund === null);
+  pruefe('312k ohne Grund: Nachweis mit leerem Grund', nachweis(n2)[0].p_grund === null);
 
   // Ordentlich ohne Angaben: gleiche Adresse nur einmal, pruefung false
   const n3 = netz({ rpc312k: 204 });
@@ -212,7 +224,7 @@ const mails = (n) => zu(n, RESEND_API).map((a) => JSON.parse(a.body));
   const anKonto = mails(nl).find((x) => x.to[0] === MAIL);
   const anZweit = mails(nl).find((x) => x.to[0] === 'zweit@example.invalid');
   pruefe('Erklaerung, Seite, Nachweis und Stripe-Notiz mit dem Grund im Original', (dl.erklaerung || '').includes(`Grund: ${LINKS}`)
-    && rpcDaten(nl, 'abo_kuendigung_eintragen')[0].p_grund === LINKS && rpcDaten(nl, 'abo_kuendigung_eintragen')[0].p_erklaerung === dl.erklaerung
+    && nachweis(nl)[0].p_grund === LINKS && nachweis(nl)[0].p_erklaerung === dl.erklaerung
     && (new URLSearchParams(zu(nl, 'api.stripe.com/v1/subscriptions/sub_Probe1')[0].body).get('cancellation_details[comment]') || '').includes('https://boese.example/a'), dl.erklaerung);
   pruefe('Kontoadress-Mail: volle Erklaerung mit Link (der Kunde selbst, kein Relais)', !!anKonto && anKonto.text.includes(`Grund: ${LINKS}`));
   pruefe('Relais: Zweitadress-Mail ohne jeden Link, sonst gleich', !!anZweit && !/boese|https?:|www\./i.test(anZweit.text + anZweit.subject)
@@ -224,12 +236,12 @@ const mails = (n) => zu(n, RESEND_API).map((a) => JSON.parse(a.body));
   const ng = netz({ rpc312k: 204, abo: [{ ...ZEILE[0], status: 'gekuendigt' }] });
   const eg = await lauf(ng, { aktion: 'kuendigen', art: 'ausserordentlich', grund: 'nochmal', email: 'zweit@example.invalid' });
   pruefe('Relais: Abo schon gekuendigt -> 200, Bestaetigung NUR an die Kontoadresse, keine Zweitadresse im Nachweis', eg.status === 200
-    && mails(ng).length === 1 && mails(ng)[0].to[0] === MAIL && rpcDaten(ng, 'abo_kuendigung_eintragen')[0].p_bestaetigung_an === null, mails(ng).map((x) => x.to));
+    && mails(ng).length === 1 && mails(ng)[0].to[0] === MAIL && nachweis(ng)[0].p_bestaetigung_an === null, mails(ng).map((x) => x.to));
   // 2. Hoechstens 3 Zweitadress-Mails je Konto und Tag; die Kuendigung wirkt trotzdem
   const nz4 = netz({ rpc312k: 204, zweitHeute: [{ id: 1 }, { id: 2 }, { id: 3 }] });
   const ez4 = await lauf(nz4, { aktion: 'kuendigen', email: 'zweit@example.invalid' });
   pruefe('Relais: vierte Zweitadress-Mail am Tag -> keine, Kontoadresse ja, Kuendigung 200', ez4.status === 200 && json(ez4).wirksam_zum
-    && mails(nz4).length === 1 && mails(nz4)[0].to[0] === MAIL && rpcDaten(nz4, 'abo_kuendigung_eintragen')[0].p_bestaetigung_an === null
+    && mails(nz4).length === 1 && mails(nz4)[0].to[0] === MAIL && nachweis(nz4)[0].p_bestaetigung_an === null
     && zu(nz4, "api.stripe.com/v1/subscriptions/sub_Probe1").length === 1, mails(nz4).map((x) => x.to));
   const n5b = netz({ rpc312k: 204, zweitHeute: [{ id: 1 }, { id: 2 }] });
   await lauf(n5b, { aktion: 'kuendigen', email: 'zweit@example.invalid' });
@@ -245,23 +257,23 @@ const mails = (n) => zu(n, RESEND_API).map((a) => JSON.parse(a.body));
   const n4 = netz({ rpc312k: 204, kuendigen: { status: 200, daten: { ...SUB, cancel_at: Math.floor(Date.parse(tag + 'T23:00:00Z') / 1000) } } });
   const d4 = json(await lauf(n4, { aktion: 'kuendigen', zeitpunkt: tag }));
   pruefe('312k Wunschtag spaeter: cancel_at an Stripe, wunsch_zum im Nachweis, Tag in der Erklaerung', new URLSearchParams(zu(n4, 'sub_Probe1')[0].body).has('cancel_at')
-    && rpcDaten(n4, 'abo_kuendigung_eintragen')[0].p_wunsch_zum === tag && d4.pruefung === false
+    && nachweis(n4)[0].p_wunsch_zum === tag && d4.pruefung === false
     && (d4.erklaerung || '').includes(datumText(Date.parse(tag + 'T12:00:00Z'))), d4);
 
-  // Datei noch nicht eingespielt: Kuendigung geht trotzdem, alter Nachweis
-  const n5 = netz();
+  // Codex #351 Punkt 10: abo-codex334-schema.sql fehlt (Eingang 404) -> 503, nichts bei Stripe (kein Rueckfall mehr)
+  const n5 = netz({ eingang: 404 });
   const p = [];
   const e5 = await verarbeite({ methode: 'POST', koerper: JSON.stringify({ aktion: 'kuendigen', name: 'X' }), autorisierung: `Bearer ${JWT}` }, UMGEBUNG,
     { fetch: n5.f, jetzt: T0, protokoll: (z) => p.push(z) });
-  pruefe('312k ohne neue RPC: 200, alter Nachweis, Protokoll nachweis_ohne_312k', e5.status === 200 && rpcDaten(n5, 'abo_vorgang_eintragen').length === 1
-    && p.some((z) => /nachweis_ohne_312k/.test(z)));
+  pruefe('Erklaerung nicht speicherbar: 503, nichts bei Stripe gekuendigt, Protokoll eingang_ohne_codex334', e5.status === 503
+    && zu(n5, 'api.stripe.com').length === 0 && p.some((z) => /eingang_ohne_codex334/.test(z)));
 
   // Link-Weg (ohne Anmeldung) nimmt dieselben Angaben
   const token = '7'.repeat(64);
   const n6 = netz({ rpc312k: 204 });
   const d6 = json(await lauf(n6, { aktion: 'link_kuendigen', token, art: 'ausserordentlich', grund: 'Krankheit', name: 'Max' }, { autorisierung: '' }));
-  pruefe('312k Link-Weg: Angaben kommen an, Erklaerung nennt den Link-Weg', d6.pruefung === true && rpcDaten(n6, 'abo_kuendigung_eintragen')[0].p_weg === 'link'
-    && rpcDaten(n6, 'abo_kuendigung_eintragen')[0].p_grund === 'Krankheit' && /Kündigungslink/.test(d6.erklaerung || ''), d6);
+  pruefe('312k Link-Weg: Angaben kommen an, Erklaerung nennt den Link-Weg', d6.pruefung === true && nachweis(n6)[0].p_weg === 'link'
+    && nachweis(n6)[0].p_grund === 'Krankheit' && /Kündigungslink/.test(d6.erklaerung || ''), d6);
   pruefe('312k Link-Weg: kaputte Angabe -> 400, Link bleibt gueltig', (await lauf(netz(), { aktion: 'link_kuendigen', token, zeitpunkt: 'morgen' }, { autorisierung: '' })).status === 400);
 }
 
@@ -321,7 +333,7 @@ const mails = (n) => zu(n, RESEND_API).map((a) => JSON.parse(a.body));
   const k = netz();
   const r = json(await lauf(k, { aktion: 'link_kuendigen', token }, { autorisierung: '' }));
   pruefe('Kuendigen per Link: 200, Nachweis Weg link, Link danach verbraucht', r.art === 'kuendigung'
-    && rpcDaten(k, 'abo_vorgang_eintragen')[0].p_weg === 'link' && rpcDaten(k, 'abo_link_verbrauchen').length === 1
+    && nachweis(k)[0].p_weg === 'link' && rpcDaten(k, 'abo_link_verbrauchen').length === 1
     && rpcDaten(k, 'abo_link_pruefen')[0].p_hash === await sha256hex(token));
   pruefe('Kuendigen per Link: keine Anmeldung noetig, auth/v1/user nie gefragt', zu(k, '/auth/v1/user').length === 0);
   const alt = netz({ linkPruefen: [] });

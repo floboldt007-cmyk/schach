@@ -250,8 +250,8 @@ const json = (r) => JSON.parse(r.koerper);
   const f = falschesFetch([{ status: 200, body: 'zugeordnet' }]);
   const r = await verarbeite(anfrage(kauf()), UMGEBUNG, { fetch: f, jetzt: T0 + 2 });
   const a = f.aufrufe[0];
-  pruefe('gueltiger Kauf: 200, genau ein RPC-Aufruf an abo_stripe_ereignis', r.status === 200 && json(r).ok === true && json(r).ergebnis === 'zugeordnet'
-    && f.aufrufe.length === 1 && a.url === 'https://probe.supabase.example/rest/v1/rpc/abo_stripe_ereignis' && a.method === 'POST', { r, a });
+  pruefe('gueltiger Kauf: 200, genau ein RPC-Aufruf an abo_stripe_buchen (Codex #351, abo-codex334-schema.sql)', r.status === 200 && json(r).ok === true && json(r).ergebnis === 'zugeordnet'
+    && f.aufrufe.length === 1 && a.url === 'https://probe.supabase.example/rest/v1/rpc/abo_stripe_buchen' && a.method === 'POST', { r, a });
   pruefe('RPC mit Service-Schluessel (apikey und Bearer beim JWT) und den ausgewerteten Daten', a.headers.apikey === JWT_SCHLUESSEL
     && a.headers.Authorization === 'Bearer ' + JWT_SCHLUESSEL && a.headers['Content-Type'] === 'application/json'
     && JSON.stringify(JSON.parse(a.body)) === JSON.stringify(auswerten(kauf()).daten));
@@ -381,7 +381,7 @@ const json = (r) => JSON.parse(r.koerper);
     };
     const k = JSON.stringify(e);
     const r = await verarbeite({ methode: 'POST', koerper: k, signatur: signiere(k, T0, GEHEIM) }, umg, { fetch: f, jetzt: T0 });
-    return { r, aufrufe, rpc: aufrufe.filter((a) => a.url.includes('/rpc/abo_stripe_ereignis')) };
+    return { r, aufrufe, rpc: aufrufe.filter((a) => a.url.includes('/rpc/abo_stripe_buchen')) };
   };
   const ok = { koerper: roh({ refunded: false, amount_refunded: 0 }) };
   const offen = await lauf(ereignis('charge.dispute.created', streit('needs_response')), UMG, ok);
@@ -418,7 +418,16 @@ const json = (r) => JSON.parse(r.koerper);
   const ohneKommentar = sql.split('\n').map((z) => z.replace(/--.*$/, '')).join('\n');
   const sig = (ohneKommentar.match(/function public\.abo_stripe_ereignis\(([\s\S]*?)\)\s*returns text/) || [])[1] || '';
   const params = [...sig.matchAll(/^\s*([a-z_]+)\s+(text|timestamptz|uuid)/gm)].map((m) => m[1]);
-  pruefe('Vertrag: auswerten() liefert genau die Parameter von abo_stripe_ereignis', JSON.stringify(params) === JSON.stringify(Object.keys(auswerten(kauf()).daten)), params);
+  pruefe('Vertrag: auswerten() liefert die Parameter von abo_stripe_ereignis (live), dazu nur bezug',
+    JSON.stringify(params) === JSON.stringify(Object.keys(auswerten(kauf()).daten).filter((k) => k !== 'bezug')), params);
+  {
+    // Codex #351: der Webhook ruft abo_stripe_buchen (abo-codex334-schema.sql) = dieselben Parameter plus bezug (jsonb)
+    const folge = lies('supabase/abo-codex334-schema.sql').split('\n').map((z) => z.replace(/--.*$/, '')).join('\n');
+    const sig2 = (folge.match(/function public\.abo_stripe_buchen\(([\s\S]*?)\)\s*returns text/) || [])[1] || '';
+    const params2 = [...sig2.matchAll(/^\s*([a-z_]+)\s+(text|timestamptz|uuid|jsonb)/gm)].map((m) => m[1]);
+    pruefe('Vertrag: auswerten() liefert genau die Parameter von abo_stripe_buchen (mit bezug)',
+      JSON.stringify(params2) === JSON.stringify(Object.keys(auswerten(kauf()).daten)), params2);
+  }
   pruefe('RLS an fuer produkte, abos, stripe_ereignisse', ['produkte', 'abos', 'stripe_ereignisse'].every((t) => ohneKommentar.includes(`alter table public.${t} enable row level security;`)));
   pruefe('Rechte: alles weg fuer anon, authenticated, public; danach nur lesen', /revoke all on table public\.produkte, public\.abos, public\.stripe_ereignisse from anon, authenticated, public;/.test(ohneKommentar)
     && /grant select on table public\.produkte to anon, authenticated;/.test(ohneKommentar) && /grant select on table public\.abos to authenticated;/.test(ohneKommentar)
