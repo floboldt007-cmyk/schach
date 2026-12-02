@@ -772,7 +772,7 @@ Abhaken: `update public.meldungen set stand = 'erledigt' where gemeldeter_name =
 **Rückweg:** `supabase/melden-zurueck.sql` entfernt Funktionen und Cron-Job, der Knopf verschwindet. Die Tabelle
 bleibt **mit allen Meldungen** stehen. Ob sie gelöscht wird, entscheidest du (`drop table` steht im Kopf der Datei);
 ohne Cron-Job läuft dann aber auch die 6-Monats-Löschung nicht mehr. `daten-auskunft-zurueck.sql` bricht ab, solange
-Meldungen in der Tabelle liegen.
+die Tabelle besteht (auch leer).
 
 ## Google-Anmeldung einrichten
 

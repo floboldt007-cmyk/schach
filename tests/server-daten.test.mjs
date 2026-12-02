@@ -196,9 +196,9 @@ d = await auskunft(A);
 pruefe('nach dem Abbruch: die Auskunft nennt die Weltrangliste weiter', d && 'weltrang' in (d.kronen || {}), Object.keys(d?.kronen || {}).join());
 f = await lauf(db, 'weltrang-zurueck.sql', lies('supabase/weltrang-zurueck.sql'));
 pruefe('weltrang-zurueck.sql laeuft', f === null, f);
-// Spieler melden (T-012 Teil B): die alte Fassung kennt public.meldungen nicht. Solange dort Meldungen liegen, bricht
-// sie ab, auch nach melden-zurueck.sql (das die Tabelle MIT den Meldungen stehen laesst); erst Flos Entscheid (hier:
-// leeren) gibt den Weg frei.
+// Spieler melden (T-012 Teil B): die alte Fassung kennt public.meldungen nicht. Solange die Tabelle besteht, bricht
+// sie ab, auch leer (spaetere Meldungen fehlten sonst still) und auch nach melden-zurueck.sql (das die Tabelle stehen
+// laesst); erst Flos Entscheid (hier: entfernen) gibt den Weg frei.
 f = await lauf(db, 'daten-auskunft-zurueck.sql', lies('supabase/daten-auskunft-zurueck.sql'));
 pruefe('daten-auskunft-zurueck.sql bricht ab, solange Meldungen liegen', /ZUERST ueber public\.meldungen entscheiden/.test(f || ''), f);
 d = await auskunft(A);
@@ -210,7 +210,11 @@ pruefe('nach melden-zurueck.sql bricht es weiter ab (die Meldungen liegen noch)'
 f = await lauf(db, 'Flos Entscheid: Meldungen leeren', 'delete from public.meldungen;');
 pruefe('Meldungen geleert', f === null, f);
 f = await lauf(db, 'daten-auskunft-zurueck.sql', lies('supabase/daten-auskunft-zurueck.sql'));
-pruefe('nach weltrang-zurueck.sql und leerer Meldungs-Tabelle laeuft daten-auskunft-zurueck.sql', f === null, f);
+pruefe('auch bei leerer Meldungs-Tabelle bricht es ab', /ZUERST ueber public\.meldungen entscheiden/.test(f || ''), f);
+f = await lauf(db, 'Flos Entscheid: Tabelle entfernen', 'drop table if exists public.meldungen;');
+pruefe('Meldungs-Tabelle entfernt', f === null, f);
+f = await lauf(db, 'daten-auskunft-zurueck.sql', lies('supabase/daten-auskunft-zurueck.sql'));
+pruefe('nach weltrang-zurueck.sql und entfernter Meldungs-Tabelle laeuft daten-auskunft-zurueck.sql', f === null, f);
 d = await auskunft(A);
 pruefe('nach dem Rueckweg: alte Auskunft ohne die neuen Teile', d && !('coach' in d) && 'kronen' in d, Object.keys(d || {}).join());
 f = await lauf(db, 'weltrang-schema.sql (nach Rueckweg)', lies('supabase/weltrang-schema.sql'));
