@@ -1126,8 +1126,13 @@ Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft. Reihenfolge:
    die Adresse der Function in `public.abo_nachhol_ziel.url` eintragen (`https://<projekt>.supabase.co/functions/v1/abo-beenden`).
    Kein Geheimnis nötig (Einmal-Token, 5 Minuten). Prüfen: `select public.abo_nachhol_anstoss();` sagt `nichts`, `gesendet` oder
    `nicht_eingerichtet`. Steht er, wird die Server-Probe rot (fällig seit über 60 Minuten). Ausschalten:
-   `select cron.unschedule('abo-nachholen');`. Ein Widerruf, der bei Stripe schon beendet, aber noch nicht erstattet ist, bleibt
-   bei Schritt (e).
+   `select cron.unschedule('abo-nachholen');`. Ist ein Widerruf ausgeführt, die Erstattung aber noch offen, meldet die Function das
+   sofort und der Wiederholer versucht auch sie (gleiche Abstände, 7 Versuche, nie bei `hand`); danach gilt Schritt (e). Vor jeder
+   Handerstattung weiter `abo_erstattung_von_hand`. Nicht zugestellte Meldungen sendet er ebenso nach; bleiben sie offen, bleibt
+   die Server-Probe rot (`select * from public.abo_meldungen where offen_ab is not null;`, erledigt: `offen_ab = null` setzen).
+   **Ende nie nach hinten:** Steht bei Stripe schon ein Ende, führt niemand automatisch einen späteren Wunschtag aus. Die Erklärung
+   liegt mit `pruefgrund = 'wunschtag_pruefen'` zur Handprüfung, der Kunde liest, dass sein bisheriges Ende bleibt. Wer länger
+   bleiben will, nimmt zuerst die Kündigung zurück.
    **Kündigung ohne Anmeldung (P6, entschieden 02.12.2026, rechtlich ungeprüft):** wirkt zum Ende der bezahlten Zeit. Die Mail
    ans Konto trägt „Das war ich nicht, rückgängig machen“ (Tabelle `abo_ruecknahmen`, nur Hash, einmal, höchstens 14 Tage und bis
    zum Periodenende; die Seite nimmt erst per Knopf zurück). Gibt es zum Abo eine spätere echte Erklärung (nicht: abgelehnt oder nicht freigegebenes Formular) oder einen anderen

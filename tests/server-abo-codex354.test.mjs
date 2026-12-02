@@ -306,7 +306,7 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
     pruefe('Q6-W6: Wunschtag vor dem Periodenende -> weiter automatisch zum Periodenende', posts(fr) === 1 && fr.s.zumEnde);
     const o = netz({ zumEnde: true, cancelAt: ENDE });
     await o.lauf({ aktion: 'kuendigen', zeitpunkt: SPAET });
-    pruefe('Q5-K1: angemeldet bleibt wie bisher (offene Frage an Flo)', posts(o) === 1);
+    pruefe('Q5-K1 (B11): auch angemeldet schiebt ein Wunschtag das Ende nie nach hinten', posts(o) === 0 && o.s.cancelAt === ENDE);
   }
   {
     // Wettlauf: die Datenbank gibt je Abo nur EIN Formular frei (abo_formular_eingang, Test Q3-C/Q4 in server-abo-sql)
@@ -348,7 +348,7 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
       await g(n, { zeitpunkt: SPAET });
       await g(n);
       const c = await g(n, { zeitpunkt: SPAET });
-      pruefe(`Q6: ${weg}: Termin A, Periodenende, Termin A -> Termin A wirkt`, c.status === 200 && n.s.cancelAt > ENDE && !n.s.zumEnde, n.s.cancelAt);
+      pruefe(`Q6: ${weg}: Termin A, Periodenende, Termin A -> Handpruefung, Periodenende bleibt (B11)`, c.status === 200 && json(c).hand === true && n.s.cancelAt === ENDE && n.s.zumEnde, n.s.cancelAt);
     }
     n = netz({ postAbriss: true });
     await g(n);
@@ -424,7 +424,7 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
   await n.lauf({ aktion: 'kuendigen' });
   await n.lauf({ aktion: 'kuendigen', zeitpunkt: '2027-06-30', email: 'zweit@example.invalid' });
   const k = n.aufrufe.filter((x) => x.url === RESEND_API).map((x) => x.headers['Idempotency-Key']);
-  pruefe('Q7-W10: Mail-Key je Vorgang und Empfaenger', k.length === 3 && new Set(k).size === 3 && k.every((x) => /^kuendigung-v\d+-\d$/.test(x)), k);
+  pruefe('Q7-W10: Mail-Key je Vorgang und Empfaenger', k.length === 3 && new Set(k).size === 3 && k.every((x) => /^kuendigung-(offen-)?v\d+-\d$/.test(x)), k);
 }
 // Q7 W11: Widerrufserklaerung VOR dem DELETE gespeichert; nach einem 503 mit wirksamem DELETE geht Nachweis und Mail raus
 {

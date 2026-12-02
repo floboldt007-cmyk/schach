@@ -300,7 +300,7 @@ export async function laufTests(pruefe, PGlite) {
             erreicht = true;
             aus = `${opt.method} ${url.replace(/^https:\/\/[^/]+/, '').slice(0, 60)}`;
             if (abgelaufen && istPost(url, opt) && phase === 'vor') { b = 'rest'; return; }
-            if (abgelaufen) { await ablaufen(); if (/_(pruefen|gilt)$/.test(url)) await pause(90); }
+            if (abgelaufen) { await ablaufen(); if (/_(pruefen|gilt|darf)$/.test(url)) await pause(90); }
             b = await p.b(w);
           } });
           if (!erreicht) break;
@@ -439,6 +439,12 @@ export async function laufTests(pruefe, PGlite) {
       pruefe('B11: spaeterer Wunschtag nach bestaetigter Kuendigung -> Handpruefung, Ende bleibt, kein POST', a.status === 200 && b.status === 200 && b.hand === true && !b.wirksam_zum && w.s.sub.cancel_at === w.s.ENDE && w.s.posts.length === p0
         && v.stand === 'eingegangen' && v.pruefgrund === 'wunschtag_pruefen' && v.nachhol_ab === null && anBetreiber(w).length === 1, { b, v });
       pruefe('B11: der Kunde liest, dass sein bisheriges Ende bleibt und der Wunschtag nicht ausgefuehrt ist', /bisherige Kündigung bleibt bestehen/.test(m) && /noch nicht ausgeführt/.test(m) && /nicht nach hinten/.test(m), m);
+      const g = await welt();
+      await g.lauf({ aktion: 'kuendigen' });
+      g.s.sub.cancel_at_period_end = false;
+      g.s.sub.cancel_at = g.s.ENDE - 5 * 86400;
+      const r = await g.lauf({ aktion: 'kuendigen' });
+      pruefe('B11: steht schon ein frueheres Ende, schiebt auch eine Kuendigung ohne Wunschtag es nicht nach hinten', r.status === 200 && g.s.posts.length === 1 && Date.parse(r.wirksam_zum) / 1000 === g.s.ENDE - 5 * 86400 && g.s.sub.cancel_at === g.s.ENDE - 5 * 86400, r);
       const c = await w.lauf({ aktion: 'kuendigen', zeitpunkt: tagIn(5) });
       pruefe('B11: ein frueherer Wunschtag bleibt wie bisher', c.status === 200 && !c.hand && w.s.sub.cancel_at <= w.s.ENDE, c);
       const x = await welt();
@@ -566,7 +572,7 @@ export async function laufTests(pruefe, PGlite) {
         await db.query("select public.abo_erstattung_von_hand('sub_Lauf1')");
         await eFaellig();
         await h.lauf({ aktion: 'nachholen', token: await token() });
-        pruefe('Erstattung: hat Flo uebernommen, zahlt der Wiederholer nie', h.s.refunds === 0 && (await order()).stand === 'hand');
+        pruefe('Erstattung: hat Flo uebernommen, zahlt der Wiederholer nie und fasst ihn nicht an', h.s.refunds === 0 && (await order()).stand === 'hand' && (await order()).nachhol_versuche === 0);
         const o = await welt();
         await o.lauf({ aktion: 'widerrufen' }, { tor: delWeg });
         await db.exec("update public.abo_erstattungen set nachhol_ab = now() - interval '1 minute'");
@@ -574,6 +580,10 @@ export async function laufTests(pruefe, PGlite) {
         pruefe('Erstattung: nie, solange der Widerruf nicht ausgefuehrt ist', o.s.refunds === 0 && o.s.sub.status === 'active');
         const g = await welt();
         await g.lauf({ aktion: 'widerrufen' }, { tor: keinRefund });
+        await eFaellig();
+        await g.lauf({ aktion: 'nachholen', token: await token() }, { tor: keinRefund });
+        await g.lauf({ aktion: 'nachholen', token: await token() }, { tor: keinRefund });
+        pruefe('Erstattung: nach einem Fehlversuch erst die Wartezeit', (await order()).nachhol_versuche === 1, await order());
         for (let i = 0; i < 9; i++) { await eFaellig(); await g.lauf({ aktion: 'nachholen', token: await token() }, { tor: keinRefund }); }
         const eg = await order();
         pruefe('Erstattung: nach 7 Versuchen aufgegeben, zweite Meldung, Auftrag bleibt offen', eg.nachhol_versuche === 7 && eg.nachhol_ab === null && eg.stand === 'offen' && anBetreiber(g).length === 2 && g.s.refunds === 0, { eg, m: anBetreiber(g).map((m) => m.subject) });
@@ -650,8 +660,10 @@ export async function laufTests(pruefe, PGlite) {
         pruefe('Probe: faellig seit ueber 60 Minuten -> true, nur ein Wahrheitswert', (await ueber()) === true);
         await db.exec("update public.abo_vorgaenge set nachhol_ab = null");
         pruefe('Alte und Rueckweg-Zeilen (ohne nachhol_ab) fasst der Wiederholer nie an', (await ueber()) === false && (await nach(w)).status === 200 && w.s.posts.length === 0);
+        const vorgabe = await zeilen("select table_name from information_schema.columns where table_schema = 'public' and column_name in ('nachhol_ab', 'offen_ab') and column_default is not null");
+        pruefe('Spalten ohne Vorgabewert: alte Zeilen werden beim Einspielen nie faellig', vorgabe.length === 0, vorgabe);
         const recht = (f, r) => eine(`select has_function_privilege('${r}', '${f}', 'execute') g`).then((x) => x.g);
-        const innen = ['public.abo_nachhol_token_nehmen(text)', 'public.abo_nachhol_nehmen(integer)', 'public.abo_meldung_nehmen(bigint,text,text)', 'public.abo_meldung_zurueck(bigint,text)', 'public.abo_lauf_darf(text,uuid,integer,bigint,boolean)'];
+        const innen = ['public.abo_nachhol_token_nehmen(text)', 'public.abo_nachhol_nehmen(integer)', 'public.abo_meldung_nehmen(bigint,text,text)', 'public.abo_meldung_zurueck(bigint,text)', 'public.abo_lauf_darf(text,uuid,integer,bigint,boolean)', 'public.abo_meldung_fertig(bigint, text)', 'public.abo_meldung_offen()', 'public.abo_nachhol_erstattung()'];
         const g = [];
         for (const f of innen) g.push(await recht(f, 'anon') === false && await recht(f, 'authenticated') === false && await recht(f, 'service_role') === true);
         pruefe('Auflage 4: Wiederholer-Funktionen nur service_role; Anstoss niemand; Probe fuer alle', g.every(Boolean) && (await recht('public.abo_nachhol_anstoss()', 'service_role')) === false && (await recht('public.abo_nachhol_anstoss()', 'anon')) === false && (await recht('public.abo_nachhol_ueberfaellig()', 'anon')) === true, g);

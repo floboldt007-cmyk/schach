@@ -216,6 +216,7 @@ async function schreibe(k, lauf, pfad, p, schluessel) {
 }
 // Meldung an den Betreiber (nur Nummer, Art, Grund, nie Kundendaten), hoechstens einmal je Vorgang und Anlass
 const betreiber = (umgebung) => { const a = String(umgebung.ABO_MAIL_ABSENDER); return (/<([^<>]+)>/.exec(a) || [null, a.trim()])[1]; };
+// Nicht zugestellt (auch Absturz dazwischen): die Meldung bleibt offen (abo_meldungen.offen_ab), der Wiederholer sendet sie nach
 async function melde(k, id, anlass, text, klasse = 'konto') {
   const r = await rpc(k.f, k.basis, k.dienst, 'abo_meldung_nehmen', { p_vorgang: id, p_art: anlass, p_klasse: klasse });
   if (!r.ok) k.log('abo-beenden meldung_fehlt');
@@ -226,7 +227,10 @@ async function melde(k, id, anlass, text, klasse = 'konto') {
     text: sammel ? 'In dieser Stunde sind viele Vorgänge offen geblieben. Bitte die Liste in abo_vorgaenge ansehen; weitere Einzelmeldungen dieser Art kommen in dieser Stunde nicht.'
       : `Vorgang ${id} in abo_vorgaenge: ${text}`,
     idempotenz: `meldung-${anlass}-${id}` });
-  if (m.ok) return;
+  if (m.ok) {
+    await rpc(k.f, k.basis, k.dienst, 'abo_meldung_fertig', { p_vorgang: id, p_art: anlass });
+    return;
+  }
   k.log('abo-beenden meldung_nicht_zugestellt');
   await rpc(k.f, k.basis, k.dienst, 'abo_meldung_zurueck', { p_vorgang: id, p_art: anlass });
 }
@@ -379,7 +383,7 @@ export function erklaerungText({ art, grund, name, tag, eingang, wirksam, pruefu
 // offen: nur gespeichert (nie eine Wirkung behaupten)
 const NUR_GESPEICHERT = 'Sie ist gespeichert, aber noch nicht ausgeführt. Wir kümmern uns darum und melden uns per E-Mail.';
 // zurueck: Link "Das war ich nicht" (nur Formular ohne Anmeldung, P6)
-function mailKuendigung({ erklaerung, offen = false, zurueck = null }) {
+function mailKuendigung({ erklaerung, offen = false, zurueck = null, bisher = null }) {
   return {
     betreff: offen ? 'Deine Kündigung ist eingegangen: Crownmate Premium' : 'Bestätigung deiner Kündigung: Crownmate Premium',
     text: [
@@ -390,6 +394,7 @@ function mailKuendigung({ erklaerung, offen = false, zurueck = null }) {
       erklaerung.trim(),
       '',
       offen ? NUR_GESPEICHERT : 'Bis dahin kannst du Premium weiter nutzen, danach wird nichts mehr abgebucht.',
+      ...(bisher ? [`Deine bisherige Kündigung bleibt bestehen (Ende ${datumText(bisher * 1000 - 1000)}). Ein schon bestätigtes Ende verschieben wir nicht nach hinten. Willst du länger bleiben, nimm zuerst die Kündigung zurück; schreib uns dafür.`] : []),
       'Das Spiel selbst bleibt für dich gratis.',
       ...(zurueck ? ['', `Das war ich nicht, rückgängig machen: ${zurueck}`, 'Der Link gilt einmal, bis zum Ende der bezahlten Zeit und höchstens 14 Tage. Er öffnet eine Seite, erst der Knopf dort nimmt die Kündigung zurück.'] : []),
       '',
@@ -571,7 +576,7 @@ async function kuendige(k, { uid, email, weg, eingabe, vorgang = null, mailFrei 
   const an = [];
   for (const a of [zweit, email]) if (a && !an.some((x) => x.toLowerCase() === a.toLowerCase())) an.push(a);
   // Nur gespeichert: ein anderer Lauf haelt das Abo (oder dieser hat die Sperre verloren). Nie ablehnen, nie verlieren.
-  const nurGespeichert = async (grundHand) => {
+  const nurGespeichert = async (grundHand, bisher = null) => {
     log(`abo-beenden kuendigung_offen vorgang=${id} ${grundHand}`);
     if (nachholen) {
       await pruefauftrag(k, id, grundHand);
@@ -581,7 +586,7 @@ async function kuendige(k, { uid, email, weg, eingabe, vorgang = null, mailFrei 
     if (weg === 'formular') return { status: 0, hand: true, stand: 'eingegangen' };
     let mail = false;
     for (const [i, adresse] of an.entries()) {
-      const m = mailKuendigung({ erklaerung: adresse === zweit ? ohneLinks(vorlaeufig) : vorlaeufig, offen: true });
+      const m = mailKuendigung({ erklaerung: adresse === zweit ? ohneLinks(vorlaeufig) : vorlaeufig, offen: true, bisher });
       mail = (await sendeMail(f, umgebung, { an: adresse, betreff: m.betreff, text: m.text, idempotenz: `kuendigung-offen-v${id}-${i}` })).ok || mail;
     }
     await rpc(f, basis, dienst, 'abo_kuendigung_abschliessen', { p_id: id, p_stand: 'eingegangen', p_wirksam: null, p_mail: mail, p_erklaerung: null, p_lauf: null });
@@ -630,11 +635,13 @@ async function kuendigeMitLauf(k, { z, weg, ein, art, grund, p, spaeter, pruefun
   let vorher = null;
   const ende0 = periode(sub).ende;
   const bisher = Number(sub.cancel_at) || (sub.cancel_at_period_end ? ende0 : null);
-  if (nachholen && weg !== 'formular' && bisher) {
-    // Wiederholer: steht schon ein Ende, nur abschliessen; ein spaeterer Wunschtag schiebt es nie nach hinten
+  if (weg !== 'formular' && bisher) {
+    // Steht schon ein Ende, rutscht es nie nach hinten: spaeterer Wunschtag = Handpruefung (wer laenger bleiben will, nimmt
+    // zuerst die Kuendigung zurueck); ohne Wunschtag = nur lesen. Gleicher Termin: der Wiederholer liest nur, sonst wird
+    // weiter geschrieben (neues canceled_at bei Stripe, zweite Sperre gegen einen alten Ruecknahme-Link).
     const neu = spaeter ? Number(p.get('cancel_at')) : ende0;
-    if (!neu || (spaeter && neu > bisher)) return nurGespeichert('wunschtag_pruefen');
-    if (!(neu < bisher)) d = { ...sub, cancel_at: bisher };
+    if (!neu || (spaeter && neu > bisher)) return nurGespeichert('wunschtag_pruefen', bisher);
+    if (neu > bisher || (nachholen && neu === bisher)) d = { ...sub, cancel_at: bisher };
   }
   if (weg === 'formular') {
     const ende = ende0;
@@ -1022,6 +1029,7 @@ async function widerrufeGespeichert(k, { uid, email, z, offene: gespeichert, ein
   }
 
   let erstattet = betrag;
+  let erstattungOffen = false;
   let hand = !!(n.ok && n.hand);
   if (nullPruefen) {
     log(`abo-beenden erstattung_handpruefung abo=${z.zeile.abo} betrag_null`);
@@ -1030,7 +1038,10 @@ async function widerrufeGespeichert(k, { uid, email, z, offene: gespeichert, ein
   }
   if (betrag > 0 && !schonErledigt) {
     const s = await sicherErstatten(k, z.zeile.abo, erstattungCharge, betrag);
-    if (s !== 'ok') erstattet = null;
+    if (s !== 'ok') {
+      erstattet = null;
+      erstattungOffen = true;
+    }
     if (s === 'hand') hand = true;
   }
   if (folge) {
@@ -1043,7 +1054,8 @@ async function widerrufeGespeichert(k, { uid, email, z, offene: gespeichert, ein
     const m = mailWiderruf({ eingang, erstattet, altOffen });
     mail = (await sendeMail(f, umgebung, { an: email, betreff: m.betreff, text: m.text, idempotenz: `widerruf-${z.zeile.abo}` })).ok;
   }
-  await widerrufAbschliessen(k, vorgang, erstattet, mail);
+  await widerrufAbschliessen(k, vorgang, erstattet, mail); // plant eine offene Erstattung fuer den Wiederholer ein
+  if (erstattungOffen) await melde(k, vorgang, 'erstattung', 'Widerruf ausgeführt, die Erstattung ist noch nicht bestätigt. Der Wiederholer versucht es weiter; bitte ansehen.');
   log(`abo-beenden widerruf mail=${mail} erstattung=${erstattet == null ? 'offen' : 'ok'}`);
   return antwort(200, { art: 'widerruf', eingang: new Date(eingang).toISOString(), erstattet_cent: erstattet, mail, ...(altOffen ? { erstattung_offen: altOffen } : {}), ...(hand ? { handpruefung: true } : {}) });
 }
@@ -1072,6 +1084,34 @@ const schlafe = (ms) => new Promise((fertig) => setTimeout(fertig, ms));
 // laesst sie offen bis zum naechsten Termin. Kunde: nur die Bestaetigung nach der Ausfuehrung. Betreiber: beim Aufgeben, bei
 // einer spaeteren Erklaerung, bei jeder Handpruefung und bei jeder Ablehnung (der Kunde weiss davon noch nichts).
 async function holeNach(k) {
+  await holeVorgaengeNach(k);
+  for (let i = 0; i < NACHHOLEN_JE_LAUF; i++) {
+    const r = await rpc(k.f, k.basis, k.dienst, 'abo_nachhol_erstattung', {});
+    const v = r.ok && Array.isArray(r.wert) ? r.wert[0] : null;
+    if (!r.ok) k.log('abo-beenden nachholen_erstattung_fehlt');
+    if (!v || !MUSTER.sub.test(String(v.abo_id || ''))) break;
+    if (v.was !== 'laufen') {
+      await melde(k, Number(v.vorgang), 'erstattung_aufgegeben', 'die Erstattung des Widerrufs ist nach 7 Versuchen noch offen. Bitte von Hand erstatten (abo_erstattungen, ANLEITUNG 5b).');
+      continue;
+    }
+    if (!MUSTER.ch.test(String(v.charge_id || '')) || !(Number(v.betrag_cent) > 0)) continue;
+    const s = await sicherErstatten(k, v.abo_id, v.charge_id, Number(v.betrag_cent)).catch(() => 'absturz');
+    k.log(`abo-beenden nachholen erstattung vorgang=${Number(v.vorgang)} ${s}`);
+  }
+  for (let i = 0; i < NACHHOLEN_JE_LAUF; i++) {
+    const r = await rpc(k.f, k.basis, k.dienst, 'abo_meldung_offen', {});
+    const v = r.ok && Array.isArray(r.wert) ? r.wert[0] : null;
+    if (!r.ok) k.log('abo-beenden nachholen_meldung_fehlt');
+    if (!v) break;
+    const id = Number(v.vorgang);
+    const m = await sendeMail(k.f, k.umgebung, { an: betreiber(k.umgebung), betreff: `Abo prüfen: Vorgang ${id} (${v.art}, nachgesendet)`,
+      text: `Vorgang ${id} in abo_vorgaenge: Diese Meldung (${v.art}) konnte zuerst nicht zugestellt werden. Bitte den Vorgang und seinen pruefgrund ansehen.`,
+      idempotenz: `meldung-${v.art}-${id}-n${Number(v.versuch)}` });
+    if (m.ok) await rpc(k.f, k.basis, k.dienst, 'abo_meldung_fertig', { p_vorgang: id, p_art: v.art });
+    else k.log('abo-beenden meldung_nicht_zugestellt');
+  }
+}
+async function holeVorgaengeNach(k) {
   for (let i = 0; i < NACHHOLEN_JE_LAUF; i++) {
     const r = await rpc(k.f, k.basis, k.dienst, 'abo_nachhol_nehmen', { p_anzahl: 1 });
     const v = r.ok && Array.isArray(r.wert) ? r.wert[0] : null;
