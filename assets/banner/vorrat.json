@@ -8,7 +8,8 @@
     "erfolg": "Gold-Stufe seltener Erfolge, nie kaeuflich",
     "start": "fuer neue Spieler",
     "shop": "Wochen-Shop, Selten bis Exklusiv",
-    "bot": "feste Banner der KI-Gegner mit Zeichen KI"
+    "bot": "feste Banner der KI-Gegner mit Zeichen KI",
+    "sonder": "nur mit Sonderstueck, nie kaeuflich, nie vergebbar"
   },
   "banner": [
     {
@@ -201,6 +202,16 @@
       "kaeuflich": false,
       "text": "Fester Banner fuer KI-Gegner: fallende Datenpunkte.",
       "datei": "assets/banner/bot-datenstrom.svg"
+    },
+    {
+      "id": "erfinder-blatt-0",
+      "art": "sonder",
+      "name": "Erfinder-Banner",
+      "name_en": "Inventor banner",
+      "seltenheit": "Einzigartig",
+      "kaeuflich": false,
+      "text": "Nur mit dem Sonderstueck erfinder-banner-blatt-0, Beleg vom Server.",
+      "datei": "assets/banner/erfinder-blatt-0.svg"
     }
   ]
 }

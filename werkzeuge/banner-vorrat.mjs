@@ -195,12 +195,16 @@ const liste = BANNER.map((b) => {
   return { id: b.id, art: b.art, name: b.name, ...(b.nameEn ? { name_en: b.nameEn } : {}), seltenheit: b.seltenheit, kaeuflich: b.kaeuflich,
     text: b.text, ...(b.textEn ? { text_en: b.textEn } : {}), datei: rel };
 });
+// Sonder-Banner (T-054): das Bild zeichnet dieses Werkzeug NICHT, es ist "Blatt 0" aus js/pakete/sammlung/erfinder.js
+// (BANNER; tests/karte-vertrag.test.mjs haelt die Datei zeichengleich). Hier steht nur der Eintrag im Vorrat.
+liste.push({ id: 'erfinder-blatt-0', art: 'sonder', name: 'Erfinder-Banner', name_en: 'Inventor banner', seltenheit: 'Einzigartig', kaeuflich: false,
+  text: 'Nur mit dem Sonderstueck erfinder-banner-blatt-0, Beleg vom Server.', datei: 'assets/banner/erfinder-blatt-0.svg' });
 const vorrat = {
   stand: '2026-11-06',
   hinweis: 'Nur Grafiken, noch nicht in die App eingebaut. Flo gibt jedes Banner frei. Keine Preise: die stehen nur im Vault.',
   quelle: 'werkzeuge/banner-vorrat.mjs',
   format: '1200x300, Motiv mittig-links, ruhige abgedunkelte Flaeche rechts fuer weisse Schrift; Zuschnitt per cover, Position etwa 30% mittig',
-  arten: { saison: 'Saison-Belohnung je Liga, nie kaeuflich', erfolg: 'Gold-Stufe seltener Erfolge, nie kaeuflich', start: 'fuer neue Spieler', shop: 'Wochen-Shop, Selten bis Exklusiv', bot: 'feste Banner der KI-Gegner mit Zeichen KI' },
+  arten: { saison: 'Saison-Belohnung je Liga, nie kaeuflich', erfolg: 'Gold-Stufe seltener Erfolge, nie kaeuflich', start: 'fuer neue Spieler', shop: 'Wochen-Shop, Selten bis Exklusiv', bot: 'feste Banner der KI-Gegner mit Zeichen KI', sonder: 'nur mit Sonderstueck, nie kaeuflich, nie vergebbar' },
   banner: liste,
 };
 schreibe('assets/banner/vorrat.json', JSON.stringify(vorrat, null, 2) + '\n');
