@@ -49,6 +49,7 @@ export async function laufTests(pruefe, PGlite) {
   // Eine Welt: ein Konto, ein Abo bei "Stripe". startVor: Vertragsbeginn vor so vielen ms
   async function welt({ startVor = 3 * TAG_MS, dauerTage = 27 } = {}) {
     await db.exec(`truncate public.abo_vorgaenge, public.abo_ruecknahmen, public.abo_versand, public.abo_erstattungen, public.abo_kuendigungs_links restart identity cascade; delete from public.abos; delete from auth.users;`);
+    await db.exec('delete from public.stripe_ereignisse');
     if (NEU) await db.exec('truncate public.abo_laeufe');
     if (NACH) await db.exec('truncate public.abo_meldungen, public.abo_nachhol_token');
     const START = Math.floor((Date.now() - startVor) / 1000);
@@ -67,6 +68,7 @@ export async function laufTests(pruefe, PGlite) {
           if (s.sub.status === 'canceled') return ant(400, { error: { code: 'resource_missing' } });
           const p = new URLSearchParams(opt.body);
           const ende = p.get('cancel_at_period_end') === 'true';
+          for (const [n, v] of p) if (n.startsWith('metadata[')) s.sub.metadata = { ...s.sub.metadata, [n.slice(9, -1)]: v };
           Object.assign(s.sub, { cancel_at_period_end: ende, cancel_at: ende ? s.ENDE2 || ENDE : Number(p.get('cancel_at')) || null });
           s.sub.canceled_at = s.sub.cancel_at ? ++s.uhr : null;
           s.posts.push({ key, body: opt.body });
@@ -665,6 +667,8 @@ export async function laufTests(pruefe, PGlite) {
         pruefe('Spalten ohne Vorgabewert: alte Zeilen werden beim Einspielen nie faellig', vorgabe.length === 0, vorgabe);
         const recht = (f, r) => eine(`select has_function_privilege('${r}', '${f}', 'execute') g`).then((x) => x.g);
         const innen = ['public.abo_nachhol_token_nehmen(text)', 'public.abo_nachhol_nehmen(integer)', 'public.abo_meldung_nehmen(bigint,text,text)', 'public.abo_meldung_zurueck(bigint,text)', 'public.abo_lauf_darf(text,uuid,integer,bigint,boolean)', 'public.abo_meldung_fertig(bigint, text)', 'public.abo_meldung_offen()', 'public.abo_nachhol_erstattung()'];
+        if (args.has('abo_kuendigung_aufgehoben')) innen.push('public.abo_kuendigung_aufgehoben(text,bigint,timestamptz,bigint,boolean)');
+        else pruefe('B15-Funktion vorhanden', false);
         if (args.has('abo_kuendigung_verlaengert')) innen.push('public.abo_kuendigung_verlaengert(text,bigint,timestamptz)', 'public.abo_kuendigung_verlaengert_fertig(bigint,uuid,timestamptz,timestamptz,text,text)');
         else pruefe('B13-Funktionen vorhanden', false);
         const g = [];
@@ -805,6 +809,76 @@ export async function laufTests(pruefe, PGlite) {
             await nach(q);
             pruefe(`B14 ohne Periodenbeginn, ${name}, Wiederholer: nichts geschrieben, gemeldet, Handarbeit`, q.s.posts.length === 0 && q.s.sub.status === 'active' && (await q.vorgaenge())[0].pruefgrund === 'periode_unlesbar' && (await q.vorgaenge())[0].nachhol_ab === null && anBetreiber(q).length === n0 + 1, await q.vorgaenge());
           }
+        }
+        // B15 (S2): Der Kunde nimmt die Kuendigung im Stripe-Portal zurueck, waehrend unser Vorgang noch offen ist
+        {
+          const K = { aktion: 'kuendigen' }, F = { aktion: 'formular_kuendigen', email: MAIL };
+          let nr = 0;
+          const ereignis = (w, status, sek, typ = 'customer.subscription.updated') => db.query(`insert into public.stripe_ereignisse (id, typ, erstellt, kunde_id, abo_id, status, gueltig_bis) values ($1, $2, to_timestamp($3), 'cus_Lauf1', 'sub_Lauf1', $4, now())`, [`evt_B15x${++nr}`, typ, sek, status]);
+          const imPortalZurueck = (w) => Object.assign(w.s.sub, { cancel_at: null, cancel_at_period_end: false, canceled_at: null });
+          const abschlussWeg = { tor: async (q, u) => (u.includes('abo_kuendigung_abschliessen') || u.includes('abo_vorgang_pruefen') ? 'fehler' : null) };
+          const halb = async (d) => { const w = await welt(); await w.lauf(d, abschlussWeg); return w; };
+          const hand = async (w) => { const v = (await w.vorgaenge())[0]; return { ok: w.s.sub.status === 'active' && w.s.sub.cancel_at === null && w.s.refunds === 0 && v.stand === 'eingegangen' && v.pruefgrund === 'ende_aufgehoben' && v.nachhol_ab === null && anBetreiber(w).some((m) => /aufgehoben/.test(m.subject + m.text)), v, sub: w.s.sub, m: w.s.mails }; };
+          for (const [name, d] of [['angemeldet', K], ['Formular', F]]) {
+            const w = await halb(d);
+            pruefe(`B15 ${name}: Ausgangslage, bei Stripe gekuendigt, Vorgang offen`, w.s.posts.length === 1 && w.s.sub.cancel_at === w.s.ENDE && (await w.vorgaenge())[0].stand === 'eingegangen');
+            imPortalZurueck(w);
+            await verlaengere(w);
+            await nach(w);
+            let g = await hand(w);
+            pruefe(`B15 ${name}: im Portal zurueckgenommen, dann verlaengert -> nicht beenden, Handpruefung, Meldung`, g.ok, g);
+            await ablaufen(); await nach(w);
+            g = await hand(w);
+            pruefe(`B15 ${name}: danach Ruhe`, g.ok && w.s.posts.length === 1, g);
+            const x = await halb(d);
+            imPortalZurueck(x);
+            await nach(x);
+            g = await hand(x);
+            pruefe(`B15 ${name}: im Portal zurueckgenommen, noch nicht verlaengert -> nicht erneut kuendigen`, g.ok && x.s.posts.length === 1, g);
+            const y = await halb(d);
+            imPortalZurueck(y);
+            await verlaengere(y);
+            await y.lauf(K);
+            const v = await y.vorgaenge();
+            pruefe(`B15 ${name}: Kunde kuendigt danach neu -> Periodenende statt sofort, der alte Vorgang bleibt offen`, y.s.sub.status === 'active' && y.s.sub.cancel_at === y.s.ENDE2 && v[0].stand === 'eingegangen' && v[1].stand === 'ausgefuehrt' && v[1].pruefgrund === null && +v[1].wirksam_zum === y.s.ENDE2 * 1000, v);
+            // Stripe war nicht lesbar, der Kunde hat selbst im Portal gekuendigt und das zurueckgenommen: nur die Ereignisse zeigen es
+            const e = await welt();
+            await e.lauf(d, { tor: ohneStripe });
+            await verlaengere(e);
+            const ein = +(await e.vorgaenge())[0].erstellt_am / 1000;
+            await ereignis(e, 'gekuendigt', ein + 60); await ereignis(e, 'aktiv', ein + 120); await ereignis(e, 'aktiv', e.s.START2, 'invoice.paid');
+            await nach(e);
+            g = await hand(e);
+            pruefe(`B15 ${name}: im Portal gekuendigt und zurueckgenommen (Ereignisse) -> Handpruefung`, g.ok && e.s.posts.length === 0, g);
+          }
+          const faelle15 = [
+            ['schon gekuendigt beim Eingang, spaeter zurueckgenommen', true, async (w, ein) => { await ereignis(w, 'gekuendigt', ein - 500); await ereignis(w, 'aktiv', ein - 100, 'invoice.paid'); }],
+            ['gekuendigt in derselben Sekunde wie der Eingang', true, async (w, ein) => { await ereignis(w, 'gekuendigt', Math.floor(ein)); }],
+            ['vor dem Eingang gekuendigt UND zurueckgenommen', false, async (w, ein) => { await ereignis(w, 'gekuendigt', ein - 500); await ereignis(w, 'aktiv', ein - 400); }],
+            ['nur gewoehnliche Ereignisse', false, async (w, ein) => { await ereignis(w, 'aktiv', ein - 400); await ereignis(w, 'aktiv', w.s.START2); }],
+            ['Ereignis eines anderen Abos', false, async (w, ein) => { await ereignis(w, 'gekuendigt', ein + 60); await db.exec(`update public.stripe_ereignisse set abo_id = 'sub_Anderes'`); }],
+            ['Kuendigung erst nach der Verlaengerung, noch gesetzt', false, async (w) => { await ereignis(w, 'gekuendigt', w.s.START2 + 50); Object.assign(w.s.sub, { cancel_at: w.s.ENDE2, cancel_at_period_end: true, canceled_at: w.s.START2 + 50 }); }],
+            ['Kuendigung erst nach der Verlaengerung, zurueckgenommen', true, async (w) => { await ereignis(w, 'gekuendigt', w.s.START2 + 50); await ereignis(w, 'aktiv', w.s.START2 + 60); }],
+          ];
+          for (const [name, zweifel, tu] of faelle15) {
+            const w = await welt();
+            await w.lauf(K, { tor: ohneStripe });
+            await verlaengere(w);
+            await tu(w, +(await w.vorgaenge())[0].erstellt_am / 1000);
+            await nach(w);
+            const g = await hand(w);
+            pruefe(`B15: ${name} -> ${zweifel ? 'Handpruefung' : 'sofort beendet wie bisher'}`, zweifel ? g.ok : w.s.sub.status === 'canceled' && g.v.pruefgrund === VG, g);
+          }
+          const u = await halb(K);
+          imPortalZurueck(u);
+          await verlaengere(u);
+          await nach(u, { tor: async (q, url) => (url.includes('abo_kuendigung_aufgehoben') ? 'fehler' : null) });
+          pruefe('B15: Pruefung nicht lesbar -> nichts geschrieben, bleibt offen', u.s.sub.status === 'active' && u.s.posts.length === 1 && (await u.vorgaenge())[0].stand === 'eingegangen', await u.vorgaenge());
+          const rb = await welt();
+          await rb.lauf(K, { tor: ohneStripe });
+          await verlaengere(rb);
+          await nach(rb);
+          pruefe('B15 (S1): die Meldung nennt Entwurfsrechnungen und den zweiten Blick am naechsten Tag', anBetreiber(rb).some((m) => /Entwurf/.test(m.text) && /nächsten Tag noch einmal/.test(m.text)), rb.s.mails);
         }
         const ww = await welt({ dauerTage: 1 });
         await ww.lauf({ aktion: 'kuendigen', zeitpunkt: tagIn(45) }, { tor: ohneStripe });
