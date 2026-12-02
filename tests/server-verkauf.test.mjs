@@ -184,6 +184,44 @@ else {
     pruefe('SQL: nach Rueckweg und Neu-Einspielen wieder AUS', (await wert('select public.verkauf_stand() as w')).w === 'zu');
   }
 }
+// ---------- Webhooks bei geschlossenem Riegel (B10 W4): Verhalten, nicht nur Quelltext ----------
+{
+  const { createHmac } = await import('node:crypto');
+  const { verarbeite: abo_webhook, META_ABO_NUTZER } = await import('../supabase/functions/_gemeinsam/stripe.js');
+  const { verarbeiteWebhook, projektKennung, META_RESERVIERUNG, META_PRODUKT, META_PROJEKT } = await import('../supabase/functions/_gemeinsam/werkstatt.js');
+  const geheim = 'whsec_probe_nur_test';
+  const ts = T0 / 1000;
+  const unterschrift = (k) => `t=${ts},v1=${createHmac('sha256', geheim).update(`${ts}.${k}`).digest('hex')}`;
+  const ereignis = (type, object) => JSON.stringify({ id: 'evt_1Riegelprobe', object: 'event', type, created: ts, livemode: false, data: { object } });
+  const umg = { ...UMGEBUNG, STRIPE_WEBHOOK_SECRET: geheim, STRIPE_WERKSTATT_WEBHOOK_SECRET: geheim };
+  const kauf = ereignis('checkout.session.completed', { id: 'cs_test_1', object: 'checkout.session', mode: 'subscription', payment_status: 'paid', status: 'complete',
+    customer: 'cus_Probe1', subscription: 'sub_Probe1', metadata: { [META_ABO_NUTZER]: UID } });
+  const ende = ereignis('customer.subscription.deleted', { id: 'sub_Probe1', object: 'subscription', customer: 'cus_Probe1', status: 'canceled', ended_at: ts,
+    items: { data: [{ id: 'si_1', current_period_end: ts + 86400, price: { id: 'price_Probe1', recurring: { interval: 'month', interval_count: 1 } } }] } });
+  const edi = ereignis('checkout.session.completed', { id: 'cs_test_1', object: 'checkout.session', mode: 'payment', payment_status: 'paid', status: 'complete', payment_intent: 'pi_Probe1',
+    amount_total: 1234, currency: 'eur', metadata: { [META_RESERVIERUNG]: RES, [META_PRODUKT]: 'probe-edition', [META_PROJEKT]: await projektKennung(BASIS) } });
+  for (const [name, schalter] of [['offen', { status: 200, wert: 'offen' }], ...AUS]) {
+    for (const [was, fn, koerper, ziel] of [['Abo bezahlt', abo_webhook, kauf, '/rpc/abo_stripe_buchen'], ['Abo beendet', abo_webhook, ende, '/rpc/abo_stripe_buchen'], ['Edition bezahlt', verarbeiteWebhook, edi, '/rpc/edition_stripe_ereignis']]) {
+      const n = netz({ schalter });
+      const inner = n.f;
+      const f = async (u, o) => { const r = await inner(u, o); return u.endsWith('/rpc/abo_stripe_buchen') ? { ok: true, status: 200, async json() { return 'gebucht'; } } : r; };
+      const e = await fn({ methode: 'POST', koerper, signatur: unterschrift(koerper) }, umg, { fetch: f, jetzt: fn === abo_webhook ? ts : T0 });
+      pruefe(`Webhook ${was}, Riegel ${name}: gebucht, Riegel nie gefragt`, e.status === 200 && !json(e).ignoriert && n.zahl(ziel) === 1 && n.zahl('verkauf_stand') === 0, e);
+    }
+  }
+}
+// ---------- Fassung abfragbar (B10 W1) ----------
+{
+  for (const [name, e] of [['abo-kasse', await verarbeite({ methode: 'OPTIONS' }, {}, {})], ['werkstatt-kasse', await verarbeiteKasse({ methode: 'OPTIONS' }, {}, {})]]) {
+    pruefe(`${name}: OPTIONS nennt den Riegel, CORS bleibt`, e.status === 204 && e.kopf['x-verkaufsriegel'] === '1' && e.kopf['Access-Control-Allow-Origin'] === '*', e);
+  }
+  pruefe('die Kennung gibt nur verkauf.js aus (wer sie traegt, kennt den Riegel)', ['abo-kasse.js', 'werkstatt.js'].every((d) => !/x-verkaufsriegel/i.test(lies('supabase/functions/_gemeinsam/' + d))));
+  for (const d of ['supabase/abo-codex334-zurueck.sql', 'supabase/ANLEITUNG.md']) {
+    const text = lies(d);
+    pruefe(`${d}: Rueckweg warnt vor der Kasse ohne Riegel`, /NICHT aus diesem Commit|nicht aus diesem Commit/.test(text) && /kauf_link`?\s+leeren/.test(text) && !/deploy abo-kasse\s+\(erst|erst zum Weiterverkaufen/.test(text));
+  }
+  pruefe('ANLEITUNG: alte Zahlungslinks deaktivieren', /Alte Zahlungslinks gehen am Riegel vorbei/.test(lies('supabase/ANLEITUNG.md')));
+}
 // ---------- Pruefung Rechtstexte ----------
 let V = null;
 try { V = await import('../werkzeuge/verkauf-pruefung.mjs'); } catch (e) { pruefe('werkzeuge/verkauf-pruefung.mjs vorhanden', false, e.message); }
@@ -192,7 +230,10 @@ if (V) {
   const f = (t) => V.funde({ 'agb.html': t });
   pruefe('Texte: sauber -> nichts (CSS-Regel und Fussnote zaehlen nicht)', f(sauber).length === 0, f(sauber));
   for (const [n, t] of [['Entwurf-Kasten', '<div class="entwurf" role="note">x</div>'], ['Platzhalter', '<span class="x platz">y</span>'], ['eckige Klammer ohne Klasse', '<p>[PREIS inkl. MwSt]</p>'],
-    ['Klasse ohne Anfuehrungszeichen', '<div class=entwurf>x</div>'], ['Stand-Zeile "Entwurf, Stand"', '<p class="stand">Entwurf, Stand 26. November</p>'], ['englisch Draft', '<p>Draft, as of November</p>'], ['leer', '']]) {
+    ['Klasse ohne Anfuehrungszeichen', '<div class=entwurf>x</div>'], ['Stand-Zeile "Entwurf, Stand"', '<p class="stand">Entwurf, Stand 26. November</p>'], ['englisch Draft', '<p>Draft, as of November</p>'], ['leer', ''],
+    ['ENTWURF', '<h1>ENTWURF</h1>'], ['DRAFT', '<p>DRAFT</p>'], ['entwurf klein', '<p>(entwurf)</p>'], ['Entwurfsfassung', '<p>Entwurfsfassung vom November</p>'], ['drafted version', '<p>draft-version</p>'],
+    ['TODO', '<p>todo: Preis</p>'], ['XX,XX', '<p>XX,XX EUR</p>'], ['xx.xx', '<p>EUR xx.xx</p>'], ['{{NAME}}', '<p>{{NAME}}</p>'], ['[...]', '<p>Preis [...]</p>'], ['[…]', '<p>Preis […]</p>'],
+    ['____', '<p>Datum: ____</p>'], ['ueber Tags verteilt', '<p>Ent<b>wurf</b></p>'], ['Entity', '<p>Entwur&#102;</p>']]) {
     pruefe(`Texte: ${n} -> Fund`, f(t).length > 0);
   }
   pruefe('Texte: die Pflichtseiten des Repos werden gelesen, fehlende Datei ist ein Fund', V.SEITEN.length >= 7 && V.SEITEN.every((s) => lies(s)) && V.funde({ 'agb.html': null }).length > 0);
@@ -203,6 +244,12 @@ if (V) {
     pruefe(`Urteil: Verkauf ${stand}, Texte ${offen ? 'Entwurf' : 'fertig'} -> ${erw ? 'rot' : 'gruen'}`, V.urteil(stand, offen ? ['agb.html: Entwurf'] : []) === erw);
   }
   const stand = (o) => V.verkaufsStand('https://x.example', 'sb_publishable_x', async (url) => {
+    const fu = /functions\/v1\/(.+)$/.exec(url);
+    if (fu) {
+      const k = (o.kasse || {})[fu[1]] || { s: 404 };
+      if (k.netz) throw new Error('netz');
+      return { ok: k.s < 400, status: k.s, headers: new Headers(k.kennung ? { 'x-verkaufsriegel': k.kennung } : {}), async json() { return {}; } };
+    }
     if (/verkauf_stand/.test(url)) { if (o.netz) throw new Error('netz'); return { ok: o.s < 400, status: o.s, async json() { return o.w; } }; }
     return { ok: (o.ps || 200) < 400, status: o.ps || 200, async json() { return o.p; } };
   });
@@ -215,6 +262,19 @@ if (V) {
   pruefe('Stand: Riegel nicht eingespielt, Produkt kaeuflich -> frei (die alte Kasse verkauft)', await stand({ s: 404, w: { code: 'PGRST202' }, p: [{ kauf_link: 'https://buy.stripe.com/test_x' }] }) === 'frei');
   pruefe('Stand: Riegel nicht eingespielt, nichts kaeuflich -> zu; Produkte unlesbar -> unklar', await stand({ s: 404, w: { code: 'PGRST202' }, p: [] }) === 'zu'
     && await stand({ s: 404, w: { code: 'PGRST202' }, ps: 500 }) === 'unklar' && await stand({ s: 404, w: {}, p: [] }) === 'unklar');
+  const ZU = { s: 200, w: 'zu' };
+  const ALT = { 'abo-kasse': { s: 204 } };
+  const NEU = { 'abo-kasse': { s: 204, kennung: '1' }, 'werkstatt-kasse': { s: 204, kennung: '1' } };
+  for (const [name, o, erw] of [['zu, beide Kassen mit Kennung', { ...ZU, kasse: NEU, p: TL }, 'zu'], ['zu, keine Kasse bereitgestellt (404)', { ...ZU, p: TL }, 'zu'],
+    ['zu, ALTE Kasse, Produkt kaeuflich', { ...ZU, kasse: ALT, p: TL }, 'frei'], ['zu, ALTE Kasse, nichts sichtbar kaeuflich', { ...ZU, kasse: ALT, p: [] }, 'unklar'],
+    ['zu, ALTE Kasse, Produkte unlesbar', { ...ZU, kasse: ALT, ps: 500 }, 'unklar'], ['zu, Kasse antwortet 500', { ...ZU, kasse: { 'abo-kasse': { s: 500 } }, p: TL }, 'unklar'],
+    ['zu, Netz zur Kasse weg', { ...ZU, kasse: { 'abo-kasse': { netz: true } }, p: TL }, 'unklar'], ['zu, fremder Kennungswert', { ...ZU, kasse: { 'abo-kasse': { s: 204, kennung: '0' } }, p: TL }, 'frei'],
+    ['zu, alte Werkstatt-Kasse', { ...ZU, kasse: { ...NEU, 'werkstatt-kasse': { s: 204 } }, p: [] }, 'unklar'],
+    ['test, ALTE Kasse, Testprodukt', { s: 200, w: 'test', kasse: ALT, p: TL }, 'frei'], ['test, neue Kasse, Testprodukt', { s: 200, w: 'test', kasse: NEU, p: TL }, 'test'],
+    ['offen bleibt frei', { s: 200, w: 'offen', kasse: NEU, p: TL }, 'frei']]) {
+    const ist = await stand(o);
+    pruefe(`Stand: ${name} -> ${erw}`, ist === erw, ist);
+  }
   pruefe('laeuft taeglich (server-probe.yml)', /node werkzeuge\/verkauf-pruefung\.mjs/.test(lies('.github/workflows/server-probe.yml')));
 }
 console.log(`\n${ok}/${gesamt} bestanden`);

@@ -69,7 +69,7 @@
 //   jetzt immer in Millisekunden (Date.now()).
 // Protokoll (protokoll(zeile)): nur Kennungen und Statuszahlen, nie Nutzer-IDs, E-Mails, Schluessel oder Adressen.
 import { pruefeSignatur, dienstKopf } from './stripe.js';
-import { verkaufStufe, seiteErlaubt } from './verkauf.js';
+import { verkaufStufe, seiteErlaubt, RIEGEL_KOPF } from './verkauf.js';
 
 export const KASSE_S = 31 * 60;
 export const MAX_KOERPER_KASSE = 4096;
@@ -286,7 +286,7 @@ export function kassenParameter({ reservierung, produkt, projekt, stripe_preis: 
 
 export async function verarbeiteKasse({ methode, koerper, autorisierung } = {}, umgebung = {}, { fetch: holen, jetzt, protokoll } = {}) {
   const log = (zeile) => { try { if (typeof protokoll === 'function') protokoll(zeile); } catch (e) { /* egal */ } };
-  if (methode === 'OPTIONS') return { status: 204, kopf: { ...KOPF }, koerper: '' };
+  if (methode === 'OPTIONS') return { status: 204, kopf: { ...KOPF, ...RIEGEL_KOPF }, koerper: '' };
   if (methode !== 'POST') return fehler(405, 'methode');
   const basis = String(umgebung.SUPABASE_URL || '').replace(/\/+$/, '');
   const dienst = umgebung.SUPABASE_SERVICE_ROLE_KEY;

@@ -3,6 +3,9 @@
 // ausgegeben), alles andere (fehlend, unlesbar, Fehler, Netz weg) = zu.
 import { dienstKopf } from './stripe.js';
 
+// Kennung auf OPTIONS: an ihr sieht die Server-Probe (werkzeuge/verkauf-pruefung.mjs), dass die Kasse MIT Riegel laeuft
+export const RIEGEL_KOPF = Object.freeze({ 'x-verkaufsriegel': '1' });
+
 // null = zu, sonst die Stufe 'offen' oder 'test'
 export async function verkaufStufe(holen, basis, dienst, art) {
   try {

@@ -17,7 +17,9 @@
 --   2. Webhook und Kasse in der Serverfassung VOR dieser Datei bereitstellen, Commit 8aa982dfdf8c4ffb88f53189b79594255e5493f9:
 --        git worktree add --detach ../schach-rueckweg 8aa982dfdf8c4ffb88f53189b79594255e5493f9   (dann dort:)
 --        npx supabase functions deploy stripe-webhook --no-verify-jwt
---        npx supabase functions deploy abo-kasse        (erst, wenn wieder verkauft werden soll)
+--      ACHTUNG: abo-kasse NICHT aus diesem Commit bereitstellen. Er kennt den Verkaufsriegel (verkauf_stand) nicht und verkauft
+--      auch bei 'zu'. Die Kasse bleibt aus. Geht es gar nicht anders: vorher produkte.kauf_link leeren und aktiv = false,
+--      dann verweigert auch die alte Kasse. Die taegliche Server-Probe meldet eine Kasse ohne Riegel als frei.
 --      abo-beenden BLEIBT in der aktuellen Fassung (die alte versteht das Formular der App nicht), nur umgeschaltet:
 --        npx supabase secrets set ABO_RUECKWEG=1
 --      Dann wird jede Kuendigung und jeder Widerruf nur gespeichert (abo_vorgaenge, stand 'eingegangen') und per Mail an

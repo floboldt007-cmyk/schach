@@ -1011,7 +1011,10 @@ unlesbar ist), **`test`** (nur mit Stripe-Testschlüssel, für den Probekauf; ei
 Editor (Befehle im Kopf der Datei), auch der Service-Schlüssel nicht. **Vor dem Öffnen:** `node werkzeuge/verkauf-pruefung.mjs --stand frei`
 muss grün sein; die tägliche Server-Probe wird rot, solange der Verkauf frei ist und Rechtstexte Entwurf oder Platzhalter tragen.
 **Restfenster:** Eine vor dem Schließen geöffnete Stripe-Seite bleibt bis zu ihrem Ablauf bezahlbar (Abo höchstens 45 Minuten,
-Edition 31). Sofort zu: offene Sitzungen in Stripe beenden. **Reihenfolge:** erst SQL, dann `abo-kasse` und `werkstatt-kasse` bereitstellen.
+Edition 31). Sofort zu: offene Sitzungen in Stripe beenden. **Alte Zahlungslinks gehen am Riegel vorbei:** Ein aktiver Payment Link
+bleibt bezahlbar, auch bei `zu`. Einmal vor dem Start und nach jedem Schließen in Stripe (Test und Live) unter **Zahlungslinks** alle
+deaktivieren. Ob wirklich die Kasse MIT Riegel läuft, prüft die Server-Probe an der Kennung `x-verkaufsriegel` (Antwort auf OPTIONS);
+fehlt sie und ein Produkt ist kaufbar, meldet sie `frei`. **Reihenfolge:** erst SQL, dann `abo-kasse` und `werkstatt-kasse` bereitstellen.
 
 ### Rückweg Abo (Kaltreview #334, 29.11.2026)
 
@@ -1084,7 +1087,9 @@ Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft. Reihenfolge:
    ohne ihren Zustand da sind (auch nach dem Rückweg).
    Rückweg: `abo-codex334-zurueck.sql`, danach `abo-schema.sql` und `abo-beenden-schema.sql` erneut, **dann die passende
    Serverfassung** (Commit `8aa982dfdf8c4ffb88f53189b79594255e5493f9`, im eigenen Arbeitsbaum) für
-   `npx supabase functions deploy stripe-webhook --no-verify-jwt` und erst zum Weiterverkaufen `npx supabase functions deploy abo-kasse`.
+   `npx supabase functions deploy stripe-webhook --no-verify-jwt`. **`abo-kasse` nicht aus diesem Commit bereitstellen:** Er kennt den
+   Verkaufsriegel nicht und verkauft auch bei `zu`. Die Kasse bleibt aus; geht es gar nicht anders, vorher `produkte.kauf_link`
+   leeren und `aktiv` = `false` (dann verweigert auch die alte Kasse). Die Server-Probe meldet eine Kasse ohne Riegel als frei.
    `abo-beenden` bleibt in der **aktuellen** Fassung und wird umgeschaltet: `npx supabase secrets set ABO_RUECKWEG=1`
    (zurück: `npx supabase secrets unset ABO_RUECKWEG`). Dann wird jede Kündigung (auch das Formular ohne Anmeldung) und jeder Widerruf
    nur gespeichert und per Mail an `ABO_MAIL_ABSENDER` gemeldet (höchstens 20 Meldungen je Stunde). Ohne den Schalter antworten beide mit 503.

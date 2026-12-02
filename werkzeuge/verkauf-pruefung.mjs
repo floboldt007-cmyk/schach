@@ -22,19 +22,54 @@ export function funde(texte) {
     if (!text || !text.trim()) { aus.push(`${datei}: fehlt oder leer`); continue; }
     const html = text.replace(/<!--[\s\S]*?-->/g, '').replace(/<(style|script)\b[\s\S]*?<\/\1>/gi, '');
     const klasse = (k) => (html.match(new RegExp(`class\\s*=\\s*(?:"[^"]*\\b${k}\\b|'[^']*\\b${k}\\b|${k}\\b)`, 'gi')) || []).length;
-    const sicht = html.replace(/<[^>]+>/g, ' ');
+    const klar = (s) => s.replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, z) => String.fromCodePoint(Number(z))).replace(/&hellip;/g, '…').replace(/&nbsp;/g, ' ');
+    const sicht = klar(html.replace(/<[^>]+>/g, ' '));
+    // Zeichenauszeichnung innerhalb eines Worts zaehlt nicht als Trennung
+    const eng = klar(html.replace(/<\/?(b|i|em|strong|span|u|mark|a|small|wbr)\b[^>]*>/gi, '').replace(/<[^>]+>/g, ' '));
     const kasten = klasse('entwurf');
     const platz = klasse('platz');
-    const klammern = sicht.match(/\[[A-Za-zÄÖÜäöü][^\]]{2,}\]/g) || [];
+    const klammern = sicht.match(/\[[A-Za-zÄÖÜäöü][^\]]{2,}\]|\[\s*(?:\.{2,}|…)\s*\]|\{\{[^}]*\}\}|_{3,}|\bX{1,3}[.,]X{2}\b/gi) || [];
     if (kasten) aus.push(`${datei}: Entwurf-Kasten`);
     if (platz || klammern.length) aus.push(`${datei}: ${Math.max(platz, klammern.length)} Platzhalter`);
-    if (/\b(Entwurf|Draft)\b/.test(sicht)) aus.push(`${datei}: nennt sich Entwurf`);
+    if ([sicht, eng].some((s) => /(?<![\p{L}])(Entwurf|Draft\b|TODO\b)/iu.test(s))) aus.push(`${datei}: nennt sich Entwurf oder TODO`);
   }
   return aus;
 }
 
-// 'frei' | 'test' | 'zu' | 'unklar'. Stufe test ist nur dann harmlos, wenn kein Produkt mit echtem Kauf-Link aktiv ist. Ist der Riegel nicht eingespielt, zaehlt, ob ein Produkt kaeuflich ist (die alte Kasse verkauft dann)
+// Laufen die Kassen MIT Riegel (Kennung auf OPTIONS, verkauf.js)? 'ok' (alle mit Kennung oder nicht bereitgestellt) | 'alt' | 'unklar'
+export async function kassenFassung(basis, holen = fetch) {
+  let alt = false;
+  for (const name of ['abo-kasse', 'werkstatt-kasse']) {
+    try {
+      const r = await holen(`${basis}/functions/v1/${name}`, { method: 'OPTIONS', signal: AbortSignal.timeout(10000) });
+      if (r.status === 404) continue;
+      if (!r.ok) return 'unklar';
+      if (r.headers.get('x-verkaufsriegel') !== '1') alt = true;
+    } catch (e) {
+      return 'unklar';
+    }
+  }
+  return alt ? 'alt' : 'ok';
+}
+
+// Eine alte Kasse fragt weder Riegel noch aktiv: sichtbar kaeuflich = frei, sonst unklar (inaktive Produkte sieht die Probe nicht)
 export async function verkaufsStand(basis, schluessel, holen = fetch) {
+  const stand = await schalterStand(basis, schluessel, holen);
+  if (stand !== 'zu' && stand !== 'test') return stand;
+  const fassung = await kassenFassung(basis, holen);
+  if (fassung === 'ok') return stand;
+  if (fassung === 'unklar') return 'unklar';
+  try {
+    const p = await holen(`${basis}/rest/v1/produkte?select=kauf_link&kauf_link=not.is.null`, { method: 'GET', headers: { apikey: schluessel }, signal: AbortSignal.timeout(10000) });
+    const d = p.ok ? await p.json() : null;
+    return Array.isArray(d) && d.length ? 'frei' : 'unklar';
+  } catch (e) {
+    return 'unklar';
+  }
+}
+
+// 'frei' | 'test' | 'zu' | 'unklar'. Stufe test ist nur dann harmlos, wenn kein Produkt mit echtem Kauf-Link aktiv ist. Ist der Riegel nicht eingespielt, zaehlt, ob ein Produkt kaeuflich ist (die alte Kasse verkauft dann)
+async function schalterStand(basis, schluessel, holen) {
   try {
     const kopf = { apikey: schluessel };
     const r = await holen(`${basis}/rest/v1/rpc/verkauf_stand`, { method: 'GET', headers: kopf, signal: AbortSignal.timeout(10000) });

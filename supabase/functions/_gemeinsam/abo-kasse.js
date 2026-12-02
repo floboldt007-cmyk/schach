@@ -30,7 +30,7 @@
 
 import { dienstKopf, META_ABO_NUTZER } from './stripe.js';
 import { KOPF, bearer, stripeAufruf, stripeArt, rueckkehrAus } from './werkstatt.js';
-import { verkaufStufe, seiteErlaubt } from './verkauf.js';
+import { verkaufStufe, seiteErlaubt, RIEGEL_KOPF } from './verkauf.js';
 
 export const MAX_KOERPER = 4096;
 export const FENSTER_MS = 10 * 60 * 1000;
@@ -166,7 +166,7 @@ async function schalterModus(holen, basis, schluessel) {
 
 export async function verarbeite({ methode, koerper, autorisierung } = {}, umgebung = {}, { fetch: holen, jetzt, protokoll } = {}) {
   const log = (zeile) => { try { if (typeof protokoll === 'function') protokoll(zeile); } catch (e) { /* egal */ } };
-  if (methode === 'OPTIONS') return { status: 204, kopf: { ...KOPF }, koerper: '' };
+  if (methode === 'OPTIONS') return { status: 204, kopf: { ...KOPF, ...RIEGEL_KOPF }, koerper: '' };
   if (methode !== 'POST') return fehler(405, 'methode');
   const basis = String(umgebung.SUPABASE_URL || '').replace(/\/+$/, '');
   const dienst = umgebung.SUPABASE_SERVICE_ROLE_KEY;
