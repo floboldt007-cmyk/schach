@@ -5,7 +5,7 @@
 // und nachher.
 // Die Wochen-Gruppe der Liga sieht deine Elo weiterhin nicht. Rein, ohne Browser.
 //   node tests/datenschutz-karte.test.mjs
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 
 let ok = 0, gesamt = 0;
 function pruefe(name, gut, detail = '') {
@@ -82,9 +82,28 @@ const ab = (kontoJs.match(/function meldeLokalAb\(\) \{([\s\S]*?)\n\}/) || [])[1
 const weg = [...ab.matchAll(/removeItem\(([^)]+)\)/g)].map((m) => m[1]).join();
 pruefe('meldeLokalAb entfernt genau Sitzung, Abgleich-Merker, Name und Kaufbesitz (sonst Text in Abschnitt 4 anpassen)',
   weg === "SITZUNG_SCHLUESSEL,ABGEGLICHEN_SCHLUESSEL,NAME_SCHLUESSEL,'schach-arena:konto:kaufbesitz'", weg);
+// C14: die Pakete Abo und Schule raeumen nach dem Abmelden weiter auf (Einstellungen offen: sofort, sonst beim naechsten Start)
+const quelle = (d) => readFileSync(new URL('../' + d, import.meta.url), 'utf8').replace(/\r/g, '');
+for (const [datei, soll] of [['js/abo.js', 'STAND_SCHLUESSEL, ALTER_SCHLUESSEL, KAUF_SCHLUESSEL'],
+  ['js/schule.js', 'STAND_SCHLUESSEL, OFFEN_SCHLUESSEL, GEMELDET_SCHLUESSEL, RAETSEL_SCHLUESSEL']]) {
+  const rumpf = (quelle(datei).match(/export function aufraeumen\(\) \{([\s\S]*?)\n\}/) || [])[1] || '';
+  pruefe(`${datei} aufraeumen: nur ohne Anmeldung, genau ${soll}`, /^\s*if \(nutzerId\(\)\) return false;/.test(rumpf) && (rumpf.match(/of \[([^\]]*)\]/) || [])[1] === soll, rumpf);
+}
+for (const d of ['js/pakete/abo/index.js', 'js/pakete/schule/index.js']) {
+  pruefe(`${d}: aufraeumen beim App-Start und beim Abmelden in den Einstellungen`,
+    /hoere\('app:bereit',[\s\S]{0,60}aufraeumen\(\)/.test(quelle(d)) && /if \(!jetzt\) aufraeumen\(\);/.test(quelle(d)));
+}
+// Bestand: jeder Schluessel zu Konto, Abo, Schule, Daten und Einladung. Kommt einer dazu, Abschnitt 4 pruefen und hier nachtragen.
+const BESTAND = ['abo:alter', 'abo:kauf', 'abo:produkt', 'abo:stand', 'daten:warteschlange', 'daten:widerruf', 'daten:zustimmung',
+  'konto:abgeglichen', 'konto:abgleich-stand', 'konto:freund-einladung', 'konto:geladen', 'konto:geparkt:', 'konto:hinweis', 'konto:kaufbesitz',
+  'konto:nach-laden', 'konto:name', 'konto:rueckfall', 'konto:sichtbar', 'konto:sitzung', 'konto:sonderstuecke', 'konto:tausch',
+  'konto:verdraengt', 'konto:wochenwertung', 'online:einladung', 'schule:gemeldet', 'schule:offen', 'schule:raetsel', 'schule:stand'];
+const js = readdirSync(new URL('../js/', import.meta.url), { recursive: true }).map(String).filter((x) => x.endsWith('.js')).map((x) => x.replace(/\\/g, '/'));
+const gefunden = [...new Set(js.flatMap((x) => [...quelle('js/' + x).matchAll(/'schach-arena:((?:konto|abo|schule|daten):[a-z-]+:?|online:einladung)'/g)].map((m) => m[1])))].sort();
+pruefe('Bestand der Konto-Schluessel unveraendert', gefunden.join() === BESTAND.join(), { neu: gefunden.filter((x) => !BESTAND.includes(x)), weg: BESTAND.filter((x) => !gefunden.includes(x)) });
 for (const [datei, muster] of [
-  ['datenschutz.html', [/eine Kopie deines Benutzernamens und der Kennungen deiner gekauften Stücke/, /„Abmelden“ entfernt die Anmeldung, den Abgleich-Merker, die Kopie deines Benutzernamens und die Kennungen deiner gekauften Stücke aus diesem Browser/]],
-  ['datenschutz-en.html', [/a copy of your username and of the IDs of your purchased items/, /“Sign out” removes the sign-in, the sync marker, the copy of your username and the IDs of your purchased items from this browser/]]]) {
+  ['datenschutz.html', [/eine Kopie deines Benutzernamens und der Kennungen deiner gekauften und besonderen Stücke/, /den Stand deines Abos, deine Altersangabe und einen offenen Kauf/, /im Schulmodus eine Kopie deiner Klassen, den zuletzt gemeldeten und noch nicht gemeldeten Fortschritt und deine gelösten Rätsel/, /Wechselst du das Konto, bleibt auch der Spielstand des vorherigen Kontos als Kopie auf dem Gerät/, /Den Stand deines Abos, die Altersangabe, einen offenen Kauf und die Einträge des Schulmodus entfernt die App nach dem Abmelden ebenfalls, spätestens beim nächsten Start ohne Anmeldung/, /Endet die Anmeldung, ohne dass du dich abmeldest[^.]*, bleiben Benutzername und gekaufte Stücke auf dem Gerät/, /„Abmelden“ entfernt die Anmeldung, den Abgleich-Merker, die Kopie deines Benutzernamens und die Kennungen deiner gekauften Stücke aus diesem Browser/]],
+  ['datenschutz-en.html', [/a copy of your username and of the IDs of your purchased and special items/, /the status of your subscription, your age statement and a pending purchase/, /in school mode a copy of your classes, the progress last reported and not yet reported and the puzzles you solved/, /If you switch accounts, the progress of the previous account also remains on the device as a copy/, /The app also removes the status of your subscription, the age statement, a pending purchase and the school mode entries after you sign out, at the latest when it next starts without a sign-in/, /If the sign-in ends without you signing out[^.]*, the username and purchased items remain on the device/, /“Sign out” removes the sign-in, the sync marker, the copy of your username and the IDs of your purchased items from this browser/]]]) {
   const text = ohneTags(readFileSync(new URL('../' + datei, import.meta.url), 'utf8'));
   for (const x of muster) pruefe(`${datei} Abschnitt 4: ${x.source.slice(0, 60)}`, x.test(text));
 }
