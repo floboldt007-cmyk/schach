@@ -61,6 +61,10 @@
     "online-elo-schema.sql": {
       "pflicht": "jetzt"
     },
+    "online-haengt-nachtrag-schema.sql": {
+      "pflicht": "warnung",
+      "pflicht_ab": "Nachtrag online_haengt mit Flo eingespielt (Fassungs-Probe zeigt online_haengt GLEICH); nur interne Funktionen, keine RPC"
+    },
     "online-schema.sql": {
       "pflicht": "jetzt"
     },
