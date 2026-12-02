@@ -145,6 +145,8 @@ jobs:
         run: node tests/server-daten.test.mjs
       - name: Abo-SQL ausfuehren (Schema zweimal, Abo-RLS-Test mit Kaper-Fall und Erstattung, Kuendigen und Widerrufen)
         run: node tests/server-abo-sql.test.mjs
+      - name: Verkaufsriegel (Kassen, Schalter, Rechtstexte)
+        run: node tests/server-verkauf.test.mjs
       - run: node tests/server-saison.test.mjs
       - name: Zwei-Ligen-SQL ausfuehren (vorbereitet, nicht eingespielt; Umstieg, Paarung, Rueckweg)
         run: node tests/server-zwei-ligen.test.mjs

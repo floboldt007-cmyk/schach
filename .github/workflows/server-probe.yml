@@ -30,3 +30,6 @@ jobs:
       - name: Datenbank-Funktionen
         if: always()
         run: node werkzeuge/rpc-probe.mjs
+      - name: Verkauf nicht frei, solange Rechtstexte Entwurf sind
+        if: always()
+        run: node werkzeuge/verkauf-pruefung.mjs

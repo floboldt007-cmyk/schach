@@ -56,6 +56,7 @@ const resAntwort = (o = {}) => ({
   kassenschluss_s: TS + 86400, verkauf_bis_s: TS + 86400 + KASSE_S, ...o,
 });
 const STANDARD_RPC = {
+  verkauf_freigegeben: () => true,
   edition_reserviere: () => resAntwort(),
   edition_kasse_setzen: () => 'gesetzt',
   edition_kasse_abbrechen: () => 'freigegeben',

@@ -1,0 +1,65 @@
+// Verkauf-Pruefung (B6, 02.12.2026): rot, solange Rechtstexte noch Entwurf-Kasten oder Platzhalter tragen UND der Verkauf
+// auf dem Server frei ist (oder sich das nicht klaeren laesst). Bewertet keinen Text rechtlich.
+//   node werkzeuge/verkauf-pruefung.mjs                 fragt den Server (oeffentlicher Schluessel, nur lesen)
+//   node werkzeuge/verkauf-pruefung.mjs --stand frei    ohne Netz, so tun als ob (frei | zu | unklar), z. B. vor dem Oeffnen
+// Ausgang 0 = ok, 1 = rot. Laeuft taeglich in .github/workflows/server-probe.yml.
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { BASIS, oeffentlicherSchluessel } from './rpc-probe.mjs';
+
+const WURZEL = join(dirname(fileURLToPath(import.meta.url)), '..');
+export const SEITEN = ['agb.html', 'agb-en.html', 'widerruf.html', 'datenschutz.html', 'datenschutz-en.html', 'impressum.html', 'impressum-en.html'];
+
+// { datei: text oder null }
+export function lade(wurzel = WURZEL) {
+  return Object.fromEntries(SEITEN.map((s) => { try { return [s, readFileSync(join(wurzel, s), 'utf8')]; } catch (e) { return [s, null]; } }));
+}
+
+export function funde(texte) {
+  const aus = [];
+  for (const [datei, text] of Object.entries(texte)) {
+    if (!text || !text.trim()) { aus.push(`${datei}: fehlt oder leer`); continue; }
+    const html = text.replace(/<!--[\s\S]*?-->/g, '').replace(/<(style|script)\b[\s\S]*?<\/\1>/gi, '');
+    const klasse = (k) => (html.match(new RegExp(`class\\s*=\\s*(?:"[^"]*\\b${k}\\b|'[^']*\\b${k}\\b|${k}\\b)`, 'gi')) || []).length;
+    const sicht = html.replace(/<[^>]+>/g, ' ');
+    const kasten = klasse('entwurf');
+    const platz = klasse('platz');
+    const klammern = sicht.match(/\[[A-Za-zÄÖÜäöü][^\]]{2,}\]/g) || [];
+    if (kasten) aus.push(`${datei}: Entwurf-Kasten`);
+    if (platz || klammern.length) aus.push(`${datei}: ${Math.max(platz, klammern.length)} Platzhalter`);
+    if (/\b(Entwurf|Draft)\b/.test(sicht)) aus.push(`${datei}: nennt sich Entwurf`);
+  }
+  return aus;
+}
+
+// 'frei' | 'zu' | 'unklar'. Ist der Riegel nicht eingespielt, zaehlt, ob ein Produkt kaeuflich ist (die alte Kasse verkauft dann)
+export async function verkaufsStand(basis, schluessel, holen = fetch) {
+  try {
+    const kopf = { apikey: schluessel };
+    const r = await holen(`${basis}/rest/v1/rpc/verkauf_freigegeben`, { method: 'GET', headers: kopf, signal: AbortSignal.timeout(10000) });
+    const w = await r.json();
+    if (r.ok) return w === true ? 'frei' : w === false ? 'zu' : 'unklar';
+    if (r.status !== 404 || !w || w.code !== 'PGRST202') return 'unklar';
+    const p = await holen(`${basis}/rest/v1/produkte?select=id&aktiv=eq.true&kauf_link=not.is.null&limit=1`, { method: 'GET', headers: kopf, signal: AbortSignal.timeout(10000) });
+    const d = p.ok ? await p.json() : null;
+    return Array.isArray(d) ? (d.length ? 'frei' : 'zu') : 'unklar';
+  } catch (e) {
+    return 'unklar';
+  }
+}
+
+export const urteil = (stand, liste) => (liste.length && stand !== 'zu' ? 1 : 0);
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const i = process.argv.indexOf('--stand');
+  const vorgabe = i > 0 ? process.argv[i + 1] : null;
+  if (i > 0 && !['frei', 'zu', 'unklar'].includes(vorgabe)) { console.error('--stand frei | zu | unklar'); process.exitCode = 2; } else {
+    const stand = vorgabe || await verkaufsStand(BASIS, oeffentlicherSchluessel());
+    const liste = funde(lade());
+    process.exitCode = urteil(stand, liste);
+    console.log(`Verkauf: ${stand}. Rechtstexte: ${liste.length ? 'noch nicht fertig' : 'ohne Entwurf und Platzhalter'}.`);
+    for (const f of liste) console.log('  ' + f);
+    console.log(process.exitCode ? 'ROT: Verkauf schliessen oder Texte fertigstellen.' : 'ok');
+  }
+}
