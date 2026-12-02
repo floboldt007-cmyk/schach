@@ -39,6 +39,10 @@ export const TAG_MS = 24 * 60 * 60 * 1000;
 export const WIDERRUF_MS = 14 * TAG_MS;
 export const KULANZ_MS = TAG_MS;
 export const LINK_GUELTIG_MS = 60 * 60 * 1000;
+// Codex d1dc4bcf Befund 1: gespeichert wird kurz NACH der Fristpruefung; so viel darf die Speicherzeit dahinter liegen
+export const SPEICHER_MS = 10 * 60 * 1000;
+// Befund 2: die Sperre in abo_erstattungen (lauf_bis) haelt 15 Minuten; danach zahlt dieser Lauf sicher nicht mehr
+export const ZAHL_FENSTER_MS = 10 * 60 * 1000;
 // Codex #351: hoechstens so viele Seiten (je 100) Charges je Widerruf; mehr -> 503 statt einer Erstattung von null
 export const MAX_SEITEN = 20;
 // Codex #351: Mindestdauer der Antworten ohne Anmeldung, wenn die Laufzeit keine Hintergrund-Ausfuehrung bietet
@@ -307,8 +311,8 @@ function mailWiderruf({ eingang, erstattet, altOffen = 0 }) {
       `Eingegangen am: ${zeitText(eingang)}`,
       'Das Abo ist beendet, es wird nichts mehr abgebucht.',
       erstattet != null
-        ? `Erstattung: ${euro(erstattet)} über deine Zahlungsart. Für die Tage bis heute bleibt ein anteiliger Betrag (§ 357a Abs. 2 BGB).`
-        : 'Den Betrag abzüglich eines anteiligen Betrags für die Tage bis heute (§ 357a Abs. 2 BGB) erstatten wir über deine Zahlungsart, spätestens 14 Tage nach heute. Haben wir dir zu dieser Zahlung schon etwas erstattet, rechnen wir es an.',
+        ? `Erstattung: ${euro(erstattet)} über deine Zahlungsart. Für die Tage bis zum Eingang bleibt ein anteiliger Betrag (§ 357a Abs. 2 BGB).`
+        : 'Den Betrag abzüglich eines anteiligen Betrags für die Tage bis zum Eingang (§ 357a Abs. 2 BGB) erstatten wir über deine Zahlungsart, spätestens 14 Tage nach dem Eingang. Haben wir dir zu dieser Zahlung schon etwas erstattet, rechnen wir es an.',
       ...(altOffen ? ['Eine frühere Erstattung steht noch aus. Sie ist bei uns vorgemerkt; frag uns gern, wenn sie nicht ankommt.'] : []),
       '',
       'Das Spiel selbst bleibt für dich gratis.',
@@ -463,7 +467,7 @@ async function kuendige(k, { uid, email, weg, eingabe, vorgang = null, mailFrei 
 // Erstattung (Codex #334 Befund 7): je Abo immer mit DEMSELBEN Idempotency-Key, damit ein Nachholen nie doppelt
 // erstattet. Erfolgreich -> der Auftrag wird als erledigt markiert.
 // Nie direkt aufrufen, immer ueber sicherErstatten (liest vorher die vorhandenen Refunds).
-async function erstatte(k, abo, charge, betrag, nach) {
+async function erstatte(k, abo, charge, betrag, nach, bis) {
   const { f, basis, dienst, rk, log } = k;
   const schluessel = `crownmate-widerruf-erstattung-${abo}` + (nach ? `-nach-${nach}` : '');
   const p = new URLSearchParams();
@@ -471,14 +475,24 @@ async function erstatte(k, abo, charge, betrag, nach) {
   p.append('amount', String(betrag));
   p.append('reason', 'requested_by_customer');
   p.append('metadata[grund]', 'widerruf');
+  p.append('expand[]', 'charge');
+  if (Date.now() > bis) { log(`abo-beenden erstattung_fenster abo=${abo}`); return 'offen'; }
   let r = await stripe(f, 'POST', '/refunds', p, rk, schluessel);
-  if (!r.ok && r.wiederholen) r = await stripe(f, 'POST', '/refunds', p, rk, schluessel);
+  if (!r.ok && r.wiederholen && Date.now() <= bis) r = await stripe(f, 'POST', '/refunds', p, rk, schluessel);
   if (r.ok && r.daten && ['pending', 'requires_action', 'failed', 'canceled'].includes(r.daten.status)) {
     log(`abo-beenden erstattung_handpruefung abo=${abo} ${r.daten.status}`);
     return 'hand';
   }
   if (r.ok) {
     const refund = r.daten && typeof r.daten.id === 'string' ? r.daten.id.slice(0, 255) : null;
+    // Restfenster: Stripe kennt keine Sperre. Wer ohne abo_erstattung_von_hand im Dashboard erstattet, kann genau zwischen
+    // letztem Lesen und Refund liegen. Verhindern laesst sich das nicht, also sichtbar machen statt still 'erledigt'.
+    if (r.daten && r.daten.charge && Number(r.daten.charge.amount_refunded) > betrag) {
+      log(`abo-beenden erstattung_doppelt_pruefen abo=${abo}`);
+      const e = await rpc(f, basis, dienst, 'abo_erstattung_pruefen', { p_abo: abo, p_refund: refund });
+      if (!e.ok) log('abo-beenden erstattung_pruefen_fehlt');
+      return 'hand';
+    }
     const e = await rpc(f, basis, dienst, 'abo_erstattung_erledigt', { p_abo: abo, p_refund: refund });
     if (!e.ok) log('abo-beenden erstattung_erledigt_fehlt');
     return 'ok';
@@ -491,13 +505,28 @@ async function erstatte(k, abo, charge, betrag, nach) {
 // Keiner da (failed/canceled zaehlt nicht) -> erstatten; unserer mit genau dem Betrag und succeeded -> erledigt; alles
 // andere -> nichts zahlen, Auftrag bleibt offen, Flo prueft. Der Idempotency-Key bleibt zusaetzlich (gleichzeitige
 // Aufrufe); nach einem gescheiterten Refund traegt er dessen ID, sonst kaeme nur der gescheiterte zurueck.
+// Codex d1dc4bcf Befund 2: zuerst die Sperre des Auftrags (abo_erstattung_beanspruchen). Hat Flo ihn mit
+// abo_erstattung_von_hand uebernommen, zahlt die Automatik nie; solange sie laeuft, sagt jene 'warten'. Direkt vor dem
+// Refund wird die Charge neu gelesen: schon etwas zurueck oder Auftrag groesser als der Rest -> nichts zahlen.
 // -> 'ok' | 'offen' (Stripe nicht erreichbar, erneut versuchen) | 'hand'
 async function sicherErstatten(k, abo, charge, betrag) {
+  const bis = Date.now() + ZAHL_FENSTER_MS;
+  const sperre = await rpc(k.f, k.basis, k.dienst, 'abo_erstattung_beanspruchen', { p_abo: abo });
+  if (!sperre.ok) { k.log(`abo-beenden erstattung_sperre_fehlt abo=${abo}`); return 'offen'; }
+  if (sperre.wert !== true) { k.log(`abo-beenden erstattung_handpruefung abo=${abo} in_hand`); return 'hand'; }
   const g = await stripe(k.f, 'GET', `/refunds?charge=${charge}&limit=100`, null, k.rk);
   const alle = g.ok && g.daten && Array.isArray(g.daten.data) && g.daten.has_more !== true ? g.daten.data : null;
   const weg = (e) => e && ['failed', 'canceled'].includes(e.status);
   const da = alle && alle.filter((e) => !weg(e));
-  if (da && !da.length) return erstatte(k, abo, charge, betrag, alle.length ? String(alle[0].id) : null);
+  if (da && !da.length) {
+    const c = await stripe(k.f, 'GET', `/charges/${charge}`, null, k.rk);
+    const rest = c.ok && c.daten ? Number(c.daten.amount) - Number(c.daten.amount_refunded) : NaN;
+    if (!(Number(c.daten && c.daten.amount_refunded) === 0 && betrag <= rest)) {
+      k.log(`abo-beenden erstattung_handpruefung abo=${abo} ${c.ok ? 'rest' : c.status || 'netz'}`);
+      return 'hand';
+    }
+    return erstatte(k, abo, charge, betrag, alle.length ? String(alle[0].id) : null, bis);
+  }
   const unser = da && da.find((e) => e && e.status === 'succeeded' && Number(e.amount) === betrag && e.metadata && e.metadata.grund === 'widerruf');
   if (!unser) {
     k.log(`abo-beenden erstattung_handpruefung abo=${abo} ${alle ? 'vorhanden' : g.ok ? 'liste' : g.status || 'netz'}`);
@@ -514,7 +543,7 @@ async function erstattungenNachholen(k, { uid, ausser = null }) {
   const { f, basis, dienst } = k;
   const o = await rpc(f, basis, dienst, 'abo_erstattung_offen', { p_user: uid });
   if (!o.ok) return { ok: false, fehlt: !!o.fehlt };
-  const auftraege = (Array.isArray(o.wert) ? o.wert : []).filter((x) => x && x.stand === 'offen' && x.abo_id !== ausser
+  const auftraege = (Array.isArray(o.wert) ? o.wert : []).filter((x) => x && ['offen', 'hand'].includes(x.stand) && x.abo_id !== ausser
     && MUSTER.sub.test(String(x.abo_id || '')) && MUSTER.ch.test(String(x.charge_id || '')) && Number(x.betrag_cent) > 0);
   let summe = 0;
   let offen = 0;
@@ -524,7 +553,7 @@ async function erstattungenNachholen(k, { uid, ausser = null }) {
     if (s === 'ok') summe += Number(x.betrag_cent);
     else { offen++; if (s === 'hand') hand++; }
   }
-  const eigen = !!ausser && Array.isArray(o.wert) && o.wert.some((x) => x && x.abo_id === ausser && x.stand === 'offen');
+  const eigen = !!ausser && Array.isArray(o.wert) && o.wert.some((x) => x && x.abo_id === ausser && ['offen', 'hand'].includes(x.stand));
   return { ok: true, eigen, anzahl: auftraege.length, offen, hand, summe, abos: auftraege.map((x) => x.abo_id) };
 }
 
@@ -559,10 +588,12 @@ async function widerrufe(k, { uid, email }) {
   if (g.ok && sub.customer !== z.zeile.kunde) return fehler(409, 'kein_abo');
   const beendet = !g.ok || sub.status === 'canceled' || sub.status === 'incomplete_expired';
   // W11: Ist das Abo beendet, aber die gesicherte Erklaerung noch offen (DELETE wirkte, Antwort war 503), dann Nachweis
-  // und Mail hier nachholen
-  const w = beendet ? await offenerWiderruf(k, uid, z.zeile.abo) : { ok: true, zeile: null };
+  // und Mail hier nachholen. Codex d1dc4bcf Befund 1: auch beim laufenden Abo, denn massgeblich ist der gespeicherte
+  // Eingang am Server, nicht der Zeitpunkt des erneuten Versuchs.
+  const w = await offenerWiderruf(k, uid, z.zeile.abo);
   if (!w.ok) return fehler(503, 'server');
   const offene = w.zeile;
+  const eingang = (offene && Date.parse(offene.erstellt_am)) || t;
   if (!g.ok && !offene) return fehler(409, 'kein_abo');
 
   // Codex #351 Punkt 7: offene Erstattungen ALLER Abos dieses Kontos nachholen, auch die eines alten Abos nach einem
@@ -580,7 +611,6 @@ async function widerrufe(k, { uid, email }) {
     // Erneut versuchen hilft nur, wenn Stripe nicht erreichbar war. Handpruefung: 200, sonst liefe der Kunde im Kreis.
     if (n.offen > n.hand) return fehler(503, 'stripe');
     let mail = false;
-    const eingang = offene && Date.parse(offene.erstellt_am) || t;
     // Kein Auftrag mehr offen: 0 nur, wenn schon beim Eingang feststand, dass nichts zu erstatten ist; sonst prueft Flo
     const erstattet = n.summe || (n.hand || (offene && offene.erstattet_cent !== 0) ? null : 0);
     const hand = !!n.hand || erstattet === null;
@@ -592,7 +622,19 @@ async function widerrufe(k, { uid, email }) {
     return antwort(200, { art: 'widerruf', eingang: new Date(eingang).toISOString(), erstattet_cent: erstattet, mail, ...(n.hand ? { erstattung_offen: n.offen } : {}), ...(hand ? { handpruefung: true } : {}) });
   }
   const start = Number(sub.start_date) * 1000;
-  if (!start || t > start + WIDERRUF_MS + KULANZ_MS) return fehler(409, 'frist_vorbei');
+  if (!start || eingang > start + WIDERRUF_MS + KULANZ_MS + (offene ? SPEICHER_MS : 0)) return fehler(409, 'frist_vorbei');
+
+  // W11: Erklaerung VOR allem Weiteren sichern (wie bei der Kuendigung). Nicht speicherbar -> nichts beenden. Schon hier
+  // (Befund 1), damit auch ein Fehler bei der Zahlungssuche den rechtzeitigen Eingang nicht verliert.
+  const sichere = async (nichts) => {
+    const v = await rpc(f, basis, dienst, 'abo_widerruf_eingang', { p_user: uid, p_abo: z.zeile.abo, p_erstattet: nichts ? 0 : null });
+    const id = v.ok ? Number(v.wert) : 0;
+    if (Number.isSafeInteger(id) && id > 0) return id;
+    log('abo-beenden widerruf_eingang_fehlt');
+    return 0;
+  };
+  const vorgang = await sichere(false);
+  if (!vorgang) return fehler(503, 'server');
 
   // Zahlung DIESES Abos seit Vertragsbeginn (Codex #334 Befund 3: nicht einfach die neueste des Kunden, die kann zu einem
   // alten Abo gehoeren). Das Abo einer Charge steht nur in ihrer Rechnung (aboDerZahlung). Codex #351: alle Charges seit
@@ -600,6 +642,9 @@ async function widerrufe(k, { uid, email }) {
   // werden, wird nichts beendet (503, der Kunde versucht es erneut).
   let zahlung = null;
   let zurueck = false; // eine Zahlung dieses Abos ist schon (teilweise) erstattet (nicht zuordenbar: im Zweifel ja)
+  // Fortgesetzter Widerruf: nach dem Eingang wurde noch abgebucht. Das steht voll dem Kunden zu, Flo erstattet von Hand
+  // (der Auftrag merkt nur EINE Zahlung je Abo).
+  let folge = false;
   const ab = Math.floor((start - 60 * 60 * 1000) / 1000);
   let nach = null;
   let fertig = false;
@@ -613,7 +658,10 @@ async function widerrufe(k, { uid, email }) {
       const a = await aboDerZahlung(x, rk, f);
       if (x.refunded) { if (a.fehler || a.abo === z.zeile.abo) zurueck = true; continue; }
       if (a.fehler) { log(`abo-beenden widerruf zahlung_abo ${a.fehler}`); return fehler(503, 'stripe'); }
-      if (a.abo === z.zeile.abo) { zahlung = x; break; }
+      if (a.abo !== z.zeile.abo) continue;
+      if (offene && Number(x.created) * 1000 > eingang) { folge = true; continue; }
+      zahlung = x;
+      break;
     }
     if (zahlung || !c.daten.has_more) { fertig = true; break; }
     const letzte = c.daten.data[c.daten.data.length - 1];
@@ -629,8 +677,10 @@ async function widerrufe(k, { uid, email }) {
     const pr = periode(sub);
     betrag = erstattungCent({
       bezahlt: Number(zahlung.amount) || 0, schonErstattet: Number(zahlung.amount_refunded) || 0,
-      periodeStart: pr.start || start / 1000, periodeEnde: pr.ende || start / 1000 + 30 * 86400, jetztS: t / 1000,
+      periodeStart: pr.start || start / 1000, periodeEnde: pr.ende || start / 1000 + 30 * 86400, jetztS: eingang / 1000,
     });
+    // Periode schon gewechselt und nichts vorgemerkt: der Anteil der alten Periode ist nicht mehr lesbar -> Flo rechnet
+    if (pr.start * 1000 > eingang && pr.start * 1000 > start && !n.eigen) { betrag = 0; folge = true; }
   }
   let erstattungCharge = zahlung ? zahlung.id : null;
   let schonErledigt = false;
@@ -647,12 +697,11 @@ async function widerrufe(k, { uid, email }) {
   }
 
   // Nie einen Nullbetrag melden, wenn bei Stripe schon etwas zurueckging oder ein Auftrag offen ist: Flo prueft
-  const nullPruefen = !betrag && (zurueck || n.eigen || (zahlung && Number(zahlung.amount_refunded) > 0));
-  // W11: Erklaerung VOR dem Beenden sichern (wie bei der Kuendigung). Nicht speicherbar -> nichts beenden.
-  const v11 = await rpc(f, basis, dienst, 'abo_widerruf_eingang', { p_user: uid, p_abo: z.zeile.abo, p_erstattet: !betrag && !nullPruefen ? 0 : null });
-  const vorgang = v11.ok ? Number(v11.wert) : 0;
-  if (!(Number.isSafeInteger(vorgang) && vorgang > 0)) { log('abo-beenden widerruf_eingang_fehlt'); return fehler(503, 'server'); }
+  const nullPruefen = !betrag && (folge || zurueck || n.eigen || (zahlung && Number(zahlung.amount_refunded) > 0));
+  if (!betrag && !nullPruefen && !(await sichere(true))) return fehler(503, 'server');
 
+  // vor dem Beenden protokollieren: geht die Antwort verloren, kennt der naechste Aufruf die Folgezahlung nicht mehr
+  if (folge) log(`abo-beenden erstattung_handpruefung abo=${z.zeile.abo} zahlung_nach_widerruf`);
   const del = await stripe(f, 'DELETE', `/subscriptions/${z.zeile.abo}`, null, rk);
   if (!del.ok && !(del.status === 404)) {
     log(`abo-beenden stripe widerruf ${del.status || 'netz'} ${del.code || '-'}`);
@@ -678,15 +727,19 @@ async function widerrufe(k, { uid, email }) {
     if (s !== 'ok') erstattet = null;
     if (s === 'hand') hand = true;
   }
+  if (folge) {
+    erstattet = null;
+    hand = true;
+  }
 
   let mail = false;
   if (email) {
-    const m = mailWiderruf({ eingang: t, erstattet, altOffen });
+    const m = mailWiderruf({ eingang, erstattet, altOffen });
     mail = (await sendeMail(f, umgebung, { an: email, betreff: m.betreff, text: m.text, idempotenz: `widerruf-${z.zeile.abo}` })).ok;
   }
   await widerrufAbschliessen(k, vorgang, erstattet, mail);
   log(`abo-beenden widerruf mail=${mail} erstattung=${erstattet == null ? 'offen' : 'ok'}`);
-  return antwort(200, { art: 'widerruf', eingang: new Date(t).toISOString(), erstattet_cent: erstattet, mail, ...(altOffen ? { erstattung_offen: altOffen } : {}), ...(hand ? { handpruefung: true } : {}) });
+  return antwort(200, { art: 'widerruf', eingang: new Date(eingang).toISOString(), erstattet_cent: erstattet, mail, ...(altOffen ? { erstattung_offen: altOffen } : {}), ...(hand ? { handpruefung: true } : {}) });
 }
 
 // Codex #351: Wege ohne Anmeldung (Formular, Link anfordern) duerfen an der Laufzeit nicht verraten, ob die Adresse ein

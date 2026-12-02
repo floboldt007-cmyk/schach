@@ -1071,7 +1071,11 @@ Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft. Reihenfolge:
    Formular und Link getrennt und nur für Mails, eine Kündigung wird immer gespeichert) und der neue Webhook-Aufruf `abo_stripe_buchen` (die alte Funktion `abo_stripe_ereignis` bleibt
    als Hülle). Die Datei ist wiederholbar und bricht ohne Änderung ab (`ABO_STRIPE_BESTAND`), wenn Stripe-Daten
    ohne ihren Zustand da sind (auch nach dem Rückweg).
-   Rückweg: `abo-codex334-zurueck.sql`, danach `abo-schema.sql` und `abo-beenden-schema.sql` erneut. Der Rückweg
+   Rückweg: `abo-codex334-zurueck.sql`, danach `abo-schema.sql` und `abo-beenden-schema.sql` erneut, **dann die passende
+   Serverfassung** (Commit `8aa982dfdf8c4ffb88f53189b79594255e5493f9`, im eigenen Arbeitsbaum):
+   `npx supabase functions deploy stripe-webhook --no-verify-jwt`, `npx supabase functions deploy abo-beenden --no-verify-jwt`
+   und erst zum Weiterverkaufen `npx supabase functions deploy abo-kasse`. Ohne sie antworten Kündigen und Widerrufen mit 503.
+   Angefangene Widerrufe (`stand = 'eingegangen'`) danach von Hand erledigen, Erstattungen frühestens nach 15 Minuten. Der Rückweg
    sichert offene Erstattungen, Zahlungen und Streitfälle vorher selbst in `abo_rueckweg_sicherung` (wird nie gelöscht;
    offene Erstattungen danach von Hand in Stripe erstatten, Abfrage im Kopf der Datei).
    **Neu bei der Kasse:** Vor jeder Bezahlseite fragt sie Stripe nach allen Abos des Kunden (`status=all`, alle
@@ -1088,12 +1092,18 @@ Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft. Reihenfolge:
    `abo_vorgaenge` und muss von Hand nachgezogen werden (die Erklärung ist trotzdem eingegangen). (d) Ein Doppelabo
    (zweites, ungekündigtes Abo desselben Kunden) wird nicht automatisch aufgelöst, es erscheint als `konflikt`.
    (e) Eine gescheiterte Erstattung holt nur der nächste Widerruf nach, kein Zeitplan. Regelmäßig nachsehen:
-   `select * from public.abo_erstattungen where stand = 'offen';` (Protokoll `erstattung_alt_offen`, `erstattung_handpruefung`). Bei Handprüfung liegt bei
-   Stripe schon ein Refund der Zahlung (oder die Liste war nicht lesbar, oder es bliebe kein Betrag übrig, obwohl schon etwas zurückging; dann evtl. nur das Protokoll, kein Auftrag): im Dashboard die Zahlung ansehen, fehlenden
-   Rest dort erstatten, dann `select public.abo_erstattung_erledigt('<abo_id>', '<refund_id>');`. Ein Refund kann auch NACH
+   `select * from public.abo_erstattungen where stand <> 'erledigt';` (Protokoll `erstattung_alt_offen`, `erstattung_handpruefung`). Bei Handprüfung liegt bei
+   Stripe schon ein Refund der Zahlung (oder die Liste war nicht lesbar, oder es bliebe kein Betrag übrig, obwohl schon etwas zurückging; dann evtl. nur das Protokoll, kein Auftrag). **Vor jeder Handerstattung zuerst die Sperre:**
+   `select public.abo_erstattung_von_hand('<abo_id>');` Nur bei `hand` weiter; `warten` heißt, die Automatik läuft noch (in 15 Minuten
+   erneut), bei `erledigt` oder `pruefen` nichts erstatten; bei `unbekannt` gibt es keinen Auftrag, also auch keine Automatik für
+   ein beendetes Abo. Dann die Zahlung im Dashboard **neu laden**, höchstens den fehlenden Rest erstatten (nie mehr als Auftrag minus
+   schon Erstattetes), dann `select public.abo_erstattung_erledigt('<abo_id>', '<refund_id>');`. **Restfenster:** Stripe hat keine Sperre.
+   Wer im Dashboard ohne diesen ersten Schritt erstattet, kann genau zwischen dem letzten Lesen der Automatik und ihrem Refund liegen,
+   dann gehen beide raus. Verhindern lässt sich das nicht, es wird nur sichtbar (`stand = 'pruefen'`, Protokoll `erstattung_doppelt_pruefen`;
+   landet die Handerstattung erst danach, gar nicht). `zahlung_nach_widerruf` im Protokoll: nach einem Widerruf wurde noch abgebucht, diese Zahlung ganz erstatten. Ein Refund kann auch NACH
    „succeeded“ noch scheitern (Auftrag steht dann schon auf `erledigt`): im Stripe-Dashboard regelmäßig nach
-   gescheiterten Refunds sehen und von Hand nachzahlen. (f) Angefangene Widerrufe (art `widerruf`, stand `eingegangen`: Abo beendet, aber Nachweis oder Mail offen) und nicht
-   ausgeführte Kündigungen (Bremse: einmal je Abo in 24 Stunden, nach Fehlschlag bis 3 Versuche, 100 je Stunde; Protokoll `formular_handpruefung`;
+   gescheiterten Refunds sehen und von Hand nachzahlen. (f) Angefangene Widerrufe (art `widerruf`, stand `eingegangen`: Nachweis oder Mail offen, oder **das Abo läuft noch**, weil Stripe beim Beenden gestört war; dann bei Stripe beenden, es zählt der gespeicherte Eingang) und nicht
+   ausgeführte Kündigungen (Bremse: einmal je Abo in 24 Stunden, nach Fehlschlag bis 3 Versuche je Stunde, 100 je Stunde insgesamt, getrennt für „nächster Termin“, Wunschtag bis und Wunschtag nach dem Periodenende; Protokoll `formular_handpruefung`;
    ein Fremder kann mit dem Formular diese Bremse auslösen, die Handprüfung ist dann der Weg; nicht lesbare Abos, nicht bestätigte Kündigungen und Wunschtage nach dem Periodenende stehen als `fehlgeschlagen`)
    mindestens täglich nachsehen: `select * from public.abo_vorgaenge where stand in ('eingegangen', 'fehlgeschlagen',
    'ohne_vertrag') order by erstellt_am;`

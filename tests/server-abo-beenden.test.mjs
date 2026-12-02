@@ -307,7 +307,7 @@ const mails = (n) => zu(n, RESEND_API).map((a) => JSON.parse(a.body));
   const n4 = netz({ erstattung: { status: 500, daten: {} } });
   const r4 = json(await lauf(n4, { aktion: 'widerrufen' }));
   pruefe('Erstattung scheitert: Widerruf gilt, erstattet null, Mail verspricht Erstattung in 14 Tagen', r4.art === 'widerruf' && r4.erstattet_cent === null
-    && /spätestens 14 Tage nach heute/.test(mails(n4)[0].text));
+    && /spätestens 14 Tage nach dem Eingang/.test(mails(n4)[0].text));
   pruefe('widerrufen ohne Anmeldung: 401', (await lauf(netz(), { aktion: 'widerrufen' }, { autorisierung: '' })).status === 401);
   const n5 = netz({ sub: { status: 200, daten: { ...SUB, customer: 'cus_Fremd' } } });
   pruefe('fremdes Abo bei Stripe: 409, nichts geloescht', json(await lauf(n5, { aktion: 'widerrufen' })).fehler === 'kein_abo'

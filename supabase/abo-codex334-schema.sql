@@ -589,9 +589,13 @@ create table if not exists public.abo_erstattungen (
   erledigt_am timestamptz,
   constraint abo_erstattungen_abo check (abo_id ~ '^sub_[A-Za-z0-9]{1,200}$'),
   constraint abo_erstattungen_charge check (charge_id ~ '^(ch|py)_[A-Za-z0-9]{1,200}$'),
-  constraint abo_erstattungen_betrag check (betrag_cent > 0),
-  constraint abo_erstattungen_stand check (stand in ('offen', 'erledigt'))
+  constraint abo_erstattungen_betrag check (betrag_cent > 0)
 );
+-- Codex d1dc4bcf Befund 2: Sperre je Auftrag. offen = die Automatik darf (lauf_bis: sie laeuft gerade), hand = Flo hat
+-- uebernommen (die Automatik zahlt nie), pruefen = bezahlt, aber bei Stripe ist mehr zurueck als der Auftrag
+alter table public.abo_erstattungen add column if not exists lauf_bis timestamptz;
+alter table public.abo_erstattungen drop constraint if exists abo_erstattungen_stand;
+alter table public.abo_erstattungen add constraint abo_erstattungen_stand check (stand in ('offen', 'hand', 'pruefen', 'erledigt'));
 
 -- Einmal je Abo: Eine schon vorgemerkte Erstattung wird nie ueberschrieben (der erste Betrag gilt)
 create or replace function public.abo_erstattung_vormerken(p_user uuid, p_abo text, p_charge text, p_betrag integer)
@@ -614,7 +618,54 @@ security definer
 set search_path = ''
 as $$
   select e.abo_id, e.charge_id, e.betrag_cent, e.stand from public.abo_erstattungen e
-  where e.user_id = p_user and e.stand = 'offen' order by e.erstellt_am;
+  where e.user_id = p_user and e.stand in ('offen', 'hand') order by e.erstellt_am;
+$$;
+
+-- Automatik (abo-beenden.js) unmittelbar vor dem Lesen und Zahlen. true: sie darf. Die Sperre laeuft nach 15 Minuten ab
+-- (laenger lebt kein Aufruf der Function) und wird bewusst nie frueher freigegeben: ein zweiter Lauf kann noch zahlen.
+-- Zwei Automatiklaeufe sperren sich nicht, sie teilen den Idempotency-Key.
+create or replace function public.abo_erstattung_beanspruchen(p_abo text)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  update public.abo_erstattungen e set lauf_bis = clock_timestamp() + interval '15 minutes'
+    where e.abo_id = p_abo and e.stand = 'offen';
+  return found;
+end;
+$$;
+
+-- Flo vor JEDER Handerstattung (ANLEITUNG 5b). Nur bei 'hand' darf im Dashboard erstattet werden.
+-- 'warten': die Automatik laeuft noch (bis 15 Minuten); 'erledigt', 'pruefen', 'unbekannt': nicht erstatten.
+create or replace function public.abo_erstattung_von_hand(p_abo text)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v public.abo_erstattungen;
+begin
+  select * into v from public.abo_erstattungen e where e.abo_id = p_abo for update;
+  if not found then return 'unbekannt'; end if;
+  if v.stand <> 'offen' then return v.stand; end if;
+  if v.lauf_bis > clock_timestamp() then return 'warten'; end if;
+  update public.abo_erstattungen e set stand = 'hand' where e.abo_id = p_abo;
+  return 'hand';
+end;
+$$;
+
+-- Bezahlt, aber die Charge zeigt mehr Erstattung als diesen Auftrag (Restfenster getroffen): Flo sieht nach
+create or replace function public.abo_erstattung_pruefen(p_abo text, p_refund text)
+returns void
+language sql
+security definer
+set search_path = ''
+as $$
+  update public.abo_erstattungen set stand = 'pruefen', refund_id = left(p_refund, 255), erledigt_am = now()
+  where abo_id = p_abo and stand in ('offen', 'hand');
 $$;
 
 create or replace function public.abo_erstattung_erledigt(p_abo text, p_refund text)
@@ -624,7 +675,7 @@ security definer
 set search_path = ''
 as $$
   update public.abo_erstattungen set stand = 'erledigt', refund_id = left(p_refund, 255), erledigt_am = now()
-  where abo_id = p_abo and stand = 'offen';
+  where abo_id = p_abo and stand in ('offen', 'hand', 'pruefen');
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -633,6 +684,12 @@ $$;
 alter table public.abo_vorgaenge add column if not exists stand text;
 -- Formular: die Ausfuehrung bei Stripe wurde freigegeben (nur sie zaehlt fuer die Bremse)
 alter table public.abo_vorgaenge add column if not exists freigegeben boolean not null default false;
+-- Codex d1dc4bcf Befund 4: je Klasse ein eigenes Budget, damit Handpruefungs-Antraege die echte Kuendigung nie verdraengen:
+-- naechster (kein Wunschtag), frueh (Wunschtag bis zum Periodenende), spaet (danach oder Periodenende unbekannt: Handpruefung)
+alter table public.abo_vorgaenge add column if not exists formular_klasse text;
+alter table public.abo_vorgaenge drop constraint if exists abo_vorgaenge_formular_klasse;
+alter table public.abo_vorgaenge add constraint abo_vorgaenge_formular_klasse
+  check (formular_klasse is null or formular_klasse in ('naechster', 'frueh', 'spaet'));
 alter table public.abo_vorgaenge drop constraint if exists abo_vorgaenge_stand;
 alter table public.abo_vorgaenge add constraint abo_vorgaenge_stand
   check (stand is null or stand in ('eingegangen', 'ausgefuehrt', 'fehlgeschlagen', 'ohne_vertrag'));
@@ -673,6 +730,9 @@ begin
     insert into public.abo_vorgaenge (user_id, art, weg, abo_id, erstattet_cent, mail_gesendet, stand)
     values (p_user, 'widerruf', 'angemeldet', p_abo, p_erstattet, false, 'eingegangen')
     returning id into v_id;
+  elsif p_erstattet is not null then
+    -- Codex d1dc4bcf Befund 1: gespeichert wird vor der Zahlungssuche, die Null kommt danach. Der Eingang bleibt.
+    update public.abo_vorgaenge v set erstattet_cent = coalesce(v.erstattet_cent, p_erstattet) where v.id = v_id and v.stand = 'eingegangen';
   end if;
   return v_id;
 end;
@@ -706,9 +766,9 @@ $$;
 -- Kuendigung ohne Anmeldung (Paragraf 312k Abs. 2). Speichert JEDE Erklaerung (auch ohne passendes Konto: dann user_id
 -- null und Flo prueft von Hand). Konto = bestaetigte Adresse mit einem Stripe-Abo. mail_frei: Bremse der
 -- Bestaetigungsmail (#354 Punkt 7: fremde Antraege duerfen den Pflichtweg nicht sperren). ausfuehren: gleich bei Stripe
--- kuendigen, hoechstens einmal je Abo in 24 Stunden (nach Fehlschlag erneut, 3 Versuche) und 100 je Stunde insgesamt. Nur
--- freigegebene zaehlen, sonst sperren fremde Antraege den Weg; sonst bleibt der Vorgang 'eingegangen'
--- und Flo prueft von Hand (Abfrage: ANLEITUNG).
+-- kuendigen, hoechstens einmal je Abo in 24 Stunden (nach Fehlschlag erneut, 3 Versuche je Stunde) und 100 je Stunde
+-- insgesamt, alles je Klasse (formular_klasse). Nur freigegebene zaehlen, sonst sperren fremde Antraege den Weg; sonst
+-- bleibt der Vorgang 'eingegangen' und Flo prueft von Hand (Abfrage: ANLEITUNG).
 drop function if exists public.abo_formular_eingang(text, text, text, text, date, text);
 create function public.abo_formular_eingang(
   p_email text, p_name text, p_kuendigung_art text, p_grund text, p_wunsch_zum date, p_erklaerung text)
@@ -722,26 +782,33 @@ declare
   v_user uuid;
   v_email text;
   v_abo text;
+  v_bis timestamptz;
+  v_klasse text;
   v_id bigint;
   v_aus boolean;
 begin
   if v_adresse is null or char_length(v_adresse) not between 3 and 320 or v_adresse !~ '^[^[:space:]@]+@[^[:space:]@]+\.[a-z]{2,63}$' then
     raise exception 'ABO_FORMULAR_UNGUELTIG';
   end if;
-  select u.id, u.email, a.abo_id into v_user, v_email, v_abo
+  select u.id, u.email, a.abo_id, a.gueltig_bis into v_user, v_email, v_abo, v_bis
     from auth.users u join public.abos a on a.user_id = u.id
     where lower(u.email) = v_adresse and u.email_confirmed_at is not null and a.quelle = 'stripe' and a.abo_id is not null
     limit 1;
   perform pg_advisory_xact_lock(hashtextextended('abo_formular', 0));
+  v_klasse := case when p_wunsch_zum is null then 'naechster'
+    when p_wunsch_zum <= (v_bis at time zone 'Europe/Berlin')::date then 'frueh' else 'spaet' end;
   v_aus := v_user is not null
-    and not exists (select 1 from public.abo_vorgaenge v where v.freigegeben and v.abo_id = v_abo and v.stand <> 'fehlgeschlagen' and v.erstellt_am > now() - interval '24 hours')
-    and (select count(*) from public.abo_vorgaenge v where v.freigegeben and v.abo_id = v_abo and v.erstellt_am > now() - interval '24 hours') < 3
-    and (select count(*) from public.abo_vorgaenge v where v.freigegeben and v.erstellt_am > now() - interval '1 hour') < 100;
+    and not exists (select 1 from public.abo_vorgaenge v where v.freigegeben and v.abo_id = v_abo and coalesce(v.formular_klasse, 'naechster') = v_klasse
+      and v.stand <> 'fehlgeschlagen' and v.erstellt_am > now() - interval '24 hours')
+    and (select count(*) from public.abo_vorgaenge v where v.freigegeben and v.abo_id = v_abo and coalesce(v.formular_klasse, 'naechster') = v_klasse
+      and v.erstellt_am > now() - interval '1 hour') < 3
+    and (select count(*) from public.abo_vorgaenge v where v.freigegeben and coalesce(v.formular_klasse, 'naechster') = v_klasse
+      and v.erstellt_am > now() - interval '1 hour') < 100;
   insert into public.abo_vorgaenge (user_id, art, weg, abo_id, mail_gesendet, kuendigung_art, grund, name,
-    wunsch_zum, bestaetigung_an, pruefung, erklaerung, stand, freigegeben)
+    wunsch_zum, bestaetigung_an, pruefung, erklaerung, stand, freigegeben, formular_klasse)
   values (v_user, 'kuendigung', 'formular', v_abo, false, coalesce(p_kuendigung_art, 'ordentlich'), nullif(p_grund, ''),
     nullif(p_name, ''), p_wunsch_zum, v_adresse, p_kuendigung_art = 'ausserordentlich', p_erklaerung,
-    case when v_user is null then 'ohne_vertrag' else 'eingegangen' end, v_aus)
+    case when v_user is null then 'ohne_vertrag' else 'eingegangen' end, v_aus, v_klasse)
   returning id into v_id;
   return query select v_id, v_user, v_email, v_abo, v_user is not null and public.abo_versand_frei(v_adresse, 'formular'), v_aus;
 end;
@@ -819,6 +886,9 @@ revoke all on function public.abo_kasse_merken(uuid, text, text, timestamptz) fr
 revoke all on function public.abo_erstattung_vormerken(uuid, text, text, integer) from anon, authenticated, public;
 revoke all on function public.abo_erstattung_offen(uuid) from anon, authenticated, public;
 revoke all on function public.abo_erstattung_erledigt(text, text) from anon, authenticated, public;
+revoke all on function public.abo_erstattung_beanspruchen(text) from anon, authenticated, public;
+revoke all on function public.abo_erstattung_von_hand(text) from anon, authenticated, public;
+revoke all on function public.abo_erstattung_pruefen(text, text) from anon, authenticated, public;
 revoke all on function public.abo_kuendigung_eingang(uuid, text, text, text, text, text, date, text, boolean, text) from anon, authenticated, public;
 revoke all on function public.abo_widerruf_eingang(uuid, text, integer) from anon, authenticated, public;
 revoke all on function public.abo_widerruf_abschliessen(bigint, timestamptz, integer, boolean) from anon, authenticated, public;
@@ -830,6 +900,9 @@ grant execute on function public.abo_kasse_merken(uuid, text, text, timestamptz)
 grant execute on function public.abo_erstattung_vormerken(uuid, text, text, integer) to service_role;
 grant execute on function public.abo_erstattung_offen(uuid) to service_role;
 grant execute on function public.abo_erstattung_erledigt(text, text) to service_role;
+grant execute on function public.abo_erstattung_beanspruchen(text) to service_role;
+grant execute on function public.abo_erstattung_von_hand(text) to service_role;
+grant execute on function public.abo_erstattung_pruefen(text, text) to service_role;
 grant execute on function public.abo_kuendigung_eingang(uuid, text, text, text, text, text, date, text, boolean, text) to service_role;
 grant execute on function public.abo_widerruf_eingang(uuid, text, integer) to service_role;
 grant execute on function public.abo_widerruf_abschliessen(bigint, timestamptz, integer, boolean) to service_role;
