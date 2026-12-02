@@ -556,6 +556,15 @@ anmelden();
   pruefe('online-schema.sql: jede Kennung (raise und { fehler }) ist in FEHLER_TEXTE uebersetzt', alleKennungen.length >= 17
     && ['ONLINE_ZU_VIELE_EINLADUNGEN', 'ONLINE_ZU_VIELE_VERSUCHE', 'ONLINE_STELLUNG_FALSCH', 'ONLINE_CODE_UNGUELTIG', 'ONLINE_CODE_ABGELAUFEN'].every((k) => alleKennungen.includes(k))
     && alleKennungen.every((k) => typeof FEHLER_TEXTE[k] === 'string' && FEHLER_TEXTE[k].length > 10), alleKennungen.filter((k) => !FEHLER_TEXTE[k]).join(', '));
+  // Strittig nur mit Beleg (R33, Codex-Befund 2): die neue Kennung des Vorschlags hat einen Satz, die App meldet sie ohne
+  // den Zusatz "von Hand melden"
+  const strittigSql = quelle('supabase/strittig-pruefung-schema.sql');
+  const strittigKennungen = [...new Set([...strittigSql.matchAll(/'(ONLINE_[A-Z_]+)'/g)].map((x) => x[1]))];
+  pruefe('strittig-pruefung-schema.sql: jede Kennung ist in FEHLER_TEXTE uebersetzt (ONLINE_KEIN_WIDERSPRUCH)',
+    strittigKennungen.includes('ONLINE_KEIN_WIDERSPRUCH') && strittigKennungen.every((k) => typeof FEHLER_TEXTE[k] === 'string' && FEHLER_TEXTE[k].length > 10)
+    && /Alle Züge passen, die Partie läuft weiter/.test(FEHLER_TEXTE.ONLINE_KEIN_WIDERSPRUCH), strittigKennungen.filter((k) => !FEHLER_TEXTE[k]).join(', '));
+  pruefe('ui/online.js: ONLINE_KEIN_WIDERSPRUCH beim Selbst-Melden ohne "von Hand"',
+    /\['ONLINE_PARTIE_BEENDET', 'ONLINE_KEIN_WIDERSPRUCH'\]\.includes\(e\?\.kennung\) \? e\.message/.test(quelle('js/ui/online.js')));
   pruefe('online-schema.sql: online_tritt_bei liefert jsonb, alte Fassung wird vorher entfernt, Fehlversuch ohne raise',
     sql.indexOf('drop function if exists public.online_tritt_bei(text);') >= 0
     && sql.indexOf('drop function if exists public.online_tritt_bei(text);') < sql.indexOf('create or replace function public.online_tritt_bei(')

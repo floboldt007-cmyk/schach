@@ -74,6 +74,8 @@ try {
       if (sonderVerzug) await new Promise(r => setTimeout(r, sonderVerzug));
       return antwort(erfinder ? [{ stueck_id: 'erfinder-titel' }, { stueck_id: 'erfinder-figuren-blaupause' }] : []);
     }
+    // Kauf-Besitz (R32, js/ausruestung.js): die App fragt jedes angemeldete Konto einmal; hier nichts gekauft
+    if (url.pathname === '/rest/v1/besitz') return antwort([]);
     if (url.pathname === '/rest/v1/profile') return antwort([{ user_id: 'u1', benutzername: 'Spieler_1' }]);
     if (url.pathname === '/rest/v1/partien_online') {
       if (url.searchParams.has('status')) return antwort([...partien.values()].filter(p => p.status === 'beendet'));

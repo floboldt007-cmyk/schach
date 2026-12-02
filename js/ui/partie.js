@@ -125,11 +125,12 @@
 import { Chess } from '../../vendor/chess/chess.js';
 import { Brett, zielKarte, symbolSvg } from '../board.js';
 import { figurenPfad } from '../figurensatz.js';
+import { kopfBretter, vorratName, eigenerSiegEffekt } from '../ausruestung.js';
 import { BOTS, botNachId, botZug, botSatz, staerkeFuerElo, ANLASS_NACH_ERGEBNIS } from '../bots.js';
 import { zugZufall } from '../tag.js';
 import {
   bewerteZug, analysierePartie, klassifiziere, gewinnChance, sanDeutsch, sanAnzeige, materialBilanz, seitenGenauigkeit, warKnapp, coachKern,
-  analyseSchluessel,
+  analyseSchluessel, ANALYSE_KNOTEN, nimmVorab,
 } from '../review.js';
 import { eroeffnung, eroeffnungsAnzeige, eroeffnungVorbereiten } from '../openings.js';
 import { klang, klassenKlang } from '../sounds.js';
@@ -213,8 +214,8 @@ function kurzform(b) {
   return RUFNAME_EIGEN.has(b.id) ? t('partie.rufname.' + b.id) : (b.rufname || b.name || '');
 }
 const rufnameVon = (b) => kurzform(b) || (b && (b.rufname || b.name)) || '';
-// U7: Brettwahl im Kopf (Feldfarben wie tokens.css, fest wie die Brettfarben selbst)
-const BRETTER = Object.freeze([['nacht', '#e4e8f6', '#7c87b6'], ['gruen', '#eeeed2', '#769656'], ['holz', '#f0d9b5', '#b58863']]);
+// U7: Brettwahl im Kopf; seit R32 aus der einen Liste (js/ausruestung.js): die drei freien und das getragene Shop-Brett
+const brettKopf = (an) => kopfBretter(an).map((s) => [s.id, s.hell, s.dunkel, vorratName(s)]);
 // U7: Sprechblase blendet nach 3,5 s aus (Begruessung quer etwas laenger, sie kommt vor dem ersten Zug und verdeckt dort nichts)
 const BLASE_MS = 3500;
 // Bot-Saetze, die nicht zur Lage passen, je Sprache: Matt-Saetze nach einer Aufgabe, "ich fang an", wenn Flo anfaengt
@@ -464,7 +465,7 @@ export function zeige(root, params, app) {
   // Zug zurueck/vor als schmale Spalten der Knopfreihe: nur sichtbar, wo der Zugstreifen unter den Knoepfen liegt (Handy
   // unter 760 px Hoehe, iPad hoch; css/partie.css "Pfeile in der Knopfreihe"), sonst lag er unter dem Bildschirmrand
   const pfeilKnopf = (aktion, ico, extra) => `<button class="knopf aktion dr sk-pfeil ${extra}" type="button" data-aktion="${aktion}" aria-label="${esc(t(aktion === 'zug-vor' ? 'partie.zuege.vor' : 'partie.zuege.zurueck'))}">${icon(ico)}</button>`;
-  const brettwahl = BRETTER.map(([id, h, d]) => `<button class="dr" type="button" role="radio" data-brett="${id}" aria-label="${esc(t('partie.kopf.brett', { name: t('partie.brett.' + id) }))}" `
+  const brettwahl = brettKopf(einst.brett).map(([id, h, d, n]) => `<button class="dr" type="button" role="radio" data-brett="${id}" aria-label="${esc(t('partie.kopf.brett', { name: n || t('partie.brett.' + id) }))}" `
     + `aria-checked="${einst.brett === id}"><i style="--h:${h};--d:${d}"><b></b><b></b><b></b><b></b></i></button>`).join('');
   const uhrHtml = (wer) => `<div class="uhr zahl" data-wer="${wer}" hidden>${UHR_SYMBOL}<span class="uhr-zeit"></span></div>`;
   s.innerHTML = `
@@ -1250,7 +1251,9 @@ export function zeige(root, params, app) {
   // Stellung (im Stau waere das doppelte Engine-Arbeit).
   function analysiere(fen, { vorne = false } = {}) {
     const key = analyseSchluessel(fen);
-    const fertig = app.vorab.get(key);
+    // nur vollwertige Eintraege (Tiefe erreicht oder am Knoten-Deckel beendet); eine flache Stau-Suche, auch aus einer
+    // frueheren Partie, wird neu gerechnet und danach ueberschrieben (Kaltreview #312)
+    const fertig = nimmVorab(app.vorab, fen, { multipv: 2, minTiefe: tiefe(), knoten: ANALYSE_KNOTEN });
     if (fertig) return Promise.resolve(fertig);
     const da = laufendeAnalysen.get(key);
     if (da) {
@@ -1262,8 +1265,10 @@ export function zeige(root, params, app) {
     const p = bewertungsEngine()
       .then((e) => {
         eintrag.engine = e;
+        // derselbe Knoten-Deckel wie die Spielanalyse (T-021): so endet die Suche meist am Deckel statt an der Zeit,
+        // und die Analyse am Ende nimmt das Ergebnis ohne neue Suche (review.js ausVorab); movetime bleibt Notbremse
         return e.analyse(fen, {
-          depth: tiefe(), multipv: 2, movetime: stau ? LIVE_STAU_MS : LIVE_MAX_MS, prioritaet: eintrag.vorne ? 'vorne' : undefined,
+          depth: tiefe(), multipv: 2, nodes: ANALYSE_KNOTEN, movetime: stau ? LIVE_STAU_MS : LIVE_MAX_MS, prioritaet: eintrag.vorne ? 'vorne' : undefined,
           beiTiefe: () => { eintrag.laeuft = true; },
         });
       })
@@ -1299,7 +1304,8 @@ export function zeige(root, params, app) {
     });
   }
   function balkenAktualisieren() {
-    const a = app.vorab.get(analyseSchluessel(z.chess.fen()));
+    // dieselbe Pruefung wie analysiere(): ein flacher Eintrag frueherer Partien speist den Balken nicht (Kaltreview #312)
+    const a = nimmVorab(app.vorab, z.chess.fen(), { multipv: 2, minTiefe: tiefe(), knoten: ANALYSE_KNOTEN });
     if (a) beiAnalyse(z.chess.fen(), a);
     else analysiere(z.chess.fen()).catch(() => {});
   }
@@ -1942,6 +1948,8 @@ export function zeige(root, params, app) {
     await warte(grund === 'aufgabe' ? 250 : 900);
     if (finisher) await finisher;
     if (weg) return;
+    // R32 (Flo 28.11.2026): der Sieg-Effekt NACH dem Finisher, nie beide zugleich; das Ergebnis wartet nicht auf ihn
+    if (ergebnis === 'sieg' && !z.feierGetippt) siegFx();
     overlay = baueOverlay(ergebnis, grund);
     // Das Ergebnis wartet nur kurz auf die Auswertung (nach dem Fortsetzen kann sie lange
     // dauern): Knoepfe und Sterne kommen sofort, die Genauigkeit wird nachgereicht.
@@ -1997,6 +2005,20 @@ export function zeige(root, params, app) {
     const t = app.test && window.__test ? window.__test.mattHookWarten : undefined;
     return Number.isFinite(t) ? t : MATT_HOOK_WARTEN_MS;
   };
+  // R32: Sieg-Effekt aus der Sammlung (js/sieg-effekt.js), die Lichtsaeule steht auf dem Koenig des Verlierers
+  // erst nach dem Sieg geladen, nicht im Kern des ersten Besuchs (sw-erstbesuch: jede Kern-Datei kostet Zeit)
+  function siegFx() {
+    let koenigFeld = null;
+    const verlierer = farbe === 'w' ? 'b' : 'w';
+    for (const reihe of z.chess.board()) for (const f of reihe) if (f && f.type === 'k' && f.color === verlierer) koenigFeld = f.square;
+    // ohne Wahl kein Abruf (ohne Netz kurz nach dem Erstbesuch scheiterte er sonst, tests/offline-ladeprobe.test.mjs)
+    const id = eigenerSiegEffekt(app.einstellungen());
+    if (id === 'aus') return;
+    import('../sieg-effekt.js').then(({ spieleSiegEffekt }) => {
+      return spieleSiegEffekt({ ebene: effekteEl, feld: (f) => buehne.feld(f), id, koenigFeld })
+        .then((lief) => melde({ typ: 'sieg-effekt', id, lief }));
+    }).catch(() => {});
+  }
   async function mattHook(ergebnis) {
     // Ein Tipp gilt ab dem Mattzug: auch waehrend noch auf partie:beendet gewartet wird (der Finisher bekommt dann ein
     // schon abgebrochenes signal, zeigt hoechstens sein Endbild, und das Ergebnis wartet nicht)
@@ -2026,6 +2048,7 @@ export function zeige(root, params, app) {
       if (mattOrt.wartend > 0) await Promise.race([mattOrt.fertig, warte(BRETT_FEIER.dauerMs, ctrl.signal)]);
     } finally {
       melde({ typ: 'matt-hook-ende', abgebrochen: ctrl.signal.aborted });
+      z.feierGetippt = ctrl.signal.aborted;   // ein Tipp ueberspringt auch den Sieg-Effekt danach (R32)
       ctrl.abort();   // spaetestens jetzt springen die Finisher ans Ende
       s.removeEventListener('pointerdown', tipp, true);
     }
@@ -2052,7 +2075,7 @@ export function zeige(root, params, app) {
       review = await analysierePartie(e, z.zuege, {
         tiefe: tiefe(), multipv: 2, startFen: startFen || undefined, spielerFarbe: farbe,
         elo: { [botFarbe]: botElo }, vorab: app.vorab, vorabMinTiefe: tiefe(), vorabMerken: true, signal: endeCtrl.signal,
-        beiFortschritt: (f, n) => overlay && overlay.fortschritt(n ? f / n : 1),
+        beiFortschritt: (f, n, info) => overlay && overlay.fortschritt(info && typeof info.anteil === 'number' ? info.anteil : (n ? f / n : 1)),
       });
     } catch (err) {
       if (weg) return null;
@@ -2970,7 +2993,8 @@ export function zeige(root, params, app) {
 
   (async () => {
     if (!laufend) {
-      app.vorab.clear();
+      // app.vorab wird nicht mehr geleert (T-021): der Vorab-Speicher ist gedeckelt und dauerhaft, damit Verlauf,
+      // Neuladen und Nachholen die Live-Suchen dieser und frueherer Partien wiederfinden
       speichereLaufend();
     }
     // Begruessung nur zum Start, nicht beim Fortsetzen mitten in der Partie

@@ -153,6 +153,8 @@ try {
         pruefe(`${gruppeName}: karte`, await s.locator('.pr-karte').first().screenshot({ path: path.join(BILDER, `${VOR}${geraet}-${modus}-karte.png`) }).then(() => true).catch(() => false));
         await blatt(s, () => s.locator('.pr-aendern').first().click(), path.join(BILDER, `${VOR}${geraet}-${modus}-aussehen.png`), `${gruppeName}: aussehen`);
         for (const b of ['banner', 'figuren']) {
+          // seit R32 unter fuenf Reitern: erst den Reiter mit dem Bereich waehlen
+          await s.evaluate((x) => document.querySelector(`.sa-reiter [data-bereiche~="${x}"]`)?.click(), b);
           const platz = s.locator(`.sa-platz[data-bereich="${b}"]`).first();
           if (!(await platz.count())) { pruefe(`${gruppeName}: Platz ${b} vorhanden`, false); continue; }
           await blatt(s, async () => { await platz.scrollIntoViewIfNeeded(); await platz.click(); }, path.join(BILDER, `${VOR}${geraet}-${modus}-${b}.png`), `${gruppeName}: ${b}`);

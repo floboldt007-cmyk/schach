@@ -113,7 +113,7 @@ async function bediene(route) {
   const antwort = (d, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(d) });
   const absage = (status, message) => antwort({ message, fehler: message }, status);
   if (url.pathname.startsWith('/auth/v1/')) return antwort(uid ? { id: uid, email: uid + '@example.invalid' } : {});
-  if (url.pathname === '/rest/v1/spielstaende' || url.pathname === '/rest/v1/sonderstuecke' || /freigabe/.test(url.pathname)) return antwort([]);
+  if (url.pathname === '/rest/v1/spielstaende' || url.pathname === '/rest/v1/sonderstuecke' || url.pathname === '/rest/v1/besitz' || /freigabe/.test(url.pathname)) return antwort([]);
   if (url.pathname === '/rest/v1/profile') return antwort(uid ? [{ user_id: uid, benutzername: NAMEN[uid] }] : []);
   if (url.pathname === '/rest/v1/partien_online') {
     if (url.searchParams.has('status')) return antwort([...partien.values()].filter(p => p.status === 'beendet' && farbeVon(p, uid)));

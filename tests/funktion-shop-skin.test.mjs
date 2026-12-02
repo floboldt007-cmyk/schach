@@ -188,6 +188,8 @@ async function blattZu(s) {
 }
 async function oeffneBereich(s, id) {
   await blattZu(s);
+  // seit R32 unter fuenf Reitern: erst den Reiter mit dem Bereich waehlen (Shop und Erfolge sind grosse Knoepfe ohne Reiter)
+  await s.evaluate((x) => document.querySelector(`.sa-reiter [data-bereiche~="${x}"]`)?.click(), id);
   await s.locator(`.sa-platz[data-bereich="${id}"], .sa-gross[data-bereich="${id}"]`).first().click();
   await s.waitForSelector(`.sa-blatt .sa-bereich[data-bereich="${id}"]:not([hidden])`, { timeout: 10000 });
   await s.waitForTimeout(300);
