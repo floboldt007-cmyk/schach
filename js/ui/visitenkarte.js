@@ -24,7 +24,7 @@ import { KARTE_MOTIVE, KARTE_RAHMEN } from '../karte.js';
 import { stufeInfo, saisonAbzeichen, saisonTitel } from '../pakete/liga/kronen.js';
 import '../pakete/sammlung/karte-texte.js';
 import { kroneAllein } from './premium-emblem.js';
-import { premiumStand } from '../abo.js';
+import { premiumStand, istPremium } from '../abo.js';
 
 const K = (k, w) => t('p-karte.' + k, w);
 
@@ -139,6 +139,50 @@ export function premiumZeichen() {
 export function eigenesPremium() {
   try { return premiumStand().premium === true; } catch (e) { return false; }
 }
+// T-023 (Kaltreview #350): das Zeichen folgt dem Abo-Stand auch nach dem ersten Zeichnen. Eigene Karte und Profilkopf tragen
+// data-eigen-premium; premiumBeobachten() stoesst den Abgleich mit dem Server an (istPremium, auf einem neuen Geraet ist der
+// Zwischenspeicher leer) und setzt danach Zeichen und data-premium gemeinsam neu: bei "abo:stand", bei der Rueckkehr zur App
+// (visibilitychange) und zum Ablauf (gueltigBis).
+const NAMENSZEILE = '.vk-namenszeile, .pr-name-zeile';
+const LAENGSTE_PAUSE = 2147483647;   // setTimeout kann nicht weiter warten (rund 24 Tage); Dauerlizenz: kein Wecker noetig
+let wecker = null;
+let wach = false;
+export function setzePremium(el, an) {
+  if (!el) return;
+  const zeile = el.querySelector(NAMENSZEILE);
+  const da = el.querySelectorAll('.vk-premium');
+  if (an) {
+    el.dataset.premium = '';
+    if (zeile && !da.length) zeile.insertAdjacentHTML('beforeend', premiumZeichen());
+  } else {
+    delete el.dataset.premium;
+    da.forEach((z) => z.remove());
+  }
+}
+export function premiumAuffrischen() {
+  if (typeof document === 'undefined') return;
+  const an = eigenesPremium();
+  document.querySelectorAll('[data-eigen-premium]').forEach((el) => setzePremium(el, an));
+  clearTimeout(wecker);
+  wecker = null;
+  let st = null;
+  try { st = premiumStand(); } catch (e) { st = null; }
+  const rest = st && st.premium && Number.isFinite(st.gueltigBis) ? st.gueltigBis - Date.now() : NaN;
+  if (rest > 0 && rest < LAENGSTE_PAUSE) wecker = setTimeout(premiumAuffrischen, rest + 50);
+}
+const premiumNachfragen = () => { istPremium().then(premiumAuffrischen, premiumAuffrischen); };
+export function premiumBeobachten(el) {
+  if (typeof document === 'undefined' || !el) return;
+  el.dataset.eigenPremium = '';
+  if (!wach) {
+    wach = true;
+    document.addEventListener('abo:stand', premiumAuffrischen);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'hidden') { premiumAuffrischen(); premiumNachfragen(); } });
+  }
+  // istPremium fragt den Server nur, wenn der Stand fehlt oder aelter als PRUEF_MS ist (js/abo.js)
+  premiumNachfragen();
+  premiumAuffrischen();
+}
 export function eigeneKarte() {
   let k = null;
   try { k = waehle('karte:eigene?', {}); } catch (e) { k = null; }
@@ -174,6 +218,8 @@ export function visitenkarte(karte = {}, { groesse = 'mittel' } = {}) {
     el.setAttribute('aria-hidden', 'true');
     return el;
   }
+  // eigene Karte: Zeichen folgt dem Abo-Stand (premiumBeobachten); gezeichnet wird sofort aus dem Zwischenspeicher
+  if (k.eigen === true) premiumBeobachten(el);
   const krone = kronenText(k.kronenStufe);
   const elo = Number.isInteger(k.elo) ? ` · ${K('karte.elo', { elo: k.elo })}` : '';
   const titel = k.titel ? `<span class="vk-titel">${k.titel.bild || ''}<span>${esc(k.titel.name)}</span></span>` : '';

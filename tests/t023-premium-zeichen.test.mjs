@@ -200,6 +200,113 @@ try {
       }
     }
   }
+  // 6. Kaltreview #350: das Zeichen folgt dem Abo-Stand auch nach dem ersten Zeichnen (leerer Zwischenspeicher auf einem
+  // neuen Geraet, Ablauf, Ereignis abo:stand, Rueckkehr zur App). Server per Route: ist_premium und abos.
+  const sitzungSkript = ({ stand }) => {
+    if (sessionStorage.getItem('t023b')) return;
+    sessionStorage.setItem('t023b', '1');
+    const jetzt = Date.now();
+    const sub = 'flo-1';
+    localStorage.setItem('schach-arena:konto:sitzung', JSON.stringify({ access_token: 'a.' + btoa(JSON.stringify({ sub })).replace(/=+$/, '') + '.x',
+      refresh_token: 'r1', expires_at: Math.floor(jetzt / 1000) + 3600, user: { id: sub } }));
+    if (stand) localStorage.setItem('schach-arena:abo:stand', JSON.stringify({ uid: sub, plan: 'monat', geprueftAm: jetzt, ...stand,
+      gueltigBis: jetzt + stand.rest }));
+    localStorage.setItem('schach-arena:v1:einstellungen', JSON.stringify({ modus: 'dunkel', sprache: 'de', spracheGewaehlt: true, bewegung: 'aus',
+      klang: false, duellIntro: 'aus' }));
+    localStorage.setItem('schach-arena:v1:hinweis-installieren', '1');
+  };
+  const neuerKontext = async ({ server, stand, breite = 1280 }) => {
+    const k = await browser.newContext({ viewport: { width: breite, height: 900 }, colorScheme: 'dark', serviceWorkers: 'block' });
+    await k.route('**/*.supabase.co/**', (r) => {
+      const u = r.request().url();
+      if (server && /\/rest\/v1\/rpc\/ist_premium/.test(u)) return r.fulfill({ status: 200, contentType: 'application/json', body: 'true' });
+      if (server && /\/rest\/v1\/abos/.test(u)) return r.fulfill({ status: 200, contentType: 'application/json',
+        body: JSON.stringify([{ status: 'aktiv', plan: 'monat', gueltig_bis: new Date(Date.now() + 30 * 86400e3).toISOString(), quelle: 'stripe' }]) });
+      return r.abort();
+    });
+    await k.route('https://challenges.cloudflare.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/javascript',
+      body: 'window.turnstile = { render() { return "w1"; }, reset() {}, remove() {} };' }));
+    await k.addInitScript(sitzungSkript, { stand });
+    const s = await k.newPage();
+    const fe = [];
+    s.on('pageerror', (e) => fe.push(e.message));
+    return { k, s, fe };
+  };
+  const zeichenDa = (s, sel) => s.evaluate((sel) => { const el = document.querySelector(sel);
+    return el ? { attr: el.hasAttribute('data-premium'), dom: el.querySelectorAll('.vk-premium').length } : null; }, sel);
+  const warteZeichen = async (s, sel, soll, ms = 4000) => {
+    const ende = Date.now() + ms;
+    let m = null;
+    while (Date.now() < ende) {
+      m = await zeichenDa(s, sel);
+      if (m && m.attr === soll && m.dom === (soll ? 1 : 0)) return m;
+      await s.waitForTimeout(100);
+    }
+    return m;
+  };
+  const eigeneKarteZeigen = (s) => s.evaluate(async () => {
+    const vk = await import('/js/ui/visitenkarte.js');
+    const el = vk.visitenkarte(vk.eigeneKarte(), { groesse: 'gross' });
+    el.id = 't023-eigen';
+    document.body.appendChild(el);
+  });
+  {
+    // a) neues Geraet: kein Stand im Speicher, der Server sagt Premium -> die eigene Karte bekommt das Zeichen
+    const { k, s, fe } = await neuerKontext({ server: true, stand: null });
+    await s.goto(`${BASIS}?screen=keiner`);
+    await s.waitForFunction(() => window.testseiteBereit === true);
+    await eigeneKarteZeigen(s);
+    const m = await warteZeichen(s, '#t023-eigen', true);
+    pruefe('leerer Zwischenspeicher, Server sagt Premium: eigene Karte bekommt das Zeichen', m && m.attr && m.dom === 1 && !fe.length, JSON.stringify({ m, fe }));
+    await k.close();
+  }
+  {
+    // b) dasselbe im Profilkopf "Ich" der echten App
+    const { k, s, fe } = await neuerKontext({ server: true, stand: null });
+    await s.goto(`http://127.0.0.1:${PORT}/index.html?test#ich`);
+    await s.waitForSelector('.pr-karte', { timeout: 30000 });
+    const m = await warteZeichen(s, '.pr-karte', true);
+    pruefe('leerer Zwischenspeicher, Server sagt Premium: Profilkopf Ich bekommt das Zeichen', m && m.attr && m.dom === 1 && !fe.length, JSON.stringify({ m, fe }));
+    await k.close();
+  }
+  {
+    // c) Ablauf: Abo endet in 1,5 s (ohne Netz) -> Zeichen und data-premium gehen zusammen weg
+    const { k, s, fe } = await neuerKontext({ server: false, stand: { premium: true, rest: 1500 } });
+    await s.goto(`${BASIS}?screen=keiner`);
+    await s.waitForFunction(() => window.testseiteBereit === true);
+    await eigeneKarteZeigen(s);
+    const vorher = await zeichenDa(s, '#t023-eigen');
+    const m = await warteZeichen(s, '#t023-eigen', false, 5000);
+    pruefe('Ablauf: Zeichen erst da, nach gueltigBis weg (samt data-premium)', vorher && vorher.attr && vorher.dom === 1 && m && !m.attr && m.dom === 0 && !fe.length,
+      JSON.stringify({ vorher, m, fe }));
+    await k.close();
+  }
+  {
+    // d) Ereignis abo:stand: Stand wechselt auf Premium -> Zeichen kommt; e) Rueckkehr zur App: Stand ist weg -> Zeichen geht
+    const { k, s, fe } = await neuerKontext({ server: false, stand: { premium: false, rest: 86400e3 } });
+    await s.goto(`${BASIS}?screen=keiner`);
+    await s.waitForFunction(() => window.testseiteBereit === true);
+    await eigeneKarteZeigen(s);
+    const vorher = await zeichenDa(s, '#t023-eigen');
+    await s.evaluate(() => {
+      const jetzt = Date.now();
+      localStorage.setItem('schach-arena:abo:stand', JSON.stringify({ uid: 'flo-1', premium: true, plan: 'monat', gueltigBis: jetzt + 86400e3, geprueftAm: jetzt }));
+      document.dispatchEvent(new CustomEvent('abo:stand', { detail: { prueft: false, premium: true } }));
+    });
+    const nachEreignis = await warteZeichen(s, '#t023-eigen', true, 2000);
+    pruefe('abo:stand: Zeichen erscheint ohne neues Zeichnen', vorher && !vorher.attr && vorher.dom === 0 && nachEreignis && nachEreignis.attr && nachEreignis.dom === 1,
+      JSON.stringify({ vorher, nachEreignis }));
+    await s.evaluate(() => {
+      const jetzt = Date.now();
+      localStorage.setItem('schach-arena:abo:stand', JSON.stringify({ uid: 'flo-1', premium: false, status: 'abgelaufen', plan: 'monat', gueltigBis: jetzt - 1000, geprueftAm: jetzt }));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    const nachRueckkehr = await warteZeichen(s, '#t023-eigen', false, 2000);
+    pruefe('Rueckkehr zur App (visibilitychange): abgelaufenes Abo nimmt das Zeichen weg', nachRueckkehr && !nachRueckkehr.attr && nachRueckkehr.dom === 0 && !fe.length,
+      JSON.stringify({ nachRueckkehr, fe }));
+    await k.close();
+  }
+
   const fehlend = ergebnisse.filter((x) => !x.ok);
   console.log(`\n${ergebnisse.length - fehlend.length}/${ergebnisse.length} bestanden`);
   code = fehlend.length ? 1 : 0;
