@@ -45,6 +45,14 @@ pruefe('Liste zug = aus und die Zug-Effekte aus assets/shop/vorrat.json', appZug
 pruefe('Standard steht je Liste vorn (cburnett, aus, aus)', sqlListe('figuren')[0] === 'cburnett' && sqlListe('zug')[0] === 'aus'
   && sqlListe('finisher')[0] === 'aus');
 
+// C13: Kopf und Anleitung sagen, dass ein erneutes Einspielen der Grunddatei die Korrektur zuruecknimmt
+const kopf = schema.slice(0, schema.indexOf('create table'));
+const anleitung = lies('supabase/ANLEITUNG.md').replace(/\s+/g, ' ');
+pruefe('Kopf der Grunddatei: eingespielt am 22.11., kein "NOCH NICHT EINGESPIELT", Hinweis auf die Listen-Datei',
+  !/NOCH NICHT EINGESPIELT/.test(kopf) && /22\.11\.2026/.test(kopf) && /gegner-effekte-liste-schema\.sql/.test(kopf));
+pruefe('ANLEITUNG: erneutes Einspielen nimmt die Korrektur zurueck, Listen-Datei danach noch einmal, richtiger Rueckweg',
+  /Wird `gegner-effekte-schema\.sql` erneut eingespielt, ist diese Korrektur wieder weg/.test(anleitung) && /gegner-effekte-liste-zurueck\.sql/.test(anleitung));
+
 let PGlite;
 try {
   ({ PGlite } = await import('@electric-sql/pglite'));
@@ -244,6 +252,7 @@ const waehle = (db, uid, f, z, fi) => als(db, uid, `select public.effekte_waehle
   const rlsAlt = await lauf(db, 'rls alt', lies('supabase/gegner-effekte-rls-test.sql'));
   await db.exec('rollback');
   pruefe('Gegenprobe: der RLS-Test faellt auf der alten Fassung durch', /FEHLER|EFFEKTE_WAHL/.test(rlsAlt || ''), rlsAlt);
+  await lauf(db, 'neu vor alt', liste);
   await lauf(db, 'alt', schema);
   pruefe('Listen-Rueckweg ergibt genau die eingespielte Fassung (Text und Rechte)', zurueck === await def() && zurueck !== neu);
   pruefe('Vorschlag laesst sich danach neu einspielen, dieselbe Fassung', !(await lauf(db, 'neu', liste)) && neu === await def());
