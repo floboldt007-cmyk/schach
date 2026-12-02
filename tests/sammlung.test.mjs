@@ -45,8 +45,11 @@ setzeSpeicher({ getItem: (k) => (lager.has(k) ? lager.get(k) : null), setItem: (
   key: (i) => [...lager.keys()][i] ?? null, get length() { return lager.size; } });
 
 const bretter = teileBretter({ brett: 'holz', klangpaket: '' });
-pruefe('Bretter: drei, alle frei, das gewählte ausgerüstet', bretter.length === 3 && bretter.every((x) => x.frei)
-  && bretter.filter((x) => x.an).map((x) => x.id).join() === 'brett-holz');
+// seit R32 dazu die Shop-Bretter und Editionen: sichtbar, aber ohne Kauf gesperrt mit "Im Shop" (Flo 28.11.2026)
+const bretterFreiListe = bretter.filter((x) => !x.shop);
+pruefe('Bretter: drei frei, das gewählte ausgerüstet, Shop-Bretter gesperrt dahinter', bretterFreiListe.length === 3 && bretterFreiListe.every((x) => x.frei)
+  && bretter.filter((x) => x.an).map((x) => x.id).join() === 'brett-holz'
+  && bretter.length > 3 && bretter.slice(3).every((x) => x.shop && !x.frei && !x.wahl), bretter.map((x) => x.id + (x.shop ? ':shop' : '')).join());
 const klaenge = teileKlaenge({ brett: 'nacht', klangpaket: '' });
 pruefe('Klänge: Holz und Arcade frei, ohne Wahl gilt Arcade (Standard)', klaenge.length === 2 && klaenge.every((x) => x.frei)
   && klaenge.filter((x) => x.an).map((x) => x.id).join() === 'klang-arcade');
@@ -462,7 +465,8 @@ async function erfinderTeil(browser) {
   // Flos Konto mit allen vier Zeilen: der Bereich erscheint nach der Antwort des Servers von selbst
   let p = await shopSeite(browser, { sitzung: SITZUNG, server: { sonder: ERFINDER_ZEILEN }, bereich: null });
   await p.s.waitForSelector('.sa-platz[data-bereich="erfinder"]', { timeout: 15000 }).catch(() => {});
-  const plaetze = await p.s.evaluate(() => [...document.querySelectorAll('.sa-platz, .sa-gross')].map((b) => b.getBoundingClientRect()));
+  // seit R32: die fuenf Reiter und die Plaetze des gewaehlten Reiters (die anderen Tafeln sind verborgen)
+  const plaetze = await p.s.evaluate(() => [...document.querySelectorAll('.sa-reiter-knopf, .sa-platz-gruppe:not([hidden]) .sa-platz, .sa-gross')].map((b) => b.getBoundingClientRect()));
   await waehle(p.s, 'erfinder');
   const info = await p.s.evaluate(() => {
     const b = document.querySelector('.sa-bereich[data-bereich="erfinder"]');
@@ -569,6 +573,8 @@ async function waehle(s, id) {
     await s.locator('.sa-blatt .sheet-knoepfe button').first().click();
     await s.waitForSelector('.sa-blatt', { state: 'detached', timeout: 10000 }).catch(() => {});
   }
+  // seit R32 unter fuenf Reitern: erst den Reiter mit dem Bereich waehlen
+  await s.evaluate((x) => document.querySelector(`.sa-reiter [data-bereiche~="${x}"]`)?.click(), id);
   await s.locator(`.sa-platz[data-bereich="${id}"], .sa-gross[data-bereich="${id}"]`).first().click();
   await s.waitForSelector(`.sa-blatt .sa-bereich[data-bereich="${id}"]:not([hidden])`, { timeout: 10000 });
   await warte(300);
@@ -597,7 +603,10 @@ async function laborTeil(browser) {
     && document.querySelector('.sa-teil[data-teil="brett-kuerbis"]')?.dataset.zustand === 'an'));
   await waehle(p.s, 'figuren');
   const saetze = await p.s.evaluate(() => [...document.querySelectorAll('.sa-bereich[data-bereich="figuren"] .sa-teil')].map((x) => x.dataset.teil).join());
-  pruefe('Labor: Figurensätze Klassisch, Blaupause, Gold und Elfenbein, dann Drachen, Zombies, Geister, Lava-Golem, Piraten, Ägypten, Wikinger, Dinos, Feuer, Stein, Halloween, Weihnachten, Ostern, Weltraum, Roboter, Naschwerk, Moosgeister, Tiefsee und die Materialien', saetze === 'figuren-cburnett,figuren-blaupause,figuren-goldelfenbein,figuren-drachen,figuren-zombies,figuren-geister,figuren-lavagolem,figuren-piraten,figuren-aegypten,figuren-wikinger,figuren-dinos,figuren-feuer,figuren-stein,figuren-halloween,figuren-weihnachten,figuren-ostern,figuren-weltraum,figuren-roboter,figuren-naschwerk,figuren-moosgeister,figuren-tiefsee,figuren-elfenbein,figuren-holz,figuren-marmor,figuren-gold,figuren-glas,figuren-neon,figuren-frost,figuren-kuerbis,figuren-pixel,figuren-geo', saetze);
+  // seit R32 stehen die Shop-Saetze dahinter (Gold und Elfenbein ist ein Shop-Satz und steht nun dort, js/ausruestung.js)
+  const shopSaetze = (await import('../js/ausruestung.js')).stuecke('figuren').filter((x) => x.herkunft === 'shop').map((x) => 'figuren-' + x.id);
+  pruefe('Labor: Figurensätze Klassisch, Blaupause, dann Drachen, Zombies, Geister, Lava-Golem, Piraten, Ägypten, Wikinger, Dinos, Feuer, Stein, Halloween, Weihnachten, Ostern, Weltraum, Roboter, Naschwerk, Moosgeister, Tiefsee, die Materialien und die Shop-Sätze', saetze === ['figuren-cburnett,figuren-blaupause,figuren-drachen,figuren-zombies,figuren-geister,figuren-lavagolem,figuren-piraten,figuren-aegypten,figuren-wikinger,figuren-dinos,figuren-feuer,figuren-stein,figuren-halloween,figuren-weihnachten,figuren-ostern,figuren-weltraum,figuren-roboter,figuren-naschwerk,figuren-moosgeister,figuren-tiefsee,figuren-elfenbein,figuren-holz,figuren-marmor,figuren-gold,figuren-glas,figuren-neon,figuren-frost,figuren-kuerbis,figuren-pixel,figuren-geo', ...shopSaetze].join()
+    && shopSaetze.includes('figuren-goldelfenbein'), saetze);
   await ruesteAus(p.s, 'figuren-kuerbis');
   await waehle(p.s, 'klaenge');
   await ruesteAus(p.s, 'klang-holz');
@@ -654,8 +663,10 @@ async function laborTeil(browser) {
     const { klang } = await import('./js/sounds.js');
     return klang.vorrat().paket === 'arcade' && !document.querySelector('[data-teil="klang-grusel"]');
   }));
-  pruefe('Ohne Labor: Brett bleibt Nacht, keine Labor-Teile, kein Figuren-Bereich', await p.s.evaluate(() => document.documentElement.dataset.brett === 'nacht'
-    && !document.querySelector('.sa-labor') && !document.querySelector('.sa-platz[data-bereich="figuren"]')));
+  // seit R32 gibt es den Figuren-Platz immer (Shop-Saetze gesperrt mit "Im Shop"), aber ohne die Labor-Saetze
+  pruefe('Ohne Labor: Brett bleibt Nacht, keine Labor-Teile, Figuren nur Standard und Shop (gesperrt)', await p.s.evaluate(() => document.documentElement.dataset.brett === 'nacht'
+    && !document.querySelector('.sa-labor') && !document.querySelector('[data-teil="figuren-kuerbis"]')
+    && [...document.querySelectorAll('.sa-bereich[data-bereich="figuren"] .sa-teil')].every((x) => x.dataset.teil === 'figuren-cburnett' || x.hasAttribute('data-shop'))));
   await p.s.evaluate(() => window.__app.gehe('partie', { botId: 'benno', farbe: 'w' }));
   await p.s.waitForSelector('img.figur', { timeout: 20000 }).catch(() => {});
   quellen = await figurenQuellen(p.s);
@@ -791,7 +802,9 @@ async function browserTeil() {
       await warte(700);
       const bereiche = await s.evaluate(() => [...document.querySelectorAll('.sa-bereich')].map((x) => x.dataset.bereich).join());
       // Finisher sehen seit R19 alle (Variante C, gesperrte Stuecke nennen ihren Weg)
-      pruefe(`${name}: neun Bereiche (Finisher, Emotes, Titel, Banner, Rahmen, Bretter, Klänge, Erfolge, Shop)`, bereiche === 'finisher,emotes,titel,banner,rahmen,bretter,klaenge,erfolge,shop', bereiche);
+      // seit R32 dazu Zug-Animationen, Sieg-Effekte und Figuren (die Shop-Saetze stehen gesperrt darin)
+      pruefe(`${name}: zwölf Bereiche (Finisher, Zug, Sieg, Emotes, Titel, Banner, Rahmen, Bretter, Figuren, Klänge, Erfolge, Shop)`,
+        bereiche === 'finisher,zugEffekte,siegEffekte,emotes,titel,banner,rahmen,bretter,figuren,klaenge,erfolge,shop', bereiche);
       // R4a (Kritik 09.11., pc-ich.jpg): am PC war die Liste "So sehen dich andere" 704 px, die Profilkarte 884 px breit;
       // eine leere Vitrine (neuer Spieler) war drei grosse Kaesten; die Banner-Vorschau zeigte nur den leeren Teil des Banners
       const ich = await s.evaluate(() => {

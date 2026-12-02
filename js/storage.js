@@ -72,6 +72,7 @@ import { BOTS, botNachId, endgegnerDerWelt } from './bots.js';
 import { sende } from './ereignisse.js';
 import { kompaktReview, ergaenzeReviewFelder, begrenzeLeistung } from './review.js';
 import { t as uebersetze } from './sprache.js';
+import { VORAB_SCHLUESSEL } from './vorab-speicher.js';
 
 // Zug-Klassen (wie review.js KLASSEN), zum Pruefen gespeicherter Daten
 const KLASSEN_LISTE = ['brillant', 'stark', 'bester', 'exzellent', 'gut', 'buch', 'ungenau', 'fehler', 'verpasst', 'patzer', 'erzwungen'];
@@ -175,7 +176,8 @@ export const STANDARD_EINSTELLUNGEN = Object.freeze({
   koordLage: 'ecke',     // 'ecke' | 'rand'
   pfeile: true,          // Pfeile malen
   gegnerEffekte: true,   // online: Figuren, Zug-Animation und Finisher des Gegners zeigen (js/gegner-effekte.js, Flo R26)
-  zugEffekt: 'aus',      // eigene Zug-Animation (assets/shop/vorrat.json, anlass zug); frei nur fuer den Erfinder (js/zug-effekt.js)
+  zugEffekt: 'aus',      // eigene Zug-Animation (assets/shop/vorrat.json, anlass zug); frei mit Besitz oder fuer den Erfinder (js/ausruestung.js)
+  siegEffekt: 'aus',     // eigener Sieg-Effekt nach dem Finisher (vorrat.json, anlass sieg; R32, Flo 28.11.2026), frei wie zugEffekt
   arenaKarteHinweis: false, // einmaliger Zieh-Hinweis auf der schmalen Weltkarte wurde geschlossen
   duellIntro: 'besondere', // 'immer' | 'besondere' | 'aus' (Flo, D3)
   figuren: 'cburnett',   // Figuren-Satz (vorbereitet)
@@ -202,7 +204,9 @@ export const EINSTELLUNG_WERTE = Object.freeze({
     'nachtmarkt', 'geisterstunde', 'gewitter', 'neon', 'synthwave', 'cyber', 'nordlicht', 'sonnenkrone', 'drachenglut', 'sternenstaub', 'kronjuwel', 'phoenix', 'tiefenleuchten',
     // 20 Motiv-Bretter Fassung 4 (Flo 14.11.2026), Katalog js/labor.js MOTIV_BRETTER
     'kirchenfenster', 'seekarte', 'sternbilder', 'intarsie', 'orientteppich', 'goldthron', 'honigwabe', 'marmorsaal', 'jadepalast', 'eiskristall',
-    'lavafeld', 'urwald', 'zahnwerk', 'papyrus', 'kirschgarten', 'art-deco', 'unterwasser', 'galaxie', 'mosaik', 'buchleder']),
+    'lavafeld', 'urwald', 'zahnwerk', 'papyrus', 'kirschgarten', 'art-deco', 'unterwasser', 'galaxie', 'mosaik', 'buchleder',
+    // Shop-Vorrat und Editionen (R32, js/ausruestung.js; frei mit Kauf-Besitz oder fuer den Erfinder)
+    'sandstein', 'mitternacht', 'bluetenhain', 'lagune', 'nebelstein', 'honigholz', 'kupfer', 'aurora', 'kronsaal', 'brett-mitternacht']),
   klangpaket: Object.freeze(['', 'holz', 'arcade', 'grusel', 'kristall', 'juwel', 'polarlicht', 'donner']),
   klangstufe: Object.freeze(['alle', 'wichtig', 'aus']),
   musikMelodie: Object.freeze(['welt', 'karofelder', 'springerforst', 'turmstadt', 'gezeitenkueste', 'stockfisch-tiefe']),
@@ -213,9 +217,12 @@ export const EINSTELLUNG_WERTE = Object.freeze({
   koordLage: Object.freeze(['ecke', 'rand']),
   duellIntro: Object.freeze(['immer', 'besondere', 'aus']),
   zugEffekt: Object.freeze(['aus', 'wellenring', 'funkenspur', 'blattwirbel', 'pixelstaub']),
+  siegEffekt: Object.freeze(['aus', 'konfetti', 'lichtsaeule', 'sternschnuppe', 'kronenregen', 'goldkranz']),
   // blaupause nur mit Sonderstueck, Labor-Saetze (kuerbis bis goldelfenbein) nur fuer den Erfinder (Labor, js/labor.js; beides js/figurensatz.js)
   figuren: Object.freeze(['cburnett', 'blaupause', 'kuerbis', 'frost', 'gold', 'neon', 'glas', 'holz', 'pixel', 'geo', 'elfenbein', 'marmor', 'moosgeister', 'tiefsee',
-    'feuer', 'stein', 'halloween', 'weihnachten', 'ostern', 'weltraum', 'roboter', 'naschwerk', 'zombies', 'geister', 'drachen', 'lavagolem', 'piraten', 'aegypten', 'wikinger', 'dinos', 'goldelfenbein']),
+    'feuer', 'stein', 'halloween', 'weihnachten', 'ostern', 'weltraum', 'roboter', 'naschwerk', 'zombies', 'geister', 'drachen', 'lavagolem', 'piraten', 'aegypten', 'wikinger', 'dinos', 'goldelfenbein',
+    // Shop-Vorrat (R32, js/ausruestung.js)
+    'lampion', 'sternwarte', 'uhrwerk', 'kristall', 'origami', 'rubinkrone']),
   coachStil: Object.freeze(['ausfuehrlich', 'knapp']),
   sprueche: Object.freeze(['an', 'wenig', 'aus']),
   datenfreigabe: Object.freeze(['aus', 'an']),
@@ -277,14 +284,16 @@ function istVoll(e) {
   return e && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || e.code === 1014);
 }
 
-// Schreibt; bei vollem Speicher werden die aeltesten Analysen geopfert und erneut versucht.
-// Scheitert es trotzdem, kommt das Ereignis speicher:fehler.
+// Schreibt; bei vollem Speicher geht zuerst der Vorab-Speicher (js/vorab-speicher.js, laesst sich jederzeit neu
+// rechnen), erst danach werden die aeltesten Analysen geopfert und erneut versucht (Kaltreview 42, 29.11.: vorher
+// blieb der Vorab-Speicher stehen und Spielanalysen gingen). Scheitert es trotzdem, kommt das Ereignis speicher:fehler.
 function schreib(k, v) {
   return schreibText(k, JSON.stringify(v));
 }
 
 function schreibText(k, t) {
   let grund = 'voll';
+  let vorabGeprueft = k === VORAB_SCHLUESSEL;
   for (let versuch = 0; versuch < 30; versuch++) {
     try {
       sp().setItem(k, t);
@@ -293,6 +302,12 @@ function schreibText(k, t) {
       if (!istVoll(e)) {
         grund = 'fehler';
         break;
+      }
+      if (!vorabGeprueft) {
+        vorabGeprueft = true;
+        let da = false;
+        try { da = sp().getItem(VORAB_SCHLUESSEL) != null; } catch (e2) { /* egal */ }
+        if (da) { entferne(VORAB_SCHLUESSEL); continue; }
       }
       if (!entferneAeltesteReview(k)) break;
     }
@@ -1115,5 +1130,7 @@ export function setzeZurueck({ mitEinstellungen = false } = {}) {
     }
   } catch (e) { /* egal */ }
   for (const k of weg) entferne(k);
+  // der Vorab-Speicher (gerechnete Stellungen, js/vorab-speicher.js) liegt bewusst ausserhalb des Praefixes
+  entferne(VORAB_SCHLUESSEL);
   try { sende('speicher:zurueckgesetzt', { mitEinstellungen: !!mitEinstellungen }); } catch (e) { /* egal */ }
 }

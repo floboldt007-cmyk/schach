@@ -16,12 +16,12 @@
 // eigene Seite (params.seite, Hash #einstellungen/<seite>, Zurueck fuehrt zur Liste); iPad: Menue links, alles untereinander.
 import { klang } from '../sounds.js';
 import { wischKanten } from './bauteile.js';
-import { setzeZurueck, statistik, gesamtSterne, EINSTELLUNG_WERTE } from '../storage.js';
+import { setzeZurueck, statistik, gesamtSterne } from '../storage.js';
 import { fuelle } from '../orte.js';
 import { SPRACHWAHL, t, sprache } from '../sprache.js';
 import { BOTS } from '../bots.js';
 import { sitzung, istAbgeglichen } from '../konto.js';
-import { istErfinder } from '../sonderstuecke.js';
+import { erfinderStatus, ladeSonderstuecke } from '../sonderstuecke.js';
 import '../sprachen/allgemein.js';
 import '../sprachen/einstellungen.js';
 import '../sprachen/bericht.js';
@@ -93,6 +93,15 @@ const TIEFEN = [
   { wert: 16, name: 'gruendlich' },
 ];
 function E(k, w) { return t('einstellungen.' + k, w); }
+
+// Zeile ganz unten in "Info und Lizenzen" (R32, T-018): "App-Version N", dahinter "Erfinder-Status: aktiv" NUR fuer das
+// Erfinder-Konto. Kaltreview 42 zu #311: normale Konten saehen sonst "fuer dieses Konto nicht gefunden" (wirkt wie ein
+// Fehler), und ohne Netz bliebe "wird geprueft" stehen. Ohne Server-Antwort zaehlt nur ein schon gemerktes 'aktiv'
+// (erfinderStatus liest den Merker des Kontos). version: Nummer oder null (ohne Service Worker) -> '' = Zeile weg
+export function versionsZeile(version, status) {
+  return [version != null ? E('info.version', { version }) : '', status === 'aktiv' ? E('info.erfinderAktiv') : '']
+    .filter(Boolean).join(' · ');
+}
 // Voller Lizenztext von chess.js (BSD-2-Clause verlangt Vermerk und Bedingungen bei der Weitergabe), wortgleich mit
 // vendor/chess/LICENSE (tests/info-lizenzen.test.mjs). Im Code statt verlinkt: die Datei liegt nicht im Offline-Cache.
 const CHESSJS_LIZENZ = Object.freeze([
@@ -204,7 +213,6 @@ export function zeige(root, params = {}, app) {
           ${schalter('balken',E('anzeige.balken'),E('anzeige.balkenText'))}${schalter('liveBewertung',E('anzeige.live'),E('anzeige.liveText'))}
           ${schalter('pfeile',E('anzeige.pfeile'),E('anzeige.pfeileText'))}
           ${schalter('gegnerEffekte',E('anzeige.gegnerEffekte'),E('anzeige.gegnerEffekteText'))}
-          ${istErfinder() ? segment('zugEffekt',E('anzeige.zugEffekt'),EINSTELLUNG_WERTE.zugEffekt.map((w) => [w, w === 'aus' ? t('allgemein.aus') : w[0].toUpperCase() + w.slice(1)]),E('anzeige.zugEffektText')) : ''}
           ${segment('duellIntro',E('anzeige.duellIntro'),[['immer',E('spiel.immer')],['besondere',E('anzeige.besondere')],['aus',t('allgemein.aus')]])}
           ${schalter('lebensleiste',E('anzeige.lebensleiste'),E('anzeige.lebensleisteText'))}${schalter('zaehlwerk',E('anzeige.zaehlwerk'),E('anzeige.spielmodus'))}${schalter('funkenlinie',E('anzeige.funkenlinie'),E('anzeige.spielmodus'))}
         </section>
@@ -227,7 +235,6 @@ export function zeige(root, params = {}, app) {
           <h3 class="es-titel" id="es-g-info">${E('gruppe.infoLizenzen')}</h3>
           <p>${E('info.frei', { app: '<b>Crownmate</b>', lizenz: `<a href="${esc(pfad('LICENSE'))}" target="_blank" rel="noopener">GPL-3.0</a>` })}</p>
           <p>${E('info.quellcode', { app: 'Crownmate', link: '<a href="https://github.com/floboldt007-cmyk/schach" target="_blank" rel="noopener">GitHub</a>' })}</p>
-          <p class="es-hilfe es-version" hidden></p>
           <p class="es-recht"><a href="${esc(pfad(sprache() === 'en' ? 'datenschutz-en.html' : 'datenschutz.html'))}" target="_blank" rel="noopener">${E('info.datenschutz')}</a> · <a href="${esc(pfad(sprache() === 'en' ? 'impressum-en.html' : 'impressum.html'))}" target="_blank" rel="noopener">${E('info.impressum')}</a></p>
           <div class="es-bericht">
             <p class="es-hilfe" id="es-t-bericht">${t('bericht.eintragText')}</p>
@@ -246,6 +253,7 @@ export function zeige(root, params = {}, app) {
             <li><b>${E('info.lichess')}</b><span>${E('info.lichessText', { link: `<a href="https://database.lichess.org/" target="_blank" rel="noopener">${E('info.lichessDb')}</a>` })}</span></li>
             <li><b>${E('info.eroeffnungen')}</b><span>${E('info.eroeffnungenText', { link: `<a href="https://github.com/lichess-org/chess-openings" target="_blank" rel="noopener">lichess-org/chess-openings</a>` })}</span></li>
           </ul>
+          <p class="es-hilfe es-version" hidden></p>
         </section>
        </div>
       </div>`;
@@ -261,13 +269,28 @@ export function zeige(root, params = {}, app) {
     zeigeVersion();
   }
   // Versionsnummer unter Info (Flo 31.10.2026 abends: "Wann ist alles live?"): so sieht man, ob das Geraet den neuesten
-  // Stand hat; ohne Service Worker (Test, erster Start) bleibt die Zeile weg
+  // Stand hat; ohne Service Worker (Test, erster Start) fehlt die Nummer.
+  // R32 (T-018, Flo 28.11.2026): dahinter der Erfinder-Status des angemeldeten Kontos, ganz unten in "Info und Lizenzen"
+  // (Anlass: ein Altgeraet hing auf Version 239 und zeigte die Erfinder-Stuecke nicht). Text: versionsZeile (unten).
   function zeigeVersion() {
+    const el = sec.querySelector('.es-version');
+    let version = null;
+    // Status bei jedem Malen neu lesen (Kaltreview #311): kommt die Server-Antwort nach dem Oeffnen, erscheint
+    // "Erfinder-Status: aktiv" ohne Neuaufbau des Screens
+    const status = () => { try { return erfinderStatus(); } catch (e) { return null; } };
+    const male = () => {
+      if (beendet || !el) return;
+      const text = versionsZeile(version, status());
+      el.textContent = text;
+      el.hidden = !text;
+    };
+    male();
+    try {
+      if (erfinderStatus() === 'offen') ladeSonderstuecke().then(male, male);
+    } catch (e) { /* ohne Status */ }
     import('../bericht.js').then((m) => m.swVersion()).then((v) => {
-      const el = sec.querySelector('.es-version');
-      if (beendet || !el || !v) return;
-      el.textContent = E('info.version', { version: v.version });
-      el.hidden = false;
+      if (v) version = v.version;
+      male();
     }).catch(() => { /* ohne Version geht es auch */ });
   }
 

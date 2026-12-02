@@ -110,6 +110,7 @@ async function bediene(route) {
     if (uid === 'u1') await new Promise(r => setTimeout(r, 3000));
     return antwort(uid ? KONTEN[uid].stuecke.map(stueck_id => ({ stueck_id })) : []);
   }
+  if (url.pathname === '/rest/v1/besitz') return antwort([]);   // Kauf-Besitz (R32): nichts gekauft
   if (url.pathname === '/rest/v1/profile') return antwort(uid ? [{ user_id: uid, benutzername: KONTEN[uid].name }] : []);
   if (/freigabe/.test(url.pathname)) return antwort([]);
   if (url.pathname === '/rest/v1/partien_online') {

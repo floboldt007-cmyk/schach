@@ -13,9 +13,10 @@ import { BOTS, WELTEN } from '../../bots.js';
 import { PAKETE_KLANG } from '../../sounds.js';
 import { klangKunst, brettKunst, erfolgKunst, erfolgSeltenheit } from '../../sammlung-kunst.js';
 import { t } from '../../sprache.js';
-import { LABOR_BRETTER, MOTIV_BRETTER, LABOR_FIGUREN, LABOR_KLAENGE, laborFrei, brettWahl, klangWahl } from '../../labor.js';
-import { figurenSatz, figurenPfad } from '../../figurensatz.js';
-import { hatSonderstueck, ERFINDER } from '../../sonderstuecke.js';
+import { LABOR_BRETTER, MOTIV_BRETTER, LABOR_KLAENGE, laborFrei, klangWahl } from '../../labor.js';
+import { figurenSatz, figurenPfad, satzPfad } from '../../figurensatz.js';
+import { stuecke, frei, wahl as ausWahl, vorratName } from '../../ausruestung.js';
+import { effektStandbild } from './effekt-vorschau.js';
 import { shopBereich } from './shop.js';
 import { erfinderBereich } from './erfinder.js';
 import { hoere } from '../../ereignisse.js';
@@ -32,8 +33,18 @@ import './karte-texte.js';
 
 const PAKET = 'sammlung';
 const S = (k, w) => t('p-sammlung.' + k, w);
-// Farben wie die Brettwahl in js/ui/partie.js (BRETTER): hell, dunkel
-const BRETTER = Object.freeze([['nacht', '#e4e8f6', '#7c87b6', '#2A3150'], ['gruen', '#eeeed2', '#769656', '#3E5A2A'], ['holz', '#f0d9b5', '#b58863', '#6E4420']]);
+// Bretter, Figurensaetze und Effekte kommen seit R32 (28.11.2026) aus EINER Liste (js/ausruestung.js), mit Shop-Vorrat und
+// Editionen. Flo 28.11.: nicht Besessenes ausgegraut mit Schloss und "Im Shop", der Erfinder hat alles frei. Die Labor-Stuecke
+// sieht weiter nur der Erfinder (sie sind nicht kaeuflich, und gezeigt wird nur, was es zu haben gibt).
+const SHOP_SELTEN = Object.freeze({ selten: 'selten', episch: 'episch', exklusiv: 'legende' });
+const seltenVon = (s) => SHOP_SELTEN[String(s.seltenheit || '').toLowerCase()] || (s.herkunft === 'edition' ? 'legende' : '');
+// ein Stueck aus Shop oder Edition: frei (gekauft oder Erfinder) oder gesperrt mit "Im Shop" (das Schild "Labor" bleibt den
+// Labor-Stuecken, die es nirgends zu kaufen gibt)
+function shopTeil(s, an) {
+  const offen = frei(s);
+  return { frei: offen, shop: !offen, an: offen && an, seltenheit: seltenVon(s),
+    zeile: !offen ? S('nichtGekauft') : an ? S('an') : S('frei') };
+}
 
 // beim Start hoechstens kurz warten (js/paket-css.js), damit der erste Screen mit Stil malt
 await beimStart(ladePaketCss('sammlung', { screens: ['ich'] }));
@@ -64,29 +75,67 @@ function flaechenAnstossen(app) {
 
 export function teileBretter(e = ladeEinstellungen(), app = null) {
   flaechenAnstossen(app);
-  const an = brettWahl(e.brett);
-  // Labor (Flo 31.10.2026): Kuerbis, Frost, Marmor, Nussbaum, Thron nur im Erfinder-Konto (js/labor.js)
-  const liste = [...BRETTER, ...(laborFrei() ? [...LABOR_BRETTER.map((b) => [b.id, b.hell, b.dunkel, b.rand, true, (b.flaeche && FLAECHEN && FLAECHEN.brettMuster(b)) || b.muster]),
-    ...MOTIV_BRETTER.map((b) => [b.id, b.hell, b.dunkel, b.rand, true, MOTIVKUNST && MOTIVKUNST.motivMuster(b.id)])] : [])];
+  const an = ausWahl('brett', e.brett);
   // echte Figuren des ausgeruesteten Satzes (Flo 31.10.: "der Koenig sieht ganz anders aus")
   const figuren = new URL('../../../' + figurenPfad(e), import.meta.url).href;
-  return liste.map(([id, h, d, r, labor, muster]) => ({ id: 'brett-' + id, name: S('brett.' + id), frei: true, an: an === id, zeile: an === id ? S('an') : S('frei'),
-    bild: brettKunst(h, d, r, figuren, muster), labor: !!labor, wahl: wahlVon(app, { brett: id }) }));
+  const LAB = new Map(LABOR_BRETTER.map((b) => [b.id, b]));
+  const muster = (s) => (LAB.has(s.id) ? (LAB.get(s.id).flaeche && FLAECHEN && FLAECHEN.brettMuster(LAB.get(s.id))) || LAB.get(s.id).muster
+    : MOTIV_BRETTER.some((b) => b.id === s.id) ? MOTIVKUNST && MOTIVKUNST.motivMuster(s.id) : undefined);
+  // Labor (Flo 31.10.2026) nur im Erfinder-Konto; Shop und Editionen fuer alle, gesperrt mit "Im Shop"
+  return stuecke('brett').filter((s) => s.herkunft !== 'labor' || laborFrei()).map((s) => {
+    const name = vorratName(s) || S('brett.' + s.id);
+    const bild = brettKunst(s.hell, s.dunkel, s.rand, figuren, muster(s));
+    const basis = { id: 'brett-' + s.id, name, bild };
+    if (s.herkunft === 'shop' || s.herkunft === 'edition') {
+      const t2 = shopTeil(s, an === s.id);
+      return { ...basis, ...t2, ...(t2.frei ? { wahl: wahlVon(app, { brett: s.id }) } : {}) };
+    }
+    return { ...basis, frei: true, an: an === s.id, zeile: an === s.id ? S('an') : S('frei'), labor: s.herkunft === 'labor', wahl: wahlVon(app, { brett: s.id }) };
+  });
 }
 
 // Figurensaetze: Klassisch fuer alle, Blaupause mit Sonderstueck, die Saetze des Labors fuer den Erfinder. Bild: weisser
 // Springer, schwarze Dame und weisser Koenig des Satzes gross nebeneinander (R19 Profil Ich, Flo 15.11.2026: "das Logo ist
 // zu gross, man sieht die Figuren nicht"; vorher zwei kleine Figuren auf einer Scheibe)
 const figurenBild = (satz) => {
-  const pfad = (f) => new URL(`../../../assets/pieces/${satz === 'cburnett' ? '' : satz + '/'}${f}.svg`, import.meta.url).href;
+  const pfad = (f) => new URL(`../../../${satzPfad(satz) || 'assets/pieces/'}${f}.svg`, import.meta.url).href;
   return `<span class="sk-figuren" data-satz="${satz}">${['wN', 'bQ', 'wK'].map((f) => `<img src="${pfad(f)}" alt="">`).join('')}</span>`;
 };
 export function teileFiguren(e = ladeEinstellungen(), app = null) {
   const an = figurenSatz(e);
-  const saetze = [['cburnett', false], ...(hatSonderstueck(ERFINDER.figuren) ? [['blaupause', false]] : []),
-    ...(laborFrei() ? LABOR_FIGUREN.map((s) => [s, true]) : [])];
-  return saetze.map(([s, labor]) => ({ id: 'figuren-' + s, name: S('figuren.' + s), frei: true, an: an === s, zeile: an === s ? S('an') : S('frei'),
-    bild: figurenBild(s), labor, wahl: wahlVon(app, { figuren: s }) }));
+  // Blaupause mit Sonderstueck (oder Erfinder), Labor nur fuer den Erfinder, Shop-Saetze fuer alle (gesperrt mit "Im Shop")
+  const sichtbar = (s) => (s.herkunft === 'labor' ? laborFrei() : s.herkunft === 'sonder' ? frei(s) : true);
+  return stuecke('figuren').filter(sichtbar).map((s) => {
+    const basis = { id: 'figuren-' + s.id, name: vorratName(s) || S('figuren.' + s.id), bild: figurenBild(s.id) };
+    if (s.herkunft === 'shop') {
+      const t2 = shopTeil(s, an === s.id);
+      return { ...basis, ...t2, ...(t2.frei ? { wahl: wahlVon(app, { figuren: s.id }) } : {}) };
+    }
+    return { ...basis, frei: true, an: an === s.id, zeile: an === s.id ? S('an') : S('frei'), labor: s.herkunft === 'labor', wahl: wahlVon(app, { figuren: s.id }) };
+  });
+}
+
+// Zug-Animationen und Sieg-Effekte (R32, Flo 24.11.: "stehen gar nicht im Inventar"): Karten wie bei den Finishern, ein Tipp
+// waehlt, ein zweiter Tipp auf den gewaehlten schaltet aus. Das Bild ist das ruhende Standbild der Grafik (effekt-vorschau.js),
+// nachgeladen in effektBereich. "Ansehen" spielt es auf dem Brett vor (ansehen.js).
+export function teileEffekte(art, e = ladeEinstellungen(), app = null) {
+  const an = ausWahl(art, e[art]);
+  return stuecke(art).filter((s) => s.herkunft !== 'frei').map((s) => {
+    const t2 = shopTeil(s, an === s.id);
+    return { id: art + '-' + s.id, name: vorratName(s) || s.id, bild: `<span class="sa-effekt-bild" data-datei="${s.datei}"></span>`, ...t2,
+      ...(t2.frei ? { wahl: wahlVon(app, { [art]: s.id }), abwahl: wahlVon(app, { [art]: 'aus' }) } : {}),
+      ansehen: (ber) => import('./ansehen.js').then((m) => m.ansehenEffekt(s, ber)) };
+  });
+}
+function effektBereich(art, app) {
+  const teile = teileEffekte(art, undefined, app);
+  if (!teile.length) return null;
+  const s = bereich({ id: art === 'zugEffekt' ? 'zugEffekte' : 'siegEffekte', name: S(art === 'zugEffekt' ? 'zugEffekte' : 'siegEffekte'), teile,
+    hinweis: S(art === 'zugEffekt' ? 'zugEffekteHinweis' : 'siegEffekteHinweis') });
+  for (const el of s.querySelectorAll('.sa-effekt-bild[data-datei]')) {
+    effektStandbild(el.dataset.datei).then((svg) => { if (svg) el.replaceChildren(svg); }).catch(() => { /* ohne Bild */ });
+  }
+  return s;
 }
 
 export function teileKlaenge(e = ladeEinstellungen(), app = null) {
@@ -150,7 +199,7 @@ export function titelDaten(f = ladeFortschritt(), schule = schulStand()) {
 // frei geschaltete Bretter: heute die drei Grundbretter. Die Labor-Bretter zeigt die Sammlung dem Erfinder nur als Vorschau
 // (ihr weg ist ein Vorschlag, nirgends erfuellt), sie zaehlen nicht, sonst gaebe es Brettsammler Gold beim ersten Oeffnen
 // (Kaltreview 14.11.). Schaltet spaeter ein Weg Bretter frei, gehoeren sie hierher.
-export const bretterFrei = () => BRETTER.length;
+export const bretterFrei = () => stuecke('brett').filter((s) => s.herkunft === 'frei').length;
 export const LIGA_STUFEN = 6;                     // Bronze bis Meister (Paket liga, STUFEN 1 bis 6)
 export const SERIE_ZIELE = Object.freeze([7, 30, 100]);
 export const LEVEL_ZIELE = Object.freeze([10, 20, 30]);
@@ -385,11 +434,13 @@ if (typeof window !== 'undefined') {
 freischalten();
 anbieten('sammlung:bereich', ({ app }) => erfinderBereich({ app }), { reihenfolge: 5, paket: PAKET });
 anbieten('sammlung:bereich', ({ app }) => bereich({ id: 'bretter', name: S('bretter'), teile: teileBretter(undefined, app) }), { reihenfolge: 40, paket: PAKET });
-// Figurensaetze nur, wenn es mehr als einen gibt (Blaupause oder Labor), sonst gaebe es nichts zu waehlen
+// Figurensaetze nur, wenn es mehr als einen gibt (seit R32 immer: die Shop-Saetze stehen gesperrt mit "Im Shop" darin)
 anbieten('sammlung:bereich', ({ app }) => {
   const teile = teileFiguren(undefined, app);
   return teile.length > 1 ? bereich({ id: 'figuren', name: S('figuren'), teile }) : null;
 }, { reihenfolge: 45, paket: PAKET });
+anbieten('sammlung:bereich', ({ app }) => effektBereich('zugEffekt', app), { reihenfolge: 12, paket: PAKET });
+anbieten('sammlung:bereich', ({ app }) => effektBereich('siegEffekt', app), { reihenfolge: 14, paket: PAKET });
 anbieten('sammlung:bereich', ({ app }) => bereich({ id: 'klaenge', name: S('klaenge'), teile: teileKlaenge(undefined, app) }), { reihenfolge: 50, paket: PAKET });
 // Etappe 4b: jede Stufe zahlt Taler; der Stand steht als Hinweis ueber den Erfolgen (mit Konto der des Servers)
 anbieten('sammlung:bereich', () => bereich({ id: 'erfolge', name: S('erfolge'), teile: [...teileErfolgsStufen(), ...teileLokaleStufen()],

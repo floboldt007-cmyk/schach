@@ -1,7 +1,8 @@
 -- Prueft supabase/erfinder-banner-schema.sql im Supabase SQL Editor (als Besitzer). Alles wird am Ende zurueckgerollt.
 -- Voraussetzung: karte-schema.sql, werkstatt-schema.sql, verwaltung-schema.sql und erfinder-banner-schema.sql eingespielt.
--- Nutzt ein Test-Stueck 'erfinder-banner-blatt-0' nur, wenn es noch niemandem gehoert; sonst pruefen die Abschnitte mit
--- dem echten Besitzer nur lesend. Jeder Fehler bricht mit "FEHLER: ..." ab; ohne Fehler endet der Lauf mit ROLLBACK.
+-- Gehoert 'erfinder-banner-blatt-0' schon jemandem, aendert der Test diese echte Zeile (Abschnitte 1 und 5), aber nur in
+-- der Transaktion. Darum immer die GANZE Datei ausfuehren, nie markierte Teile: Sonst bliebe die Aenderung stehen.
+-- Jeder Fehler bricht mit "FEHLER: ..." ab; ohne Fehler endet der Lauf mit ROLLBACK.
 -- Abschnitte: 1 Stueck vergeben -> Beleg; 2 Spieler waehlt es und karte_von zeigt es; 3 Spieler ohne Stueck: KARTE_BANNER;
 -- 4 kein Selbst-Schreiben in banner_besitz; 5 Stueck entziehen -> Beleg weg, karte_von zeigt start.
 begin;

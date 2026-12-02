@@ -257,6 +257,12 @@ function main() {
     ...alleDateien('assets/pieces/wikinger', /\.svg$/),
     ...alleDateien('assets/pieces/dinos', /\.svg$/),
     ...alleDateien('assets/pieces/goldelfenbein', /\.svg$/),
+    // Shop-Vorrat (R32, js/ausruestung.js): mit Kauf-Besitz anlegbar, offline noetig wie die Labor-Saetze. Figurensaetze
+    // fuer das Brett (js/figurensatz.js satzPfad), Effekt-Grafiken und vorrat.json fuer Zug-Animation und Sieg-Effekt in
+    // der Partie (js/zug-effekt.js, js/sieg-effekt.js). Die Brett-SVGs sind nur Shop-Vorschau (Brett per CSS), nicht Pflicht.
+    ...alleDateienTief('assets/shop/figuren', /\.svg$/),
+    ...alleDateien('assets/shop/effekte', /\.svg$/),
+    ...alleDateien('assets/shop', /^vorrat\.json$/),
     ...alleDateien('assets/avatare', /\.(svg|png)$/),
     ...alleDateien('assets/icons', /\.(svg|png)$/),
     // Wappen der Kronen-Liga (Wochen-Gruppen 07.11.2026, werkzeuge/liga-wappen.mjs): Startseite und Reiter Gruppe

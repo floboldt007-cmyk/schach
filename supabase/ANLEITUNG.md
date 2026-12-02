@@ -661,6 +661,10 @@ nicht ändern, das geht nur in Stripe. Taler, Kronen, Liga und Sonderstücke ble
 **Was der Server sicherstellt:** Jede Verwaltungsfunktion prüft zuerst, ob das angemeldete Konto in `verwalter` steht.
 Kein Konto kann sich selbst eintragen oder die Liste lesen. Ohne Anmeldung gibt es gar keinen Aufruf.
 
+**Erst `erfinder-banner-zurueck.sql`, wenn das Erfinder-Banner vergeben ist:** `verwaltung-schema.sql` (erneut) und
+`verwaltung-zurueck.sql` setzen den Check `banner_besitz_quelle` ohne `sonder` und brechen sonst ab. Nach
+`verwaltung-schema.sql` danach `erfinder-banner-schema.sql` wieder einspielen.
+
 **Rückweg:** `supabase/verwaltung-zurueck.sql` (vorher die Sicherungszeilen oben in der Datei lesen). Freigeschaltetes
 Premium und geänderte Namen bleiben dabei, die Banner aus der Verwaltung und das Protokoll sind danach weg.
 
@@ -1169,6 +1173,11 @@ macht. **Bis dahin nichts davon ausführen.**
    Der Abo-Endpunkt bleibt, wie er ist; beide bekommen Käufe zu sehen und lassen die des anderen in Ruhe. Hat auch das
    Testprojekt einen `werkstatt-webhook`, bekommt jeder Endpunkt die Käufe beider Projekte und verbucht nur die eigenen.
 8. **Edition anlegen (SQL Editor, als Besitzer):**
+   **Vorher die Kennung prüfen (R32, 28.11.2026):** `produkt_id` ist genau die Kennung, unter der die App das gekaufte
+   Stück ausrüstet. Für ein Stück aus `assets/shop/vorrat.json` MUSS sie gleich seiner `id` dort sein (z. B. `sandstein`),
+   für ein Editions-Brett gleich seinem Schlüssel in `EDITIONEN` (`js/ausruestung.js`, z. B. `brett-mitternacht`). Eine
+   andere Kennung verkauft ein Stück, das nie im Inventar erscheint (die App meldet sie nur in der Konsole). Darum vor dem
+   Anlegen `node tests/r32-ausruestung.test.mjs` laufen lassen, ein neues Editions-Brett zuerst in `EDITIONEN` eintragen.
    `insert into public.editionen (produkt_id, name, stripe_preis, betrag_cent, waehrung, auflage, zeige_restzahl, angekuendigt_am, verkauf_ab, verkauf_bis) values ('[id]', '[Name]', '[price_...]', [Betrag in Cent], 'eur', [Auflage ab 10], true, '[Ankündigung]', '[Start]', '[Ende]');`
    `zeige_restzahl` auf `true` heißt: Die App zeigt während des Verkaufs „9 von 10 verfügbar“ (deine Entscheidung vom
    30.10.). Vor dem Start, bei „pausiert“ und danach gibt es keine Restzahl. Mit `false` zeigt sie nie eine. Den

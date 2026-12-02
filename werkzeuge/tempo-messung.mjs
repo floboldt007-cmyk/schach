@@ -394,16 +394,24 @@ export async function miss({ wurzel, aus, runden = 3, geraete = Object.keys(GERA
   return { ok, bericht };
 }
 
-// Vergleich: misst A und B abwechselnd (A B A B ...), jeder Lauf in <aus>/<A|B>-<n>/, Ergebnis <aus>/vergleich.md
-export async function vergleichsLauf({ wurzelA, wurzelB, aus, laeufe = 2, runden = 3, geraete = Object.keys(GERAETE), playwright }) {
+// Vergleich: misst A und B abwechselnd (A B A B ...), jeder Lauf in <aus>/<A|B>-<n>/, Ergebnis <aus>/vergleich.md.
+// -> { ok, laeufe: { A: [bericht], B: [bericht] }, verfehlt: ['A-1 pc: Schritt', ...] }. ok ist false, sobald ein Lauf ein
+// Messziel verfehlt hat (Codex-Bericht T-016 Befund 1: das ok jedes Laufs ging verloren, der Vergleich endete mit Exit 0).
+// messe: nur fuer Tests (statt des Browsers)
+export async function vergleichsLauf({ wurzelA, wurzelB, aus, laeufe = 2, runden = 3, geraete = Object.keys(GERAETE), playwright, messe = miss }) {
   // Kaltreview #284 B1: NaN (Tippfehler) mass sonst still nichts, 2.5 gab ungleich viele Laeufe je Stand
   pruefeAnzahl('laeufe', laeufe, 2);
   pruefeAnzahl('runden', runden, 1);
   const laeufeJe = { A: [], B: [] }; const zaehler = { A: 0, B: 0 };
+  const verfehlt = [];
   for (const seite of wechselfolge(laeufe)) {
     const n = ++zaehler[seite];
-    const e = await miss({ wurzel: seite === 'A' ? wurzelA : wurzelB, aus: path.join(aus, `${seite}-${n}`), runden, geraete, playwright });
+    const e = await messe({ wurzel: seite === 'A' ? wurzelA : wurzelB, aus: path.join(aus, `${seite}-${n}`), runden, geraete, playwright });
     laeufeJe[seite].push(e.bericht);
+    if (!e.ok) {
+      const namen = Object.entries(e.bericht || {}).flatMap(([g, b]) => (b?.zusammen || []).filter((s) => s.fehler).map((s) => `${seite}-${n} ${g}: ${s.name}`));
+      verfehlt.push(...(namen.length ? namen : [`${seite}-${n}: Messziel verfehlt`]));
+    }
   }
   const md = geraete.map((g) => {
     const tab = vergleichTabelle(g + (GERAETE[g].cpu > 1 ? ` (CPU ${GERAETE[g].cpu}x gedrosselt)` : ''),
@@ -413,8 +421,10 @@ export async function vergleichsLauf({ wurzelA, wurzelB, aus, laeufe = 2, runden
   }).join('\n\n');
   writeFileSync(path.join(aus, 'vergleich.md'), `# Tempo-Vergleich\n\nA = ${wurzelA}\nB = ${wurzelB}\n\n`
     + `${laeufe} Laeufe je Stand, abwechselnd ${wechselfolge(laeufe).join(' ')}, je Lauf Median aus ${runden} Runden (fertig, ms).\n`
-    + REGEL + '\n\n' + md + '\n');
-  return laeufeJe;
+    + REGEL + '\n\n'
+    + (verfehlt.length ? `**Messziele verfehlt (Vergleich nicht belastbar):** ${verfehlt.join(' | ')}\n\n` : '')
+    + md + '\n');
+  return { ok: verfehlt.length === 0, laeufe: laeufeJe, verfehlt };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
@@ -427,8 +437,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   if (arg('a') || arg('b')) {
     if (!arg('a') || !arg('b')) { console.error('Vergleich braucht --a=<ordner> und --b=<ordner>'); process.exit(2); }
     try {
-      await vergleichsLauf({ wurzelA: arg('a'), wurzelB: arg('b'), aus, laeufe: Number(arg('laeufe') || 2), runden: Number(arg('runden') || 3), geraete: nur });
+      const v = await vergleichsLauf({ wurzelA: arg('a'), wurzelB: arg('b'), aus, laeufe: Number(arg('laeufe') || 2), runden: Number(arg('runden') || 3), geraete: nur });
       console.log(readFileSync(path.join(aus, 'vergleich.md'), 'utf8'));
+      process.exitCode = v.ok ? 0 : 1;
     } catch (e) { console.error('Werkzeugfehler: ' + (e.message || e)); process.exitCode = 2; }
   } else try {
     const e = await miss({ wurzel, aus, runden: Number(arg('runden') || 3), geraete: nur, trace: process.argv.includes('--trace') });

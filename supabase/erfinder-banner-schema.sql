@@ -10,9 +10,9 @@
 -- Verwaltung kann das Banner nicht vergeben (verwaltung_banner_gueltig kennt es nicht). Ein neues Sonder-Banner ist
 -- eine neue Zeile in karte_sonder_banner.
 --
--- Achtung beim erneuten Einspielen von verwaltung-schema.sql: Es setzt den Check banner_besitz_quelle ohne 'sonder'
--- und bricht ab, solange 'sonder'-Zeilen da sind. Wer es trotzdem erneut einspielen muss: erst erfinder-banner-zurueck.sql,
--- dann verwaltung-schema.sql, danach diese Datei wieder.
+-- Achtung bei verwaltung-schema.sql (erneut) und verwaltung-zurueck.sql: Beide setzen den Check banner_besitz_quelle ohne
+-- 'sonder' und brechen ab, solange 'sonder'-Zeilen da sind. Wer eine davon trotzdem ausfuehren muss: zuerst
+-- erfinder-banner-zurueck.sql. Nach verwaltung-schema.sql danach diese Datei wieder einspielen.
 -- Voraussetzung: karte-schema.sql, werkstatt-schema.sql, verwaltung-schema.sql. Einspielen nur Flo, im SQL Editor,
 -- die ganze Datei. Wiederholbar. Rueckweg: supabase/erfinder-banner-zurueck.sql.
 -- Tests: tests/server-erfinder-banner.test.mjs (PGlite), supabase/erfinder-banner-rls-test.sql (SQL Editor).

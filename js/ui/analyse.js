@@ -35,6 +35,7 @@ import {
 import { sende } from '../ereignisse.js';
 import { fuelle } from '../orte.js';
 import { botFarbe, floAvatar, avatarVon } from '../thema.js';
+import { BEW } from '../bewegung.js';
 
 // Pfade relativ zum Projekt (klappt aus index.html und aus tests/)
 const WURZEL = new URL('../../', import.meta.url);
@@ -62,6 +63,9 @@ const symbolDeckend = (k) => (SYMBOLE[k] ? `<span class="an-sym" style="--flaech
 // Tempo fuer "Variante zeigen" und das Abspielen der Partie (Flo 15.11.: Variante "zu schnell", Tempo waehlbar), ms je Zug;
 // vorher 1000 ms. Gemerkt auf dem Geraet wie die Hinweis-Merker in js/ui/partie.js
 const TEMPO = { normal: 1600, ruhig: 2400, zuegig: 1000 };
+// R32 (T-032, Flo 28.11.: Abspielen "nicht ruckartig"): beim Abspielen gleitet die Figur BEW.kommt lang (Bewegungsregel,
+// js/bewegung.js); ein Schritt von Hand bleibt so kurz wie bisher (Brett-Standard 150 ms, js/board.js STANDARD_DAUER)
+const HAND_DAUER = 150;
 const TEMPO_REIHE = ['normal', 'ruhig', 'zuegig'];
 const TEMPO_MERKER = 'schach-arena:v1:analyse-tempo';
 function ladeTempo() {
@@ -402,15 +406,37 @@ export function zeige(root, params = {}, app) {
         <h3 class="an-laden-titel">${esc(t(zuzweit() ? 'analyse.an.laden.beide' : 'analyse.an.laden.deine'))}</h3>
         <div class="an-fortschritt" role="progressbar" aria-label="${esc(t('analyse.an.laden.fortschritt'))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
         <p class="an-laden-text zahl">${esc(t('analyse.an.laden.stellung', { fertig: 0, alle: gesamt }))}</p>
+        <div class="an-laden-zuege" aria-hidden="true"></div>
       </div>`;
     const balken = koerper.querySelector('.an-fortschritt');
     const text = koerper.querySelector('.an-laden-text');
-    const melde = (fertig, alle) => {
+    // T-021: jeder Zug erscheint mit seinem Symbol, sobald er eingeordnet ist (eigene Zuege voll, die des Gegners blass)
+    const leiste = koerper.querySelector('.an-laden-zuege');
+    const zugFertig = (z, i) => {
+      if (beendet || !leiste) return;
+      const el = document.createElement('span');
+      el.className = 'an-lz' + (zuzweit() || z.farbe === st.sf ? '' : ' gegner');
+      el.dataset.ply = String(i);
+      el.dataset.klasse = z.klasse;
+      el.title = `${Math.floor(i / 2) + 1}${i % 2 ? '...' : '.'} ${z.sanDe || ''}`;
+      el.innerHTML = symbolDeckend(z.klasse);
+      leiste.append(el);
+    };
+    // T-021b: der zweite Durchgang hat einen Zug nachgerechnet und anders eingeordnet: Symbol an derselben Stelle tauschen
+    const zugKorrigiert = (z, i) => {
+      const el = !beendet && leiste ? leiste.querySelector(`.an-lz[data-ply="${i}"]`) : null;
+      if (!el) return;
+      el.dataset.klasse = z.klasse;
+      el.innerHTML = symbolDeckend(z.klasse);
+    };
+    // info.anteil (js/review.js) laeuft ueber beide Durchgaenge nie rueckwaerts; die Zaehler gelten je Phase
+    const melde = (fertig, alle, info) => {
       if (beendet) return;
-      const pz = alle ? Math.round((fertig / alle) * 100) : 0;
+      const anteil = info && typeof info.anteil === 'number' ? info.anteil : (alle ? fertig / alle : 0);
+      const pz = Math.round(anteil * 100);
       balken.style.setProperty('--wert', pz + '%');
       balken.setAttribute('aria-valuenow', String(pz));
-      text.textContent = t('analyse.an.laden.stellung', { fertig, alle });
+      text.textContent = t(info && info.phase === 'nach' ? 'analyse.an.laden.nach' : 'analyse.an.laden.stellung', { fertig, alle });
     };
     try {
       const engine = await app.engine('bewertung');
@@ -422,7 +448,7 @@ export function zeige(root, params = {}, app) {
       if (Number.isFinite(gespielt)) elo[st.bf] = gespielt;
       const review = await analysierePartie(engine, p.zuege || [], {
         tiefe: einst.tiefe || 14, multipv: 2, startFen: p.startFen || undefined, spielerFarbe: st.sf,
-        elo, vorab: app.vorab, vorabMinTiefe: einst.tiefe || 14, beiFortschritt: melde, signal: ac.signal,
+        elo, vorab: app.vorab, vorabMinTiefe: einst.tiefe || 14, vorabMerken: true, beiFortschritt: melde, beiZug: zugFertig, beiKorrektur: zugKorrigiert, signal: ac.signal,
       });
       if (beendet) return;
       // Review speichern und Partie-Datensatz nachtragen (Genauigkeit, Spielstaerke, Stern 2,
@@ -793,6 +819,11 @@ export function zeige(root, params = {}, app) {
     const z = neu >= 0 ? st.zuege[neu] : null;
     const fen = st.fens[neu + 1];
     const b = st.brett;
+    // Ein Takt je Zug (R32, T-032): ein Schritt des Abspielens laesst das Abzeichen ruhig nach der Figur einblenden
+    // (css/analyse.css .an-auto). Die Klasse haengt am Schritt, nicht am Zustand "laeuft": haelt das Abspielen an diesem
+    // Zug an (Schluesselmoment, Ende), bliebe sonst der Hupf ohne Warten (Kaltreview #313). Erst ein Schritt von Hand
+    // nimmt sie weg; sein Abzeichen ist ein neues Element und bekommt den Hupf wie bisher.
+    sec.classList.toggle('an-auto', auto);
     b.setzeStellung(fen, {
       // reduzierte Bewegung: die Figuren stehen sofort (Standbild), auch beim Abspielen
       animieren: animieren ?? (Math.abs(schritt) === 1 && !reduziert()),
@@ -1104,6 +1135,9 @@ export function zeige(root, params = {}, app) {
     k.setAttribute('aria-pressed', laeuft ? 'true' : 'false');
     k.setAttribute('aria-label', t(laeuft ? 'analyse.an.navi.anhalten' : 'analyse.an.navi.abspielen'));
     k.classList.toggle('laeuft', laeuft);
+    // Beim Abspielen gleitet die Figur ruhig (BEW.kommt), von Hand kurz wie bisher; .an-auto setzt springe() je Schritt
+    if (st.brett && laeuft) st.brett.setzeDauer(BEW.kommt);
+    else if (st.brett) st.brett.setzeDauer(HAND_DAUER);
   }
 
   // Tempo reihum (Normal, Ruhig, Zuegig); gilt ab dem naechsten Schritt fuer Variante und Abspielen

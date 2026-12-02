@@ -439,7 +439,8 @@ async function asyncTests() {
     [nachNf6]: [{ eval: matt(1), pv: ['h5f7'] }, { eval: ev(300), pv: ['h5f3'] }],
   });
   const fortschritt = [];
-  const r = await analysierePartie(fake, zuege, { beiFortschritt: (a, b) => fortschritt.push([a, b]), elo: { w: 800 }, spielerFarbe: 'b' });
+  // nachKnoten 0: diese Pruefungen zaehlen Suchen des ersten Durchgangs; der zweite (T-021b) steht in tests/t021b-nachrechnen
+  const r = await analysierePartie(fake, zuege, { nachKnoten: 0, beiFortschritt: (a, b) => fortschritt.push([a, b]), elo: { w: 800 }, spielerFarbe: 'b' });
   pruefe('Partie: 7 Zuege bewertet', r.zuege.length === 7);
   pruefe('Partie: Engine 8x mit Tiefe 16, MultiPV 2', fake.aufrufe.length === 8 && fake.aufrufe.every((a) => a.depth === 16 && a.multipv === 2));
   pruefe('Partie: Fortschritt 0..8 von 8', fortschritt.length === 9 && fortschritt[8][0] === 8 && fortschritt.every(([, g]) => g === 8));
@@ -509,7 +510,7 @@ async function asyncTests() {
     [vorNf6]: [{ eval: ev(30), pv: ['g7g6', 'h5f3'] }, { eval: ev(45), pv: ['d8e7', 'g1f3'] }],
     [nachNf6]: [{ eval: matt(1), pv: ['h5f7'] }, { eval: ev(300), pv: ['h5f3'] }],
   });
-  const rv = await analysierePartie(fakeV, zuege, { vorab, spielerFarbe: 'b' });
+  const rv = await analysierePartie(fakeV, zuege, { vorab, spielerFarbe: 'b', nachKnoten: 0 });
   pruefe('Partie mit vorab: nur 3 von 8 Stellungen neu gerechnet', fakeV.aufrufe.length === 3, fakeV.aufrufe.length);
   pruefe('Partie mit vorab: gleiches Ergebnis', JSON.stringify(rv.zuege.map((z) => z.klasse)) === JSON.stringify(r.zuege.map((z) => z.klasse)));
   const einzeilig = new Map([...vorab].map(([k, a]) => [k, { ...a, lines: a.lines.slice(0, 1) }]));

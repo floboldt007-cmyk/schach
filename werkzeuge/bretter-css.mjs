@@ -12,6 +12,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LABOR_BRETTER } from '../js/labor.js';
+import { stuecke } from '../js/ausruestung.js';
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TOKENS = path.join(WURZEL, 'css/tokens.css');
@@ -25,7 +26,9 @@ const svgUrl = (innen) => `url("data:image/svg+xml,${kodiert(`<svg xmlns='http:/
 
 export function bretterCss() {
   const neu = LABOR_BRETTER;
-  const bloecke = neu.map((b) => {
+  // R32 (28.11.2026): dahinter die Shop-Bretter und Editionen aus js/ausruestung.js (nur Farben, keine Zeichnung)
+  const shop = stuecke('brett').filter((s) => s.herkunft === 'shop' || s.herkunft === 'edition');
+  const bloecke = [...neu, ...shop].map((b) => {
     const z = [`html[data-brett="${b.id}"] {`, `  --feld-hell: ${b.hell}; --feld-dunkel: ${b.dunkel};`,
       `  --zuletzt: rgba(255, 206, 80, .55); --auswahl: rgba(${rgb(b.rand)}, .28); --punkt: rgba(${rgb(b.rand)}, .24);`,
       '  --auswahl-kante: rgba(255, 255, 255, .85);'];
