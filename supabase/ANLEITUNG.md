@@ -585,6 +585,11 @@ in der Weltrangliste.
 **Wichtig:** Läuft `zwei-ligen-schema.sql` noch einmal, danach `online-elo-schema.sql` wieder einspielen. Sonst zeigt die
 Online-Seite wieder die Liga statt der Elo.
 
+**Nicht `online-schema.sql` nach `zwei-ligen-schema.sql` erneut einspielen** (02.12.2026 live passiert): Es setzt
+`online_haengt` auf die 10-Minuten-Regel zurück, gewertete Partien hängen dann nicht nach 30 s. Reparatur nur mit Flo:
+`online-haengt-nachtrag-schema.sql` (nur die zwei Funktionen aus `zwei-ligen-schema.sql`), Rückweg
+`online-haengt-nachtrag-zurueck.sql`. Danach die Fassungs-Probe erneut fahren.
+
 **Rückweg, in dieser Reihenfolge:**
 
 1. `online-elo-zurueck.sql` nimmt das Feld `elo` wieder heraus. Daten gehen keine verloren.
