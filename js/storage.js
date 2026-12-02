@@ -952,6 +952,7 @@ export function ladeLaufendePartie() {
   if (zuege.length !== s.zuege.length) return null;
   const liveKlassen = Array.isArray(s.liveKlassen) ? s.liveKlassen.map((k) => (KLASSEN_LISTE.includes(k) ? k : null)) : [];
   const liveTrivial = Array.isArray(s.liveTrivial) ? s.liveTrivial.map((x) => x === true) : [];
+  const liveStumm = Array.isArray(s.liveStumm) ? s.liveStumm.map((x) => x === true) : [];
   const modus = MODI.includes(s.modus) ? s.modus : 'normal';
   const ziel = modus === 'uebung' ? pruefeZiel(s.ziel) : null;
   const extra = pruefeExtra(s.extra) || {};
@@ -961,7 +962,7 @@ export function ladeLaufendePartie() {
     const x = Array.isArray(s.zeiten) ? s.zeiten[i] : undefined;
     return Number.isInteger(x) && x >= 0 && x <= 864000 ? x : null;
   });
-  const n = normalisiereSpiel({ ...s, liveKlassen, liveTrivial, modus, ziel, extra, zeitenJe });
+  const n = normalisiereSpiel({ ...s, liveKlassen, liveTrivial, liveStumm, modus, ziel, extra, zeitenJe });
   // R19 Uhr: mit Bedenkzeit rechnet die Uhr beim Fortsetzen ab gestartet (js/ui/partie.js); fehlt es, ist es kaputt oder
   // liegt es in der Zukunft, braechte der Stand Zeit zurueck. Statt die Partie still zu verwerfen (Fix-Review 07), wird es
   // ersetzt: mit gueltigem uhr.seit durch uhr.seit minus die gueltig gebuchten Zeiten (der laufende Zug zaehlt dann ab
