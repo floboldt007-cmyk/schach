@@ -86,8 +86,15 @@ alle ihre Funktionen. Läuft eine ältere Datei später noch einmal, steht still
    sie live stammt und welche sie ersetzen sollte), ABWEICHEND, FEHLT oder NUR-LIVE, am Ende die Einspiel-Liste in der
    richtigen Reihenfolge samt der Dateien, die danach erneut laufen müssen. Dateien, von denen nichts live ist, nennt
    sie getrennt und nimmt sie nicht in die Liste.
-Die Probe prüft nur Funktionen (Rumpf und Einstellungen), keine Tabellen, Rechte, Trigger oder Cron-Jobs; dafür
-bleiben die `…-rls-test.sql`-Dateien. Die Soll-Reihenfolge steht in `werkzeuge/fassungs-probe.mjs` (`ORDNUNG`).
+3. Rechte und Policies, ebenfalls nur lesend: `supabase/fassungs-probe-rechte.sql` ausführen, die Zelle
+   `fassungs_rechte` in `rechte.json` kopieren, dann `--rechte rechte.json` dazugeben. Geprüft wird, wer welche
+   Funktion ausführen darf, RLS und Tabellenrechte für anon, authenticated und service_role, und jede Policy.
+Läuft live eine Fassung aus einem offenen PR, diese Datei mit `--zusatz <datei>` dazugeben, am besten als Kopie mit
+Endung `.txt` (eine `.sql`-Datei außerhalb von `supabase/` löst den MIGRATION-Riegel aus). Dateien, die nur wegen einer
+solchen Nicht-main-Fassung in der Einspiel-Liste stehen, tragen die Marke NUR WEGEN NICHT-MAIN-FASSUNG; jede Datei,
+die eine solche Fassung zurücksetzen würde, sagt das mit ACHTUNG.
+Trigger, Spalten und Cron-Jobs prüft die Probe nicht; dafür bleiben die `…-rls-test.sql`-Dateien. Die
+Soll-Reihenfolge steht in `werkzeuge/fassungs-probe.mjs` (`ORDNUNG`).
 
 ---
 
