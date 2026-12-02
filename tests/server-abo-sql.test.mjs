@@ -220,6 +220,175 @@ rollback;`);
   pruefe('Streit mit abgelaufenem Zeitraum: fremder Kauf -> konflikt, gewonnener Streit stellt das eigene Konto wieder her',
     !r.fehler && r.letzte.includes('Streit-abgelaufen-Fall ok'), r.fehler || r.letzte);
 }
+// ---------------------------------------------------------------------------
+// Codex-Pruefung #334 (02.12.2026, T-063): Folge-Datei zu abo-schema.sql (das seit 28.11. live ist). Je Befund ein Fall.
+// ---------------------------------------------------------------------------
+{
+  let folge = null;
+  try { folge = lies('supabase/abo-codex334-schema.sql'); } catch (e) { /* vor dem Fix: Faelle laufen gegen den alten Stand (rot) */ }
+  if (folge) {
+    for (const runde of [1, 2]) {
+      const r = await lauf(db, folge);
+      pruefe(`abo-codex334-schema.sql laeuft (${runde}. Mal, wiederholbar)`, !r.fehler, r.fehler);
+    }
+  } else pruefe('abo-codex334-schema.sql vorhanden', false, 'fehlt');
+  const fall = async (name, rumpf) => {
+    const r = await lauf(db, `begin;
+insert into auth.users (id, email, email_confirmed_at) values ('c3333333-3333-4333-8333-333333333333', 'codex@example.invalid', now());
+${rumpf}
+select '${name} ok' as ergebnis;
+rollback;`);
+    return { ok: !r.fehler && r.letzte.includes(`${name} ok`), info: r.fehler || r.letzte };
+  };
+  const ZEILE = (abo, kunde) => `insert into public.abos (user_id, status, plan, gueltig_bis, quelle, kunde_id, abo_id, stand_zeit)
+values ('c3333333-3333-4333-8333-333333333333', 'aktiv', 'monat', now() + interval '20 days', 'stripe', '${kunde}', '${abo}', now() - interval '1 hour');`;
+  const PREM = `public.ist_premium_von('c3333333-3333-4333-8333-333333333333')`;
+  {
+    const r = await fall('B1', `${ZEILE('sub_D1', 'cus_D1')}
+do $$ declare r text; a public.abos; begin
+  r := public.abo_stripe_ereignis('evt_b1', 'checkout.session.completed', now(), 'cus_D1', 'sub_D2',
+    'c3333333-3333-4333-8333-333333333333', 'aktiv', now() + interval '1 day', null);
+  select * into a from public.abos where user_id = 'c3333333-3333-4333-8333-333333333333';
+  if r <> 'konflikt' or a.abo_id <> 'sub_D1' then raise exception 'FEHLER B1: zweites Abo desselben Kunden ueberschreibt das laufende (%, %)', r, a.abo_id; end if;
+end $$;`);
+    pruefe('Befund 1 (SQL): zweites laufendes Abo DESSELBEN Stripe-Kunden -> konflikt, die gespeicherte Abo-ID bleibt', r.ok, r.info);
+  }
+  {
+    const r = await fall('B4', `${ZEILE('sub_R1', 'cus_R1')}
+do $$ declare r text; begin
+  r := public.abo_stripe_ereignis('evt_b4a', 'charge.refunded', now() - interval '30 minutes', 'cus_R1', 'sub_R1', null, 'abgelaufen', now() - interval '30 minutes', null);
+  if ${PREM} then raise exception 'FEHLER B4: Vollerstattung nimmt Premium nicht (%)', r; end if;
+  r := public.abo_stripe_ereignis('evt_b4b', 'customer.subscription.updated', now(), 'cus_R1', 'sub_R1', null, 'gekuendigt', now() + interval '20 days', 'monat');
+  if ${PREM} then raise exception 'FEHLER B4: Kuendigung im Portal nach Vollerstattung schaltet Premium wieder frei (%)', r; end if;
+  r := public.abo_stripe_ereignis('evt_b4c', 'invoice.paid', now() + interval '1 second', 'cus_R1', 'sub_R1', null, 'aktiv', now() + interval '50 days', null);
+  if not ${PREM} then raise exception 'FEHLER B4: neue Zahlung nach der Erstattung gibt Premium nicht zurueck (%)', r; end if;
+end $$;`);
+    pruefe('Befund 4: nach Vollerstattung schaltet subscription.updated Premium NICHT wieder frei, erst eine neue Zahlung', r.ok, r.info);
+  }
+  {
+    const r = await fall('B5', `${ZEILE('sub_S1', 'cus_S1')}
+do $$ declare r text; a public.abos; begin
+  r := public.abo_stripe_ereignis('evt_b5a', 'customer.subscription.updated', now(), 'cus_S1', 'sub_S1', null, 'aktiv', now() + interval '20 days', 'monat');
+  r := public.abo_stripe_ereignis('evt_b5b', 'charge.dispute.created', now() - interval '1 second', 'cus_S1', 'sub_S1', null, 'strittig', now() - interval '1 second', null);
+  select * into a from public.abos where user_id = 'c3333333-3333-4333-8333-333333333333';
+  if r = 'veraltet' or a.status <> 'strittig' or ${PREM} then raise exception 'FEHLER B5: verspaeteter Streit verworfen (%, %)', r, a.status; end if;
+  r := public.abo_stripe_ereignis('evt_b5c', 'charge.refunded', now() - interval '2 seconds', 'cus_S1', 'sub_S1', null, 'abgelaufen', now() - interval '2 seconds', null);
+  select * into a from public.abos where user_id = 'c3333333-3333-4333-8333-333333333333';
+  if r = 'veraltet' or a.status <> 'abgelaufen' then raise exception 'FEHLER B5: verspaetete Vollerstattung verworfen (%, %)', r, a.status; end if;
+end $$;`);
+    pruefe('Befund 5: verspaeteter Streit (und verspaetete Erstattung) wird trotz neuerem Abo-Ereignis verbucht', r.ok, r.info);
+  }
+  {
+    const r = await fall('B6', `${ZEILE('sub_T1', 'cus_T1')}
+do $$ declare r text; a public.abos; begin
+  r := public.abo_stripe_ereignis('evt_b6a', 'charge.dispute.created', now() - interval '10 seconds', 'cus_T1', 'sub_T1', null, 'strittig', now(), null);
+  r := public.abo_stripe_ereignis('evt_b6b', 'charge.dispute.created', now() - interval '9 seconds', 'cus_T1', 'sub_T1', null, 'strittig', now(), null);
+  r := public.abo_stripe_ereignis('evt_b6c', 'charge.dispute.closed', now() - interval '5 seconds', 'cus_T1', 'sub_T1', null, 'wiederherstellen', now(), null);
+  select * into a from public.abos where user_id = 'c3333333-3333-4333-8333-333333333333';
+  if a.status <> 'strittig' or ${PREM} then raise exception 'FEHLER B6: ein gewonnener Streit hebt den zweiten offenen auf (%)', a.status; end if;
+  r := public.abo_stripe_ereignis('evt_b6d', 'charge.dispute.closed', now() - interval '4 seconds', 'cus_T1', 'sub_T1', null, 'wiederherstellen', now(), null);
+  select * into a from public.abos where user_id = 'c3333333-3333-4333-8333-333333333333';
+  if a.status <> 'aktiv' or not ${PREM} then raise exception 'FEHLER B6: beide gewonnen, Premium nicht zurueck (%)', a.status; end if;
+end $$;`);
+    pruefe('Befund 6: zwei offene Streite, einer gewonnen -> bleibt strittig; erst beide gewonnen -> Premium zurueck', r.ok, r.info);
+  }
+  {
+    const r = await fall('B6b', `${ZEILE('sub_U1', 'cus_U1')}
+do $$ declare r text; a public.abos; begin
+  r := public.abo_stripe_ereignis('evt_b6e', 'charge.dispute.closed', now() - interval '5 seconds', 'cus_U1', 'sub_U1', null, 'wiederherstellen', now(), null);
+  r := public.abo_stripe_ereignis('evt_b6f', 'charge.dispute.created', now() - interval '9 seconds', 'cus_U1', 'sub_U1', null, 'strittig', now(), null);
+  select * into a from public.abos where user_id = 'c3333333-3333-4333-8333-333333333333';
+  if a.status <> 'aktiv' or not ${PREM} then raise exception 'FEHLER B6b: gewonnen vor eroeffnet zugestellt -> bleibt faelschlich strittig (%)', a.status; end if;
+  r := public.abo_stripe_ereignis('evt_b6g', 'charge.dispute.created', now() - interval '3 seconds', 'cus_U1', 'sub_U1', null, 'strittig', now(), null);
+  r := public.abo_stripe_ereignis('evt_b6h', 'charge.dispute.closed', now() - interval '2 seconds', 'cus_U1', 'sub_U1', null, 'abgelaufen', now(), null);
+  r := public.abo_stripe_ereignis('evt_b6i', 'customer.subscription.updated', now(), 'cus_U1', 'sub_U1', null, 'aktiv', now() + interval '20 days', 'monat');
+  if ${PREM} then raise exception 'FEHLER B6b: verlorener Streit, danach subscription.updated schaltet Premium wieder frei'; end if;
+end $$;`);
+    pruefe('Befund 5/6: gewonnen vor eroeffnet zugestellt -> nicht strittig; verlorener Streit sperrt wie eine Erstattung', r.ok, r.info);
+  }
+  {
+    const r = await fall('B8', `${ZEILE('sub_V1', 'cus_V1')}
+update public.abos set status = 'abgelaufen' where user_id = 'c3333333-3333-4333-8333-333333333333';
+do $$ begin
+  if to_regprocedure('public.abo_link_anlegen(text, text, timestamptz)') is null then raise exception 'FEHLER B8: abo_link_anlegen fehlt'; end if;
+  if not public.abo_link_anlegen('codex@example.invalid', repeat('a', 64), now() + interval '1 hour') then
+    raise exception 'FEHLER B8: Abo im Zahlungsrueckstand (lokal abgelaufen) bekommt keinen Kuendigungslink';
+  end if;
+end $$;`);
+    pruefe('Befund 8 (SQL): Kuendigungslink auch fuer ein Abo im Zahlungsrueckstand (lokal abgelaufen, Stripe entscheidet)', r.ok, r.info);
+  }
+  {
+    // Neue Bausteine: Kasse merken (1), Erstattung vormerken (7), Kuendigung vor Stripe sichern (10), Formular ohne Anmeldung (9)
+    const r = await fall('Bausteine', `${ZEILE('sub_W1', 'cus_W1')}
+do $$ declare u text; v bigint; z record; n int; begin
+  u := public.abo_kasse_merken('c3333333-3333-4333-8333-333333333333', 'cs_test_A1', 'https://checkout.stripe.com/c/pay/cs_test_A1', now() + interval '40 minutes');
+  u := public.abo_kasse_merken('c3333333-3333-4333-8333-333333333333', 'cs_test_B1', 'https://checkout.stripe.com/c/pay/cs_test_B1', now() + interval '40 minutes');
+  if u <> 'https://checkout.stripe.com/c/pay/cs_test_A1' then raise exception 'FEHLER: zweite Kasse ersetzt die offene (%)', u; end if;
+  if (select count(*) from public.abo_kasse_offen('c3333333-3333-4333-8333-333333333333')) <> 1 then raise exception 'FEHLER: offene Kasse nicht lesbar'; end if;
+  perform public.abo_erstattung_vormerken('c3333333-3333-4333-8333-333333333333', 'sub_W1', 'ch_W1', 1500);
+  perform public.abo_erstattung_vormerken('c3333333-3333-4333-8333-333333333333', 'sub_W1', 'ch_ANDERS', 9999);
+  select * into z from public.abo_erstattung_offen('c3333333-3333-4333-8333-333333333333');
+  if z.charge_id <> 'ch_W1' or z.betrag_cent <> 1500 then raise exception 'FEHLER: Vormerkung ueberschrieben (%)', row_to_json(z); end if;
+  perform public.abo_erstattung_erledigt('sub_W1', 're_W1');
+  if exists (select 1 from public.abo_erstattung_offen('c3333333-3333-4333-8333-333333333333')) then raise exception 'FEHLER: erledigte Erstattung noch offen'; end if;
+  v := public.abo_kuendigung_eingang('c3333333-3333-4333-8333-333333333333', 'angemeldet', 'sub_W1', 'ordentlich', null, null, null, null, false, 'Erklaerung vorlaeufig');
+  perform public.abo_kuendigung_abschliessen(v, 'ausgefuehrt', now() + interval '20 days', true, 'Erklaerung endgueltig');
+  if not exists (select 1 from public.abo_vorgaenge where id = v and stand = 'ausgefuehrt' and mail_gesendet and erklaerung = 'Erklaerung endgueltig') then
+    raise exception 'FEHLER: Kuendigung nicht abgeschlossen'; end if;
+  select * into z from public.abo_formular_eingang('codex@example.invalid', 'Erika Probe', 'ordentlich', null, null, 'Formular-Erklaerung');
+  if z.user_id <> 'c3333333-3333-4333-8333-333333333333' or z.vorgang is null then raise exception 'FEHLER: Formular findet das Konto nicht (%)', row_to_json(z); end if;
+  select * into z from public.abo_formular_eingang('niemand@example.invalid', null, 'ordentlich', null, null, 'Formular-Erklaerung');
+  if z.user_id is not null or z.vorgang is null then raise exception 'FEHLER: Formular ohne Konto nicht gespeichert (%)', row_to_json(z); end if;
+  for n in 1..3 loop perform public.abo_formular_eingang('flut@example.invalid', null, 'ordentlich', null, null, 'x'); end loop;
+  select * into z from public.abo_formular_eingang('flut@example.invalid', null, 'ordentlich', null, null, 'x');
+  if z.vorgang is not null then raise exception 'FEHLER: Formular ohne Bremse (4. Eingang in einer Stunde gespeichert)'; end if;
+end $$;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"c3333333-3333-4333-8333-333333333333","role":"authenticated"}', true);
+do $$ begin
+  perform public.abo_formular_eingang('x@example.invalid', null, 'ordentlich', null, null, 'x');
+  raise exception 'FEHLER: Nutzer darf abo_formular_eingang aufrufen';
+exception when insufficient_privilege then null; end $$;
+do $$ begin
+  perform 1 from public.abo_kassen;
+  raise exception 'FEHLER: Nutzer liest abo_kassen';
+exception when insufficient_privilege then null; end $$;
+do $$ begin
+  perform 1 from public.abo_erstattungen;
+  raise exception 'FEHLER: Nutzer liest abo_erstattungen';
+exception when insufficient_privilege then null; end $$;
+reset role;`);
+    pruefe('Bausteine: Kasse merken, Erstattung vormerken, Kuendigung vor Stripe sichern, Formular mit Bremse; Nutzer kommen an nichts davon',
+      r.ok, r.info);
+  }
+  {
+    // Die bisherigen RLS-Tests laufen auch MIT der Folge-Datei (Kaper-Fall, Erstattung, Rueckbuchung, Links)
+    const a = await lauf(db, lies('supabase/abo-rls-test.sql'));
+    const b = await lauf(db, lies('supabase/abo-beenden-rls-test.sql'));
+    pruefe('mit abo-codex334-schema.sql: abo-rls-test.sql und abo-beenden-rls-test.sql weiter erfolgreich',
+      !a.fehler && a.letzte.includes('Abo-RLS-Test erfolgreich') && !b.fehler && b.letzte.includes('Abo-Beenden-RLS-Test erfolgreich'),
+      a.fehler || b.fehler || a.letzte + ' / ' + b.letzte);
+  }
+  {
+    // Rueckweg: zurueck-Datei, dann abo-schema.sql und abo-beenden-schema.sql erneut -> alter Stand, alte Tests gruen;
+    // danach laesst sich die Folge-Datei wieder einspielen
+    const z = await lauf(db, lies('supabase/abo-codex334-zurueck.sql'));
+    const s1 = await lauf(db, lies('supabase/abo-schema.sql'));
+    const s2 = await lauf(db, lies('supabase/abo-beenden-schema.sql'));
+    const weg = await lauf(db, "select to_regclass('public.abo_kassen') is null and to_regclass('public.abo_erstattungen') is null"
+      + " and to_regprocedure('public.abo_formular_eingang(text, text, text, text, date, text)') is null"
+      + " and not exists (select 1 from information_schema.columns where table_name = 'abos' and column_name in ('offene_streite', 'zahlung_zurueck_am', 'letzte_zahlung_am'))"
+      + " and position('offene_streite' in pg_get_functiondef('public.abo_wende_an(uuid, text, timestamptz, text, text, timestamptz, text)'::regprocedure)) = 0 as ok;");
+    const t1 = await lauf(db, lies('supabase/abo-rls-test.sql'));
+    const t2 = await lauf(db, lies('supabase/abo-beenden-rls-test.sql'));
+    const neu = await lauf(db, lies('supabase/abo-codex334-schema.sql'));
+    pruefe('Rueckweg codex334: zurueck + abo-schema + abo-beenden erneut -> neue Teile weg, alte Funktionen zurueck, alte Tests gruen, erneut einspielbar',
+      !z.fehler && !s1.fehler && !s2.fehler && weg.letzte === '{"ok":true}' && !t1.fehler && t1.letzte.includes('erfolgreich')
+      && !t2.fehler && t2.letzte.includes('erfolgreich') && !neu.fehler,
+      z.fehler || s1.fehler || s2.fehler || weg.fehler || weg.letzte || t1.fehler || t2.fehler || neu.fehler);
+  }
+}
+
 {
   // Die RLS-Tests rollen zurueck: Danach liegen keine Testzeilen in der Datenbank
   const r = await lauf(db, 'select (select count(*) from public.abos) as abos, (select count(*) from auth.users) as nutzer;');

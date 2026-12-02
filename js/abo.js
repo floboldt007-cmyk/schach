@@ -404,6 +404,15 @@ export async function fordereKuendigungsLink(email) {
     return beendenFehler(e);
   }
 }
+// Codex #334 Befund 9 (§ 312k Abs. 2): Kuendigen ohne Anmeldung und ohne Mail-Umweg, nur mit der Kontoadresse
+export async function kuendigeOhneAnmeldung(email, angaben = null) {
+  try {
+    const d = await anfrage(mitRegion(BEENDEN_PFAD), { methode: 'POST', daten: { ...angabenFuer(angaben), aktion: 'formular_kuendigen', email: String(email || '').trim() } });
+    return { ok: true, daten: d || {} };
+  } catch (e) {
+    return beendenFehler(e);
+  }
+}
 export async function kuendigeMitLink(token, angaben = null) {
   try {
     const d = await anfrage(mitRegion(BEENDEN_PFAD), { methode: 'POST', daten: { ...angabenFuer(angaben), aktion: 'link_kuendigen', token: String(token || '') } });

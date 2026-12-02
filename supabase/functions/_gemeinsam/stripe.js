@@ -224,14 +224,19 @@ export function auswerten(e, erlaubt = null) {
     if (o.refunded !== true && !(Number.isFinite(o.amount) && o.amount > 0 && o.amount_refunded >= o.amount))
       return { ignoriert: 'teil_erstattung' };
     abo = zahlung.abo;
+    // Codex #334 Befund 2: nie nur ueber den Kunden. Ohne Abo-ID (verarbeite() laedt sie ueber die Rechnung nach) haengt
+    // eine Erstattung womoeglich an einem ALTEN Abo und naehme dem neuen Premium.
+    if (!abo) return { ignoriert: 'kein_abo' };
     status = 'abgelaufen';
     bis = erstellt;
   } else if (e.type === 'charge.dispute.created') {
     abo = zahlung.abo;
+    if (!abo) return { ignoriert: 'kein_abo' };
     status = 'strittig';
     bis = erstellt;
   } else if (e.type === 'charge.dispute.closed') {
     abo = zahlung.abo;
+    if (!abo) return { ignoriert: 'kein_abo' };
     if (o.status === 'won') status = 'wiederherstellen';
     else if (o.status === 'lost') status = 'abgelaufen';
     else return { ignoriert: 'streit_offen' };
@@ -314,6 +319,51 @@ export async function ladeDisputeCharge(ereignis, rk, f) {
   return { ereignis: { ...ereignis, data: { ...ereignis.data, object: { ...o, charge: c } } } };
 }
 
+// Abo einer Zahlung (Codex #334 Befunde 2 und 3). Die Charge im Webhook und in der Charge-Liste nennt ihr Abo nicht:
+// aeltere API-Versionen tragen charge.invoice (ID), ab 2025-03-31 (basil) nur noch payment_intent, die Rechnung dazu
+// liefert /v1/invoice_payments. Die Rechnung nennt dann das Abo (aboDerRechnung). Braucht beim eingeschraenkten
+// Schluessel die Rechte "Invoices: Lesen" (Rechnungen und Rechnungszahlungen).
+// -> { abo: 'sub_...' } | { abo: null } (sicher keine Abo-Zahlung) | { fehler: status|'netz' } (nicht entscheidbar)
+const MUSTER_RECHNUNG = /^in_[A-Za-z0-9]{1,200}$/;
+const MUSTER_PI = /^pi_[A-Za-z0-9]{1,200}$/;
+export async function aboDerZahlung(charge, rk, f) {
+  if (!charge || typeof charge !== 'object') return { abo: null };
+  const direkt = zahlungsBezug(charge).abo;
+  if (direkt) return { abo: direkt };
+  const schluessel = String(rk || '').trim();
+  if (!/^rk_(test|live)_[A-Za-z0-9]{1,300}$/.test(schluessel)) return { fehler: 'stripe_schluessel' };
+  const hole = async (pfad) => {
+    let r = null;
+    try { r = await f('https://api.stripe.com/v1/' + pfad, { method: 'GET', headers: { Authorization: 'Bearer ' + schluessel } }); } catch (e) { return { fehler: 'netz' }; }
+    if (!r || !r.ok) return { fehler: r ? r.status : 'netz' };
+    try { return { daten: await r.json() }; } catch (e) { return { fehler: 'antwort' }; }
+  };
+  let rechnungId = idVon(charge.invoice);
+  if (!rechnungId) {
+    const pi = idVon(charge.payment_intent);
+    if (!pi || !MUSTER_PI.test(pi)) return { abo: null };
+    const z = await hole(`invoice_payments?payment%5Btype%5D=payment_intent&payment%5Bpayment_intent%5D=${pi}&limit=1`);
+    if (z.fehler) return { fehler: z.fehler };
+    const eintrag = z.daten && Array.isArray(z.daten.data) ? z.daten.data[0] : null;
+    if (!eintrag) return { abo: null };
+    if (eintrag.invoice && typeof eintrag.invoice === 'object' && aboDerRechnung(eintrag.invoice)) return { abo: aboDerRechnung(eintrag.invoice) };
+    rechnungId = idVon(eintrag.invoice);
+  }
+  if (!rechnungId || !MUSTER_RECHNUNG.test(rechnungId)) return { abo: null };
+  const r = await hole('invoices/' + rechnungId);
+  if (r.fehler) return { fehler: r.fehler };
+  if (!r.daten || r.daten.id !== rechnungId) return { fehler: 'antwort' };
+  const abo = aboDerRechnung(r.daten);
+  return { abo: abo && MUSTER.sub.test(abo) ? abo : null };
+}
+
+// Charge eines charge.*-Ereignisses (bei Disputes nach ladeDisputeCharge das geladene Objekt)
+function chargeAus(ereignis) {
+  const o = ereignis && ereignis.data && ereignis.data.object;
+  if (!o || typeof o !== 'object') return null;
+  return o.object === 'charge' ? o : (o.charge && typeof o.charge === 'object' ? o.charge : null);
+}
+
 // ---------------------------------------------------------------------------
 // Anfrage verarbeiten
 // ---------------------------------------------------------------------------
@@ -347,7 +397,18 @@ export async function verarbeite({ methode, koerper, signatur, zuGross = false }
   const f = holen || globalThis.fetch;
   const geladen = TYPEN.includes(ereignis && ereignis.type) ? await ladeDisputeCharge(ereignis, umgebung.ABO_STRIPE_RK, f) : { ereignis };
   if (geladen.antwort) return geladen.antwort;
-  const a = auswerten(geladen.ereignis, erlaubt);
+  let a = auswerten(geladen.ereignis, erlaubt);
+  // Codex #334 Befund 2: Erstattung/Streit ohne Abo-ID -> Abo ueber die Rechnung der Zahlung nachladen
+  const charge = a.ignoriert === 'kein_abo' && String(geladen.ereignis.type).startsWith('charge.') ? chargeAus(geladen.ereignis) : null;
+  if (charge) {
+    const z = await aboDerZahlung(charge, umgebung.ABO_STRIPE_RK, f);
+    if (z.fehler === 'stripe_schluessel') return antwort(500, { fehler: 'Konfiguration unvollstaendig', grund: 'stripe_schluessel' });
+    if (z.fehler) return antwort(502, { fehler: 'Stripe-Fehler', status: typeof z.fehler === 'number' ? z.fehler : null });
+    if (z.abo) {
+      charge.subscription = z.abo;
+      a = auswerten(geladen.ereignis, erlaubt);
+    }
+  }
   if (!a.daten) return antwort(200, { ok: true, ignoriert: a.ignoriert });
   let r = null;
   try {

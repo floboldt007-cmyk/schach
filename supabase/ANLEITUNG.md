@@ -1061,6 +1061,23 @@ Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft. Reihenfolge:
    § 312k Abs. 2 und den Text der abgegebenen Erklärung (Abs. 4). Rückweg: `abo-kuendigung-312k-zurueck.sql` (vorher
    die Erklärungen sichern, siehe Kopf der Datei). Fehlt die Datei, kündigt die Function trotzdem und trägt den
    Vorgang ohne diese Angaben ein (Protokoll `nachweis_ohne_312k`). Geprüft in PGlite: `tests/server-abo-sql.test.mjs`.
+5b. **Codex-Befunde #334 (T-063, 02.12.2026), muss mit Flo eingespielt werden:** NACH allen Dateien oben
+   `abo-codex334-schema.sql` ausführen, danach zur Probe `abo-rls-test.sql` und `abo-beenden-rls-test.sql` (beide
+   müssen weiter „erfolgreich“ melden). Neu: offene Bezahlseiten (`abo_kassen`, gegen Doppelabos), vorgemerkte
+   Erstattungen aus Widerrufen (`abo_erstattungen`), Erklärung vor Stripe speichern (`abo_vorgaenge.stand`),
+   Kündigungsformular ohne Anmeldung (`weg = 'formular'`), Streit-Zähler und Erstattungs-Riegel in `abos`.
+   Rückweg: `abo-codex334-zurueck.sql`, danach `abo-schema.sql` und `abo-beenden-schema.sql` erneut (Kopf der Datei
+   lesen, offene Erstattungen vorher sichern). **Reihenfolge beim Bereitstellen:** erst SQL, dann die Functions
+   (`stripe-webhook`, `abo-kasse`, `abo-beenden`); die Kasse verkauft ohne die SQL-Datei nichts (`kasse_offen_fehlt`).
+   **Stripe-Schlüssel:** `crownmate-abo-kasse` braucht zusätzlich **Invoices: Lesen** (Rechnung und Rechnungszahlung
+   einer Charge, damit Erstattung, Streit und Widerruf das richtige Abo finden). Ohne das Recht antwortet der Webhook
+   für Erstattungen mit 502 und Stripe stellt erneut zu.
+   **Offene Fragen an Flo:** (a) Das Formular ohne Anmeldung kündigt sofort bei Stripe, wenn die Adresse zu einem
+   bestätigten Konto mit Abo passt. Wer die Adresse kennt, kann also fremd kündigen (die Bestätigung geht an die
+   Kontoadresse, Bremse 3 je Stunde). Alternative: nur speichern und von Hand ausführen. (b) Name ist freiwillig;
+   soll er Pflicht sein? (c) Scheitert Stripe beim Formular, steht der Vorgang als `fehlgeschlagen` in
+   `abo_vorgaenge` und muss von Hand nachgezogen werden (die Erklärung ist trotzdem eingegangen). (d) Ein Doppelabo
+   (zweites, ungekündigtes Abo desselben Kunden) wird nicht automatisch aufgelöst, es erscheint als `konflikt`.
 6. **Bereitstellen:** `npx supabase functions deploy abo-beenden --no-verify-jwt` (die Function prüft die Anmeldung
    selbst, weil der Link-Weg ohne Anmeldung funktionieren muss).
 7. **Im Testmodus ausprobieren:** Testabo abschließen, „Vertrag widerrufen“ (Erstattung im Stripe-Dashboard sichtbar,

@@ -46,6 +46,9 @@ function netz(o = {}) {
     if (url === `${BASIS}/rest/v1/rpc/ist_premium_von`) return s.premiumFehler ? antwort(500, {}) : antwort(200, s.premium);
     if (url.startsWith(`${BASIS}/rest/v1/abos?`)) return antwort(200, s.abo);
     if (url === `${BASIS}/rest/v1/produkte?select=kauf_link&id=eq.trainer`) return s.produktFehler ? antwort(500, {}) : antwort(200, s.produkt);
+    // Codex #334 Befund 1 (abo-codex334-schema.sql): keine offene Seite gemerkt, die neue wird gemerkt
+    if (url === `${BASIS}/rest/v1/rpc/abo_kasse_offen`) return antwort(200, s.offeneKasse || []);
+    if (url === `${BASIS}/rest/v1/rpc/abo_kasse_merken`) return antwort(200, JSON.parse(opt.body).p_url);
     if (url === 'https://api.stripe.com/v1/checkout/sessions') {
       const a = s.stripe.length > 1 ? s.stripe.shift() : s.stripe[0];
       if (a.netz) throw new Error('netz');
