@@ -23,8 +23,11 @@ const offen = zug(ev(0), ev(-80));
 pruefe('offen 0 -> -0,8: ungenau wird weiter gemeldet', offen.klasse === 'ungenau' && still(offen) === false, offen.klasse);
 const echt = { klasse: 'ungenau', farbe: 'w', evalVorher: ev(-520), evalNachher: ev(-900), gewinnVorher: 0.14, gewinnNachher: 0.08 };
 pruefe('entschieden, aber 6 % Verlust: wird gemeldet', still(echt) === false);
-pruefe('entschieden, genau 5 %: still', still({ ...echt, gewinnNachher: 0.09 }) === true);
-for (const k of ['fehler', 'patzer', 'verpasst', 'gut']) pruefe(`${k} in verlorener Lage: nie still`, still({ ...echt, klasse: k, gewinnNachher: 0.13 }) === false);
+// Codex #362 (CONFIRMED): 13,26 % - 8,26 % sieht gerundet wie 5 % aus, echt sind es 5,0076 % -> melden
+const knapp = zug(ev(-510), ev(-654));
+for (const f of ['gewinnVorher', 'gewinnNachher']) knapp[f] = Math.round(knapp[f] * 1e4) / 1e4; // wie baueEintrag
+pruefe('-5,10 -> -6,54 (5,0076 %): wird gemeldet, obwohl gerundet 5 %', knapp.klasse === 'ungenau' && still(knapp) === false, JSON.stringify(knapp));
+for (const k of ['fehler', 'patzer', 'verpasst', 'gut']) pruefe(`${k} in verlorener Lage: nie still`, still({ ...zug(ev(-800), ev(-1700)), klasse: k }) === false);
 pruefe('Matt gegen sich nach langer Verlustlage: still', still({ ...echt, evalVorher: ev(-1200), evalNachher: { cp: null, mate: -6 }, gewinnVorher: 0.012, gewinnNachher: 0 }) === true);
 pruefe('ohne Bewertung: nie still', still({ klasse: 'ungenau', farbe: 'w' }) === false && still(null) === false);
 const p = readFileSync(new URL('../js/ui/partie.js', import.meta.url), 'utf8');
