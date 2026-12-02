@@ -443,4 +443,71 @@ pruefe('Erneuern mit 500 ohne Kennung: Sitzung bleibt', /Serverfehler/.test(serv
     && mehrFortschritt({ level: 3, partien: 7 }, { level: 3, partien: 7 }) === null && mehrFortschritt({}, { level: 4 }) === 'cloud');
   pruefe('Ohne #konto: Testbereiche bleiben zu (kontoFreigeschaltet), auch nach einer Anmeldung', (() => { localStorage.removeItem(SICHTBAR_SCHLUESSEL); return !kontoFreigeschaltet('#einstellungen'); })());
 }
+{
+  // C30: abo:stand geht beim Abmelden mit, nur fuer das Konto, das sich abmeldet. Verglichen wird der ganze Speicher mit Werten.
+  const abo = await import('../js/abo.js');
+  const ABO = abo.STAND_SCHLUESSEL; const SITZ = 'schach-arena:konto:sitzung';
+  const ALLE = ['abo:alter', 'abo:kauf', 'abo:produkt', 'abo:stand', 'daten:warteschlange', 'daten:widerruf', 'daten:zustimmung', 'konto:abgeglichen',
+    'konto:abgleich-stand', 'konto:freund-einladung', 'konto:geladen', 'konto:geparkt:u2', 'konto:hinweis', 'konto:kaufbesitz', 'konto:nach-laden',
+    'konto:name', 'konto:rueckfall', 'konto:sichtbar', 'konto:sitzung', 'konto:sonderstuecke', 'konto:verdraengt', 'konto:wochenwertung',
+    'online:einladung', 'schule:gemeldet', 'schule:offen', 'schule:raetsel', 'schule:stand', 'v1:partien', 'fremd:x'].map((k) => 'schach-arena:' + k);
+  const IMMER = [SITZ, ABGEGLICHEN_SCHLUESSEL, NAME_SCHLUESSEL, 'schach-arena:konto:kaufbesitz'];
+  const bild = (ohne = []) => JSON.stringify([...m].filter(([k]) => !ohne.includes(k)).sort());
+  const belege = (uid = 'u1') => { m.clear(); for (const k of ALLE) localStorage.setItem(k, JSON.stringify({ uid: 'u1', k })); localStorage.setItem(SITZ, JSON.stringify(session)); localStorage.setItem(ABO, JSON.stringify({ uid, premium: true })); };
+  const ok204 = async () => ({ ok: true, status: 204, async json() { return null; } });
+  for (const [name, fn] of [['mit Netz', ok204], ['offline', async () => { throw new Error('offline'); }]]) {
+    belege(); const soll = bild([...IMMER, ABO]); setzeKontoFetch(fn); await abmelden({ frist: 50 });
+    pruefe('C30 Abmelden ' + name + ': genau vier Eintraege und abo:stand weg, alles andere gleich', bild() === soll, bild());
+  }
+  belege('u2'); const soll2 = bild(IMMER); setzeKontoFetch(ok204); await abmelden({ frist: 50 });
+  pruefe('C30 abo:stand eines anderen Kontos bleibt', bild() === soll2, bild());
+  for (const kaputt of ['null', '7', '{']) {
+    belege(); localStorage.setItem(ABO, kaputt); const s3 = bild(IMMER); await abmelden({ frist: 50 });
+    pruefe('C30 unlesbarer abo:stand bleibt, Abmelden geht: ' + kaputt, bild() === s3, bild());
+  }
+  // zweiter Tab meldet u2 an, waehrend das Hochladen beim Abmelden wartet (Befund 2: dass die Sitzung von u2 faellt, ist alt)
+  for (const uid of ['u1', 'u2']) {
+    belege(uid); localStorage.setItem(ABGEGLICHEN_SCHLUESSEL, 'u1'); localStorage.setItem(SYNC_SCHLUESSEL, JSON.stringify({ konto: 'u1', hash: 'alt' }));
+    let los; const tor = new Promise((r) => { los = r; }); setzeKontoFetch(async () => { await tor; throw new Error('offline'); });
+    const weg = abmelden({ frist: 200 }); await new Promise((r) => setTimeout(r, 20));
+    localStorage.setItem(SITZ, JSON.stringify({ ...session, refresh_token: 'rB', user: { id: 'u2' } }));
+    const vorher = localStorage.getItem(ABO); los(); await weg;
+    pruefe('C30 inzwischen anderes Konto: abo:stand unveraendert (' + uid + ')', localStorage.getItem(ABO) === vorher, localStorage.getItem(ABO));
+  }
+  // dasselbe Konto, waehrenddessen erneuert: gilt weiter als die abzumeldende Sitzung
+  belege(); localStorage.setItem(ABGEGLICHEN_SCHLUESSEL, 'u1'); localStorage.setItem(SYNC_SCHLUESSEL, JSON.stringify({ konto: 'u1', hash: 'alt' }));
+  { let los; const tor = new Promise((r) => { los = r; }); setzeKontoFetch(async () => { await tor; throw new Error('offline'); });
+    const weg = abmelden({ frist: 200 }); await new Promise((r) => setTimeout(r, 20)); localStorage.setItem(SITZ, JSON.stringify({ ...session, refresh_token: 'r-neu' })); los(); await weg;
+    pruefe('C30 dasselbe Konto erneuert: abo:stand weg', localStorage.getItem(ABO) === null); }
+  // Anmelde-Ruecknahme (Tausch-Merker laesst sich nicht schreiben) laesst abo:stand stehen
+  belege('u1'); localStorage.setItem(SYNC_SCHLUESSEL, JSON.stringify({ konto: 'u1', hash: 'alt' })); localStorage.removeItem(ABGEGLICHEN_SCHLUESSEL);
+  localStorage.setItem(SITZ, JSON.stringify({ ...session, access_token: 'x', user: { id: 'u2' } }));
+  { const echt = localStorage.setItem; localStorage.setItem = (k, v) => { if (k === 'schach-arena:konto:tausch') throw new Error('voll'); return echt.call(localStorage, k, v); };
+    setzeKontoFetch(async () => ({ ok: true, status: 200, async json() { return []; } }));
+    const vorher = localStorage.getItem(ABO); const f = await gleicheNachAnmeldung().then(() => '', (e) => e.message); localStorage.setItem = echt;
+    pruefe('C30 Anmelde-Ruecknahme: abgemeldet, abo:stand unveraendert', f !== '' && sitzung() === null && localStorage.getItem(ABO) === vorher, f); }
+  // spaete Abo-Antwort nach dem Abmelden legt nichts wieder an
+  { belege(); let los; const tor = new Promise((r) => { los = r; });
+    setzeKontoFetch(ok204); abo.setzeAboFetch(async (url) => { await tor; return { ok: true, status: 200, async json() { return url.includes('ist_premium') ? true : []; }, async text() { return url.includes('ist_premium') ? 'true' : '[]'; } }; });
+    const spaet = abo.istPremium({ neu: true }); await new Promise((r) => setTimeout(r, 20)); await abmelden({ frist: 50 }); los(); await spaet; abo.setzeAboFetch(null);
+    pruefe('C30 spaete Abo-Antwort: abo:stand bleibt weg', localStorage.getItem(ABO) === null); }
+  // C31: Antwort fuer u1 kommt, nachdem u2 angemeldet ist und seinen Stand gespeichert hat: u2 bleibt unveraendert
+  { belege(); let los; const tor = new Promise((r) => { los = r; });
+    abo.setzeAboFetch(async (url) => { await tor; return { ok: true, status: 200, async json() { return url.includes('ist_premium') ? true : []; }, async text() { return url.includes('ist_premium') ? 'true' : '[]'; } }; });
+    const spaet = abo.istPremium({ neu: true }); await new Promise((r) => setTimeout(r, 20));
+    localStorage.setItem(SITZ, JSON.stringify({ ...session, refresh_token: 'rB', user: { id: 'u2' } })); localStorage.setItem(ABO, JSON.stringify({ uid: 'u2', premium: false }));
+    const vorher = bild(); los(); await spaet; abo.setzeAboFetch(null);
+    pruefe('C31 spaete Antwort fuer u1 laesst den Stand von u2 stehen', bild() === vorher, localStorage.getItem(ABO)); }
+  // C31: beim Abmelden zeigt sich, dass die Anmeldung ungueltig ist: abo:stand bleibt (Datenschutz Abschnitt 4)
+  { belege(); localStorage.setItem(SITZ, JSON.stringify({ ...session, expires_at: 1 })); localStorage.setItem(ABGEGLICHEN_SCHLUESSEL, 'u1');
+    localStorage.setItem(SYNC_SCHLUESSEL, JSON.stringify({ konto: 'u1', hash: 'alt' })); const soll = bild(IMMER); const rufe = [];
+    setzeKontoFetch(async (url) => { rufe.push(url); return { ok: false, status: 400, async json() { return { error_code: 'refresh_token_not_found' }; } }; });
+    await abmelden({ frist: 200 });
+    pruefe('C31 Anmeldung beim Abmelden ungueltig: vier Eintraege weg, abo:stand bleibt', bild() === soll && rufe.some((u) => u.includes('grant_type=refresh_token')), bild()); }
+  // abgelaufene Sitzung: nur Anmeldung und Abgleich-Merker
+  belege(); localStorage.setItem(SITZ, JSON.stringify({ ...session, expires_at: 1 })); const soll4 = bild([SITZ, ABGEGLICHEN_SCHLUESSEL]);
+  setzeKontoFetch(async () => ({ ok: false, status: 400, async json() { return { error_code: 'refresh_token_not_found' }; } })); await erneuereSitzung().catch(() => {});
+  pruefe('C30 abgelaufene Sitzung: nur Anmeldung und Abgleich-Merker weg', bild() === soll4, bild());
+  m.clear();
+}
 console.log(`${ok}/${gesamt} bestanden`); process.exit(ok === gesamt ? 0 : 1);

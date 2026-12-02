@@ -97,11 +97,22 @@
   <p>With an account, the device also stores your sign-in (session token with your account details: email address, with
   Google also your name, profile picture address and Google ID, with Apple your Apple ID identifier and, if shared, your
   name), a fallback copy of your progress before an import from
-  the cloud, a marker showing whether this device is already synced with the cloud, subscription and age markers,
-  the record of your consent and a queue of data not yet transmitted. If you follow an invitation link, the device
-  remembers the pending online invitation, even without an account. These data are used only for the respective
-  function. “Sign out” removes the sign-in from this browser (other devices and browsers stay signed in); the other
-  entries remain until you delete the website data in your browser.</p>
+  the cloud, a marker showing whether this device is already synced with the cloud,
+  a copy of your username and of the IDs of your purchased and special items,
+  the status of your subscription, your age statement and a pending purchase,
+  in school mode a copy of your classes, the progress last reported and not yet reported and the puzzles you solved,
+  your weekly score last reported, the record of your consent and a queue of data not yet transmitted. If you follow an invitation link, the device
+  remembers the pending invitation (online game or friendship), even without an account.
+  If you switch accounts, the progress of the previous account also remains on the device as a copy. These data are used only for the respective
+  function. “Sign out” removes the sign-in, the sync marker, the copy of your username, the
+  IDs of your purchased items and, if the same account is still signed in there when you sign out, the status of your subscription
+  from this browser (other devices and browsers stay signed in). If it turns out while signing out that the sign-in was already
+  invalid, or if another account has been signed in in the meantime, the status of your subscription stays. If a request is still running when you sign out, its
+  response may store the copy of your username or a pending purchase once more afterwards.
+  Everything else listed here remains in this browser after you sign out, including the age statement, a pending purchase and
+  the school mode entries. If the sign-in ends without you signing out (for example because it has expired), the app removes
+  only the sign-in and the sync marker. There is no fixed period for what remains: it stays until the app replaces or removes it
+  in further use or you delete the website data in your browser.</p>
   <p>The app also keeps a list of its latest technical errors (at most 50; it removes addresses, email addresses and
   identifiers first). This list stays on your device and is never sent automatically. You can see it in the settings under
   “Report for the test phase”, copy or share it yourself there, and delete it with “Clear error list”.
@@ -212,7 +223,19 @@
   them only on your own card. Your weekly league group and
   your opponents in the puzzle duel cannot see it, nor can other users or visitors without an account.
   If you join the world ranking, every signed-in player also sees your username, your banner and your online Elo there,
-  but not the rest of your player card.
+  but not the rest of your player card. Your opponent can see your card also after the game has ended for as long as that
+  game is stored, for example in their history, as it looks at that time.</p>
+  <!-- effects shown to the opponent (R26), text of 02.12.2026 (C12): review by a qualified person is still pending -->
+  <p><b>Pieces, move animation and finisher:</b> In an online game, your opponent sees your pieces, your move animation and your finisher
+  (the animation when you win), but only those the server confirms you own; otherwise they see the default. For this,
+  we store the three selected IDs and the time of the last change with your account as soon as you open an online game in which both players are known,
+  even if the server does not confirm that you own them; an ID the server does not know is not stored. Your opponent can retrieve them also after the game has ended for as long as it is stored,
+  with the selection you last reported. They do not see your board, sounds or victory effect. The switch for the
+  opponent's effects in the settings changes only what you see of others. The IDs are necessary to show your opponent
+  your equipment (Art. 6 Abs. 1 lit. b DSGVO, GDPR); the only recipient is the opponent in that game, they are stored with Supabase in Frankfurt
+  just like your account and are deleted with your account. They are not yet included in Download my data;
+  we will provide them on request to our email address above.</p>
+  <p>For the player card, the achievements and the thalers:
   Download my data includes this data. If your account is deleted, it is deleted automatically too.</p>
 
   <!-- stage B (league with weekly groups), as of 14.11.2026: review by a qualified person is still pending -->

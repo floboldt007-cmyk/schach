@@ -1,4 +1,4 @@
--- VORSCHLAG (21.11.2026, Feinschliff R26), NOCH NICHT EINGESPIELT: Effekte vom Gegner. Flos Wahl: der Gegner einer
+-- Feinschliff R26 (21.11.2026), laut Laufzettel eingespielt am 22.11.2026: Effekte vom Gegner. Flos Wahl: der Gegner einer
 -- Online-Partie sieht meine Figuren in meinem Satz, meine Zug-Animation bei meinen Zuegen und meinen Finisher, wenn ich
 -- gewinne. Brett und Klangset bleiben bei jedem die eigenen. Nur was der Server als Besitz belegt, geht an den Gegner;
 -- alles andere wird null, und der Gegner zeigt den Standard. Was ein Geraet ueber den Fortschritt freischaltet (Finisher
@@ -10,6 +10,8 @@
 -- js/pakete/finisher/index.js und assets/shop/vorrat.json.
 -- Datenschutz: die Wahl sieht nur der Gegner derselben Partie (wie die Visitenkarte).
 -- Einspielen (Flo, nie Claude): nach online- und werkstatt-schema.sql im SQL Editor; danach  notify pgrst, 'reload schema';
+-- Achtung: erneutes Einspielen setzt effekte_liste und effekte_waehle auf die alte Fassung zurueck. Ist
+-- gegner-effekte-liste-schema.sql (C12) schon eingespielt, muss sie danach noch einmal laufen.
 -- Rueckweg: supabase/gegner-effekte-zurueck.sql. Test: tests/server-gegner-effekte.test.mjs. Wiederholbar.
 
 create table if not exists public.karte_effekte (

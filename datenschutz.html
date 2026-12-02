@@ -97,11 +97,22 @@
   <p>Mit einem Konto speichert das Gerät außerdem deine Anmeldung (Sitzungs-Token mit deinen Kontoangaben: E-Mail-Adresse,
   bei Google auch Name, Adresse des Profilbilds und Google-Kennung, bei Apple die Apple-Kennung und, falls freigegeben,
   der Name), eine Rückfallkopie deines Spielstands vor einer
-  Übernahme aus der Cloud, einen Merker, ob dieses Gerät schon mit der Cloud abgeglichen ist, Merker für Abo und
-  Altersangabe, den Nachweis deiner Einwilligung und eine Warteschlange für noch nicht übermittelte Daten. Folgst du einem
-  Einladungslink, merkt sich das Gerät die offene Online-Einladung, auch ohne Konto. Diese Daten dienen nur der jeweiligen
-  Funktion. „Abmelden“ entfernt die Anmeldung aus diesem Browser (andere Geräte und Browser bleiben angemeldet); die
-  übrigen Einträge bleiben, bis du die Website-Daten deines Browsers löschst.</p>
+  Übernahme aus der Cloud, einen Merker, ob dieses Gerät schon mit der Cloud abgeglichen ist,
+  eine Kopie deines Benutzernamens und der Kennungen deiner gekauften und besonderen Stücke,
+  den Stand deines Abos, deine Altersangabe und einen offenen Kauf,
+  im Schulmodus eine Kopie deiner Klassen, den zuletzt gemeldeten und noch nicht gemeldeten Fortschritt und deine gelösten Rätsel,
+  deine zuletzt gemeldete Wochenwertung, den Nachweis deiner Einwilligung und eine Warteschlange für noch nicht übermittelte Daten. Folgst du einem
+  Einladungslink, merkt sich das Gerät die offene Einladung (Online-Partie oder Freundschaft), auch ohne Konto.
+  Wechselst du das Konto, bleibt auch der Spielstand des vorherigen Kontos als Kopie auf dem Gerät. Diese Daten dienen nur der jeweiligen
+  Funktion. „Abmelden“ entfernt die Anmeldung, den Abgleich-Merker, die Kopie deines Benutzernamens, die
+  Kennungen deiner gekauften Stücke und, wenn dasselbe Konto beim Abmelden dort noch angemeldet ist, den Stand deines Abos
+  aus diesem Browser (andere Geräte und Browser bleiben angemeldet). Stellt sich beim Abmelden heraus, dass die Anmeldung schon
+  ungültig war, oder ist inzwischen ein anderes Konto angemeldet, bleibt der Stand deines Abos stehen. Läuft beim Abmelden gerade noch eine Anfrage, kann ihre
+  Antwort die Kopie deines Benutzernamens oder einen offenen Kauf danach noch einmal ablegen.
+  Alles andere hier Genannte bleibt nach dem Abmelden in diesem Browser, auch die Altersangabe, ein offener Kauf und die
+  Einträge des Schulmodus. Endet die Anmeldung, ohne dass du dich abmeldest (etwa weil sie abgelaufen ist), entfernt die App
+  nur die Anmeldung und den Abgleich-Merker. Für das, was bleibt, gibt es keine feste Frist: Es bleibt, bis die App es im
+  weiteren Gebrauch ersetzt oder entfernt oder du die Website-Daten deines Browsers löschst.</p>
   <p>Außerdem merkt sich die App die letzten technischen Fehler (höchstens 50; Adressen, E-Mail-Adressen und
   Kennungen entfernt sie vorher). Diese Liste bleibt auf deinem Gerät und wird nie automatisch gesendet. Du siehst sie in den Einstellungen
   unter „Bericht für die Testphase“, kannst sie dort selbst kopieren oder teilen und mit „Fehlerliste leeren“ löschen.
@@ -216,7 +227,20 @@
   sie nur auf deiner eigenen Karte. Deine Wochen-Gruppe in der
   Liga und deine Gegner im Rätsel-Duell sehen sie nicht, ebenso wenig andere Nutzer und Besucher ohne Konto.
   Machst du in der Weltrangliste mit, sehen alle angemeldeten Spieler dort deinen Benutzernamen, dein Banner und deine
-  Online-Elo, nicht aber die übrige Visitenkarte.
+  Online-Elo, nicht aber die übrige Visitenkarte. Dein Gegner kann deine Karte auch nach dem Ende der Partie sehen, solange
+  diese Partie gespeichert ist, etwa in seinem Verlauf, und zwar so, wie sie dann aussieht.</p>
+  <!-- Effekte beim Gegner (R26), Text vom 02.12.2026 (C12): RECHTS-BELEG in .code-guardian-rechtsbelege.md. Pruefung durch
+       eine fachkundige Person steht aus -->
+  <p><b>Figuren, Zug-Animation und Finisher:</b> In einer Online-Partie sieht dein Gegner deine Figuren, deine Zug-Animation und deinen Finisher
+  (die Animation, wenn du gewinnst), aber nur solche, deren Besitz der Server bestätigt, sonst sieht er den Standard. Dafür
+  speichern wir die drei gewählten Kennungen und den Zeitpunkt der letzten Änderung zu deinem Konto, sobald du eine Online-Partie öffnest, in der beide Spieler feststehen,
+  auch wenn der Server ihren Besitz nicht bestätigt; eine Kennung, die der Server nicht kennt, speichert er nicht. Abrufen kann dein Gegner sie auch nach dem Ende der Partie, solange
+  diese gespeichert ist, mit deiner zuletzt gemeldeten Wahl. Brett, Klänge und Sieg-Effekt sieht er nicht. Der Schalter für die
+  Effekte vom Gegner in den Einstellungen ändert nur, was du von anderen siehst. Die Kennungen sind erforderlich, um deinem Gegner
+  deine Ausrüstung zu zeigen (Art. 6 Abs. 1 lit. b DSGVO); Empfänger ist nur der Gegner dieser Partie, sie liegen wie dein Konto bei
+  Supabase in Frankfurt und werden mit deinem Konto gelöscht. In „Meine Daten herunterladen“ sind sie noch nicht enthalten;
+  auf Anfrage an unsere E-Mail-Adresse oben teilen wir sie dir mit.</p>
+  <p>Für die Visitenkarte, die Erfolge und die Taler gilt:
   Unter „Meine Daten herunterladen“ erhältst du diese Daten mit. Wird dein Konto gelöscht, werden sie automatisch
   mitgelöscht.</p>
 

@@ -1226,3 +1226,18 @@ Freigabe beim Abbrechen (die Kasse bei Stripe beenden, statt 31 Minuten zu warte
 Auflagen eine strengere Kassen-Regel brauchen** (zum Beispiel höchstens eine Kasse je Konto für den ganzen Verkauf statt
 drei je 24 Stunden), die Prüfung durch die Fachperson (auch der sichtbaren Restzahl) und erst danach ein
 Live-Schlüssel (das ist eine bewusste Code-Änderung in `supabase/functions/_gemeinsam/werkstatt.js`, kein Secret).
+
+## Effekte vom Gegner: Meldung kippt nicht mehr (Stand 02.12.2026, vorbereitet, noch nicht eingespielt)
+
+Grunddatei `supabase/gegner-effekte-schema.sql` ist laut Laufzettel seit 22.11.2026 eingespielt. Die Korrektur:
+
+1. `supabase/gegner-effekte-liste-schema.sql` im SQL Editor ausführen.
+2. `notify pgrst, 'reload schema';` ausführen.
+3. Prüfen: die ganze Datei `supabase/gegner-effekte-rls-test.sql` ausführen. Am Ende steht „alle Abschnitte bestanden“,
+   und nichts bleibt zurück.
+
+**Achtung:** Wird `gegner-effekte-schema.sql` erneut eingespielt, ist diese Korrektur wieder weg. Dann Schritt 1 und 2 noch
+einmal ausführen.
+
+**Rückweg:** `supabase/gegner-effekte-liste-zurueck.sql`. Nicht `gegner-effekte-zurueck.sql` nehmen, das löscht die Tabelle
+mit allen Wahlen.
