@@ -24,7 +24,7 @@ import { meinName, sitzung, userId, eigenerName, hatHaken, hakenHtml } from '../
 import { profilGrund } from '../../sammlung-kunst.js';
 import { t, locale } from '../../sprache.js';
 import { ladeBesitz, eigeneBanner, talerLokal, serverStand } from '../../besitz.js';
-import { karteVomServer, bannerUrl, MENSCHEN_BANNER, kronenText, LIGA_NAMEN, ligaSymbolUrl, premiumZeichen, eigenesPremium, premiumBeobachten } from '../../ui/visitenkarte.js';
+import { karteVomServer, bannerUrl, MENSCHEN_BANNER, SONDER_BANNER, kronenText, LIGA_NAMEN, ligaSymbolUrl, premiumZeichen, eigenesPremium, premiumBeobachten } from '../../ui/visitenkarte.js';
 import { kronenSpeicher, stufeInfo } from '../liga/kronen.js';
 import { teileErfolge, teileErfolgsStufen, teileLokaleStufen, familienOrden, karteAbgleichen, spielstand, titelDaten, schulStand, LIGA_STUFEN, SERIE_ZIELE } from './index.js';
 import { titelListe, aktuellerTitel, titelBild, koennenFrei } from './titel.js';
@@ -133,10 +133,12 @@ function bannerWeg(id) {
 export function bannerTeile(uid = kontoId()) {
   const eigen = eigeneBanner(ladeBesitz(), uid);
   const an = eigenesBanner(uid);
-  return MENSCHEN_BANNER.map((id) => {
+  // Sonder-Banner (T-054) gibt es nur einmal: ohne Besitz kein Eintrag und kein "So bekommst du es"
+  return MENSCHEN_BANNER.filter((id) => !SONDER_BANNER.includes(id) || eigen.includes(id)).map((id) => {
     const frei = eigen.includes(id);
     return { id: 'banner-' + id, name: KT('b.' + id), frei, an: an === id, zeile: an === id ? KT('karte.bannerAn') : frei ? KT('karte.bannerFrei') : bannerWeg(id),
-      bild: `<img class="sk-banner" src="${bannerUrl(id)}" alt="">`, seltenheit: id === 'start' ? 'frei' : id.startsWith('saison-') ? 'episch' : 'legende',
+      bild: `<img class="sk-banner" src="${bannerUrl(id)}" alt="">`,
+      seltenheit: id === 'start' ? 'frei' : SONDER_BANNER.includes(id) ? 'einzig' : id.startsWith('saison-') ? 'episch' : 'legende',
       wahl: frei ? () => { setzeProfilWahl({ banner: id }); karteAbgleichen(); } : undefined };
   });
 }
