@@ -49,5 +49,16 @@ for (const f of FAELLE) {
   pruefe(`${f.sprache}: Loeschseite nennt das Postfach`, f.loeschseite.test(ohneTags(lies(f.seite))));
 }
 
+// Geraete-Kopie (js/postfach.js merke): Felder von brief(), kaufBrief() und die Konto-Kennung; Abmelden entfernt sie
+const pf = lies('js/postfach.js');
+pruefe('js/postfach.js merkt genau { konto, briefe }', /JSON\.stringify\(\{ konto, briefe \}\)/.test(pf));
+pruefe('js/konto.js: Abmelden entfernt die Kopie', /removeItem\('schach-arena:konto:postfach'\)/.test(lies('js/konto.js')));
+for (const [datei, satz] of [
+  ['datenschutz.html', [/eine Kopie deines Postfachs \(Konto-Kennung und je Brief Kennung, Art, Stück, Liga und Stufe, Premium-Angabe, Zeitpunkt und ob er abgeholt ist, dazu deine gültigen Käufe\)/, /„Abmelden“ entfernt die Anmeldung und die Kopie des Postfachs aus diesem Browser/]],
+  ['datenschutz-en.html', [/a copy of your mailbox \(account ID and, for each letter, its ID, type, item, league and tier, premium flag, time and whether it has been collected, plus your valid purchases\)/, /“Sign out” removes the sign-in and the mailbox copy from this browser/]]]) {
+  const text = ohneTags(lies(datei));
+  for (const x of satz) pruefe(`${datei}: ${x.source.slice(0, 60)}`, x.test(text));
+}
+
 console.log(`\n${ok}/${gesamt} Pruefungen bestanden`);
 process.exitCode = ok === gesamt ? 0 : 1;
