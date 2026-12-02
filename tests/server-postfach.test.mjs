@@ -253,6 +253,15 @@ for (const stueck of [G.stueck_id, 'mitternacht']) {
 await db.exec(SCHEMA);
 const kopfZurueck = lies('supabase/postfach-zurueck.sql').split('\ndo $$')[0];
 pruefe('Rueckweg-Kopf nennt Sicherung, erneute Abholung und verlorene Aufstiegsbriefe', /SICHERN/.test(kopfZurueck) && /erneut abholbar/.test(kopfZurueck) && /Aufstiegsbriefe/.test(kopfZurueck));
+// Auftrag E2: Der Kopf nennt den Loeschbefehl der Sicherung nach dem Zurueckspielen und dass sie geloeschte Konten enthaelt;
+// ausgefuehrt wird er vom Skript nie (nur Kommentar).
+const anleitung = kopfZurueck.split('
+').filter((z) => /^-- {3}(create|alter|revoke|update|insert|drop) /.test(z)).map((z) => z.slice(5).split(' ')[0]);
+pruefe('Rueckweg-Kopf: sichern, zurueckspielen, zuletzt Sicherung loeschen', anleitung.join(',') === 'create,alter,revoke,update,insert,drop'
+  && /^-- {3}drop table public\.postfach_briefe_sicherung;$/m.test(kopfZurueck), anleitung);
+pruefe('Rueckweg-Kopf: Sicherung behaelt geloeschte Konten', /behaelt auch die Briefe inzwischen geloeschter Konten/.test(kopfZurueck));
+pruefe('Rueckweg: Loeschbefehl der Sicherung steht nur im Kommentar',
+  !/postfach_briefe_sicherung/.test(lies('supabase/postfach-zurueck.sql').replace(/^\s*--.*$/gm, '')));
 
 // ---------- Rueckweg ----------
 await db.exec(lies('supabase/postfach-zurueck.sql'));

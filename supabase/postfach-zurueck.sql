@@ -6,7 +6,8 @@
 --   create table public.postfach_briefe_sicherung as table public.postfach_briefe;
 --   alter table public.postfach_briefe_sicherung enable row level security;
 --   revoke all on public.postfach_briefe_sicherung from anon, authenticated;
--- Die Sicherung enthaelt Kontodaten ohne Loeschkette (Kontoloeschung greift dort nicht): nach dem Wiederherstellen weg.
+-- Die Sicherung enthaelt Kontodaten ohne Loeschkette: Sie behaelt auch die Briefe inzwischen geloeschter Konten, und
+-- meine_daten() zeigt sie nicht. Darum so kurz wie moeglich aufheben, siehe SICHERUNG LOESCHEN unten.
 -- Wer danach postfach-schema.sql neu einspielt, ohne die Sicherung zurueckzuspielen:
 -- - Der Begruessungsbrief entsteht fuer alle neu und ist erneut abholbar, auch wenn er schon abgeholt war. Hat sich
 --   postfach_konstanten() geaendert, gilt das neue Geschenk, das alte ist weg. Zwei Briefe bekommt niemand.
@@ -27,6 +28,9 @@
 --   where exists (select 1 from auth.users u where u.id = s.user_id)
 --   on conflict do nothing;
 -- Wer zwischendurch das neue Geschenk abgeholt hat: War das alte schon abgeholt, gilt wieder das alte, sonst bleibt das neue.
+-- SICHERUNG LOESCHEN, sobald das Zurueckspielen geprueft ist, oder sofort, wenn niemand zurueckspielen will. Endgueltig:
+-- Danach sind die alten Briefe nicht mehr herstellbar. Einzeln ausfuehren:
+--   drop table public.postfach_briefe_sicherung;
 -- meine_daten() (Datenauskunft) bleibt bewusst stehen: Ihr Postfach-Block fragt to_regclass('public.postfach_briefe')
 -- und schweigt ohne die Tabelle; die Fassung ist zeichengleich mit daten-schema.sql und den anderen Kopien.
 -- Einspielen nur Flo. Test: tests/server-postfach.test.mjs. Wiederholbar.
