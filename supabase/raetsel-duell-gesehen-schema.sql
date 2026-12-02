@@ -90,7 +90,9 @@ begin
   select s.user_id, new.raetsel[j], now()
   from public.duell_spieler s
   cross join lateral generate_series(1, least(s.idx + 1, coalesce(cardinality(new.raetsel), 0))) j
-  where s.duell = new.id and s.zuege > 0 and new.raetsel[j] is not null
+  -- nur was es noch gibt: sonst scheiterte am Fremdschluessel das Ende des ganzen Duells
+  join public.duell_raetsel d on d.id = new.raetsel[j]
+  where s.duell = new.id and s.zuege > 0
   on conflict (user_id, raetsel) do update set zuletzt_am = excluded.zuletzt_am;
   return null;
 end;

@@ -162,6 +162,19 @@ if (!ohne) {
   pruefe('3: ohne einen Zug wird nichts verbucht', (await gesehenVon(u)).length === 0);
 }
 
+// 3b. Ein Raetsel der Folge gibt es nicht mehr: das Duell endet trotzdem, verbucht wird der Rest
+{
+  const u = await konto();
+  const d = (await db.query(`select public.duell_anlegen('ki', $1::uuid, null, 1200) as id`, [u])).rows[0].id;
+  await db.query(`update public.duelle set start_am = now() - interval '200 seconds', raetsel[3] = 'gibt-es-nicht' where id = $1`, [d]);
+  await db.query(`update public.duell_spieler set idx = 9, geloest = 7, zuege = 12 where duell = $1`, [d]);
+  let st = null, fehler = null;
+  try { st = (await db.query('select (public.duell_auswerten($1)).status as s', [d])).rows[0].s; } catch (e) { fehler = e.message; }
+  const g = await gesehenVon(u);
+  pruefe('3b: fehlendes Raetsel in der Folge: Duell endet, die 9 vorhandenen sind verbucht',
+    st === 'beendet' && g.length === 9 && !g.includes('gibt-es-nicht'), JSON.stringify({ st, fehler, n: g.length }));
+}
+
 // 4. Gegnersuche (gewertet): Raetsel, die EINER der beiden sah, kommen nicht; beide Spieler sind im Duell
 {
   const a = await konto();

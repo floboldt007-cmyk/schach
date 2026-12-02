@@ -5,16 +5,13 @@
 -- sie ab, damit Abzeichen und Titel nicht still aus der Datenauskunft fallen: zuerst supabase/saison-zurueck.sql.
 -- Dasselbe gilt fuer die Weltrangliste (18.11.2026): Solange weltrang_teilnahme besteht, zuerst supabase/weltrang-zurueck.sql
 -- (entfernt die Tabelle samt den Zustimmungen), sonst fiele die Zustimmung still aus der Datenauskunft.
--- Spieler melden (T-012 Teil B, 01.12.2026): Diese Fassung kennt public.meldungen nicht. Solange dort Meldungen liegen,
--- bricht sie ab, sonst fielen die selbst abgegebenen Meldungen still aus der Datenauskunft. melden-zurueck.sql laesst
--- die Tabelle MIT den Meldungen stehen; ob sie geleert oder entfernt wird, entscheidet Flo (Kopf von melden-zurueck.sql).
--- Gemerkte Raetsel (T-077) und Postfach (T-029): dasselbe. raetsel-duell-gesehen-zurueck.sql laesst duell_gesehen MIT den
--- Zeilen stehen (Entscheid Flo, Kopf der Datei), postfach-zurueck.sql entfernt postfach_briefe. Leere Tabellen sperren nicht.
+-- Spieler melden (T-012 Teil B, 01.12.2026): Diese Fassung kennt public.meldungen nicht. Solange die Tabelle besteht (auch
+-- leer: spaetere Meldungen kaemen sonst still nicht in die Datenauskunft), bricht sie ab. melden-zurueck.sql laesst die
+-- Tabelle MIT den Meldungen stehen; ob sie entfernt wird, entscheidet Flo (Kopf von melden-zurueck.sql).
+-- Ebenso Postfach (T-029) und gesehene Raetsel (T-077): Solange postfach_briefe oder duell_gesehen besteht, bricht sie ab.
+-- Postfach: zuerst supabase/postfach-zurueck.sql. duell_gesehen bleibt nach raetsel-duell-gesehen-zurueck.sql stehen; ob die
+-- Tabelle entfernt wird, entscheidet Flo (Kopf jener Datei).
 do $$
-declare
-  gemeldet boolean := false;
-  tab text;
-  belegt boolean;
 begin
   if pg_catalog.to_regclass('public.saison_abzeichen') is not null then
     raise exception 'ZUERST supabase/saison-zurueck.sql einspielen: diese Fassung von meine_daten() kennt die Saison nicht';
@@ -22,21 +19,15 @@ begin
   if pg_catalog.to_regclass('public.weltrang_teilnahme') is not null then
     raise exception 'ZUERST supabase/weltrang-zurueck.sql einspielen: diese Fassung von meine_daten() kennt die Weltrangliste nicht';
   end if;
-  -- nur ueber execute: ohne melden-schema.sql gibt es die Tabelle nicht, und plpgsql plant den Ausdruck als Ganzes
   if pg_catalog.to_regclass('public.meldungen') is not null then
-    execute 'select exists (select 1 from public.meldungen)' into gemeldet;
-  end if;
-  if gemeldet then
     raise exception 'ZUERST ueber public.meldungen entscheiden (melden-zurueck.sql, Entscheid Flo): diese Fassung von meine_daten() kennt die Meldungen nicht';
   end if;
-  foreach tab in array array['duell_gesehen', 'postfach_briefe'] loop
-    if pg_catalog.to_regclass('public.' || tab) is not null then
-      execute pg_catalog.format('select exists (select 1 from public.%I)', tab) into belegt;
-      if belegt then
-        raise exception 'ZUERST ueber public.% entscheiden (Rueckweg dazu): diese Fassung von meine_daten() kennt diese Daten nicht', tab;
-      end if;
-    end if;
-  end loop;
+  if pg_catalog.to_regclass('public.postfach_briefe') is not null then
+    raise exception 'ZUERST supabase/postfach-zurueck.sql einspielen: diese Fassung von meine_daten() kennt das Postfach nicht';
+  end if;
+  if pg_catalog.to_regclass('public.duell_gesehen') is not null then
+    raise exception 'ZUERST ueber public.duell_gesehen entscheiden (raetsel-duell-gesehen-zurueck.sql laesst sie stehen, Entscheid Flo): diese Fassung von meine_daten() kennt die gesehenen Raetsel nicht';
+  end if;
 end;
 $$;
 

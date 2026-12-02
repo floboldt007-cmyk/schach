@@ -182,7 +182,10 @@ d = await auskunft(A);
 pruefe('nach dem Abbruch: die Auskunft nennt die Weltrangliste weiter', d && 'weltrang' in (d.kronen || {}), Object.keys(d?.kronen || {}).join());
 f = await lauf(db, 'weltrang-zurueck.sql', lies('supabase/weltrang-zurueck.sql'));
 pruefe('weltrang-zurueck.sql laeuft', f === null, f);
-// Gemerkte Raetsel (T-077), Postfach (T-029), Meldungen (#346): solange Zeilen da sind, bricht der Auskunft-Rueckweg ab
+// Gemerkte Raetsel (T-077), Postfach (T-029), Meldungen (#346): solange die Tabelle da ist (auch leer, der Trigger schreibt weiter),
+// bricht der Auskunft-Rueckweg ab
+const WEGWEISER = { duell_gesehen: 'raetsel-duell-gesehen-zurueck.sql laesst sie stehen, Entscheid Flo', postfach_briefe: 'supabase/postfach-zurueck.sql',
+  meldungen: 'melden-zurueck.sql, Entscheid Flo' };
 for (const [tab, form, werte, teil] of [
   ['duell_gesehen', 'user_id uuid, raetsel text, zuletzt_am timestamptz default now()', `(user_id, raetsel) values ('${A}', 'r-anna')`, (x) => x.raetsel_duell?.gesehen],
   ['postfach_briefe', 'id uuid default gen_random_uuid(), user_id uuid, art text, erstellt_am timestamptz default now()', `(user_id, art) values ('${A}', 'begruessung')`, (x) => x.postfach],
@@ -192,9 +195,13 @@ for (const [tab, form, werte, teil] of [
   d = await auskunft(A);
   pruefe(`die Auskunft nennt ${tab}`, teil(d)?.length === 1, JSON.stringify(teil(d)));
   f = await lauf(db, 'daten-auskunft-zurueck.sql', lies('supabase/daten-auskunft-zurueck.sql'));
-  pruefe(`daten-auskunft-zurueck.sql bricht ab, solange ${tab} Zeilen hat`, new RegExp('ZUERST ueber public.' + tab).test(f || ''), f);
+  pruefe(`daten-auskunft-zurueck.sql bricht ab, solange ${tab} besteht`, /ZUERST /.test(f || '') && (f || '').includes(WEGWEISER[tab]), f);
   f = await lauf(db, 'leeren', `delete from public.${tab};`);
   pruefe(`${tab} geleert`, f === null, f);
+  f = await lauf(db, 'daten-auskunft-zurueck.sql', lies('supabase/daten-auskunft-zurueck.sql'));
+  pruefe(`daten-auskunft-zurueck.sql bricht auch ab, wenn ${tab} leer ist`, /ZUERST /.test(f || '') && (f || '').includes(WEGWEISER[tab]), f);
+  f = await lauf(db, 'entfernen', `drop table public.${tab};`);
+  pruefe(`${tab} entfernt`, f === null, f);
 }
 f = await lauf(db, 'daten-auskunft-zurueck.sql', lies('supabase/daten-auskunft-zurueck.sql'));
 pruefe('nach weltrang-zurueck.sql laeuft daten-auskunft-zurueck.sql', f === null, f);

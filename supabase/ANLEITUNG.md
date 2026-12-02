@@ -645,7 +645,7 @@ Konto (Löschung über `auth.users`) und stehen in der Datenauskunft unter `raet
 **Rückweg:** `supabase/raetsel-duell-gesehen-zurueck.sql` stellt `duell_anlegen` und `duell_beitreten` wortgleich
 wieder her und entfernt den Trigger und die neue Funktion. Die Tabelle `duell_gesehen` bleibt stehen (kein
 Datenverlust), wer sie wirklich entfernen will, steht als Befehl in der Datei.
-`daten-auskunft-zurueck.sql` bricht ab, solange Zeilen in der Tabelle liegen.
+`daten-auskunft-zurueck.sql` bricht ab, solange die Tabelle besteht (auch leer).
 
 ## Pionier-Titel für die ersten 100 Konten (Stand 01.11.2026)
 
