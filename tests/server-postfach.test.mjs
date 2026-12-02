@@ -42,10 +42,12 @@ alter default privileges in schema public grant all on tables to anon, authentic
 alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
 alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
 `;
-// dieselbe Kette wie tests/server-benutzername-bestaetigt.test.mjs (profile, abos, liga_belohnungen mit Spalte liga)
+// dieselbe Kette wie tests/server-benutzername-bestaetigt.test.mjs (profile, abos, liga_belohnungen mit Spalte liga), dazu die
+// Karten-Dateien bis karte-besitz-sicht-schema.sql (live seit 02.12.2026)
 const SCHEMATA = ['schema', 'online-schema', 'freunde-schema', 'abo-schema', 'werkstatt-schema', 'pionier-schema',
   'coach-schema', 'schule-schema', 'kronen-schema', 'zaehler-schema', 'karte-schema', 'raetsel-duell-schema',
-  'liga-bild-schema', 'zwei-ligen-schema', 'daten-schema', 'verwaltung-schema', 'benutzername-sperre-schema'];
+  'liga-bild-schema', 'zwei-ligen-schema', 'karte-elo-schema', 'karte-sondertitel-schema', 'karte-besitz-schema',
+  'karte-titel-schema', 'daten-schema', 'verwaltung-schema', 'benutzername-sperre-schema', 'karte-besitz-sicht-schema'];
 
 const A = 'a1000000-0000-4000-8000-0000000000a1';   // Bestandskonto vor dem Einspielen
 const B = 'b2000000-0000-4000-8000-0000000000b2';   // Bestandskonto vor dem Einspielen
