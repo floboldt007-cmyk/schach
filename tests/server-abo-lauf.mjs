@@ -278,6 +278,8 @@ export async function laufTests(pruefe, PGlite) {
     'Ruecknehmen/Ruecknehmen': { a: (w, o) => w.zurueck(w.token, o), b: (w) => w.zurueck(w.token), vor: true },
     'Mailabschluss/Ruecknehmen': { a: (w, o) => w.lauf({ aktion: 'formular_kuendigen', email: MAIL }, o), b: async (w) => { const m = w.s.mails.at(-1); const t = m && TOKEN.exec(m.text); return t ? w.zurueck(t[1]) : { status: 0 }; } },
     'Widerruf/Ruecknehmen': { a: (w, o) => w.lauf({ aktion: 'widerrufen' }, o), b: (w) => w.zurueck(w.token), vor: true },
+    ...Object.fromEntries([['spaet/naechster', 45, 0], ['naechster/spaet', 0, 45], ['spaet/spaeter', 45, 75], ['spaeter/spaet', 75, 45]].map(([n, x, y]) => [`Kuendigen/Kuendigen ${n}`, { kk: true,
+      a: (w, o) => w.lauf({ aktion: 'kuendigen', zeitpunkt: x ? tagIn(x) : 'naechster' }, o), b: (w) => w.lauf({ aktion: 'kuendigen', zeitpunkt: y ? tagIn(y) : 'naechster' }) }])),
     'Ruecknehmen/Widerruf': { a: (w, o) => w.zurueck(w.token, o), b: (w) => w.lauf({ aktion: 'widerrufen' }), vor: true },
   };
   for (const [name, p] of Object.entries(PAARE)) {
@@ -309,8 +311,11 @@ export async function laufTests(pruefe, PGlite) {
           const tot = w.s.sub.status === 'canceled';
           const spaeter = (x) => v.some((y) => y.id > x.id && (y.stand === 'ausgefuehrt' || y.pruefgrund || y.stand === 'eingegangen'));
           const fehler = [];
+          const zum = [a, b].filter((r) => r.status === 200 && r.wirksam_zum).map((r) => Date.parse(r.wirksam_zum) / 1000);
+          if (p.kk && zum.length && !(zum.includes(c) && zum.every((x) => c <= x))) fehler.push(`Ende ${c}, bestaetigt ${zum}`);
+          if (p.kk && !a.hand && !b.hand && zum.length < 2) fehler.push('weder bestaetigt noch Handpruefung');
           for (const [r, wer] of [[a, 'A'], [b, 'B']]) {
-            if (r.art === 'kuendigung' && r.status === 200 && r.wirksam_zum && !tot && c !== Date.parse(r.wirksam_zum) / 1000) fehler.push(`${wer}: bestaetigte Kuendigung gilt nicht`);
+            if (!p.kk && r.art === 'kuendigung' && r.status === 200 && r.wirksam_zum && !tot && c !== Date.parse(r.wirksam_zum) / 1000) fehler.push(`${wer}: bestaetigte Kuendigung gilt nicht`);
             if (r.art === 'widerruf' && r.status === 200 && !r.hand && !tot) fehler.push(`${wer}: bestaetigter Widerruf gilt nicht`);
             if (r.art === 'ruecknahme' && r.status === 200 && c && !tot && !v.some((x) => x.id > 1 && x.stand === 'ausgefuehrt')) fehler.push(`${wer}: bestaetigte Ruecknahme gilt nicht`);
           }
@@ -378,7 +383,7 @@ export async function laufTests(pruefe, PGlite) {
       const u = await welt();
       await u.lauf({ aktion: 'kuendigen' }, { tor: async (n, url) => (url.includes('api.stripe.com') ? 'fehler' : url === RESEND_API ? 'fehler' : null) });
       await u.lauf({ aktion: 'kuendigen' }, { tor: ohneStripe });
-      pruefe('Meldung nicht zustellbar: der Anspruch wird zurueckgegeben', NACH && (await zeilen('select 1 from public.abo_meldungen where vorgang = 1')).length === 0);
+      pruefe('Meldung nicht zustellbar: sie bleibt offen', NACH && (await zeilen('select 1 from public.abo_meldungen where vorgang = 1 and offen_ab is not null')).length === 1);
     }
     // W1, W2
     {
@@ -420,8 +425,26 @@ export async function laufTests(pruefe, PGlite) {
       const spaet = tagIn(45);
       let b = null;
       const a = await w.lauf({ aktion: 'kuendigen', zeitpunkt: umgekehrt ? 'naechster' : spaet }, { tor: halteBei(istRpc('abo_lauf_nehmen'), 'vor', async () => { b = await w.lauf({ aktion: 'kuendigen', zeitpunkt: umgekehrt ? spaet : 'naechster' }); }) });
-      pruefe(`W6${umgekehrt ? ' umgekehrt' : ''}: die spaeter erklaerte, bestaetigte Kuendigung gilt; die fruehere meldet denselben Termin`, b.status === 200 && Date.parse(b.wirksam_zum) / 1000 === w.s.sub.cancel_at
-        && a.status === 200 && a.wirksam_zum === b.wirksam_zum, { a, b, c: w.s.sub.cancel_at });
+      pruefe(`W6${umgekehrt ? ' umgekehrt' : ''}: die bestaetigte Kuendigung gilt; die fruehere meldet denselben Termin oder kommt zur Handpruefung`, b.status === 200 && Date.parse(b.wirksam_zum) / 1000 === w.s.sub.cancel_at
+        && a.status === 200 && (umgekehrt ? a.wirksam_zum === b.wirksam_zum : a.hand === true && !a.wirksam_zum), { a, b, c: w.s.sub.cancel_at });
+    }
+    // B11: ein bestaetigtes Ende rutscht nie nach hinten
+    {
+      const w = await welt();
+      const a = await w.lauf({ aktion: 'kuendigen' });
+      const p0 = w.s.posts.length;
+      const b = await w.lauf({ aktion: 'kuendigen', zeitpunkt: tagIn(45) });
+      const v = (await w.vorgaenge())[1];
+      const m = anKunde(w).at(-1).text;
+      pruefe('B11: spaeterer Wunschtag nach bestaetigter Kuendigung -> Handpruefung, Ende bleibt, kein POST', a.status === 200 && b.status === 200 && b.hand === true && !b.wirksam_zum && w.s.sub.cancel_at === w.s.ENDE && w.s.posts.length === p0
+        && v.stand === 'eingegangen' && v.pruefgrund === 'wunschtag_pruefen' && v.nachhol_ab === null && anBetreiber(w).length === 1, { b, v });
+      pruefe('B11: der Kunde liest, dass sein bisheriges Ende bleibt und der Wunschtag nicht ausgefuehrt ist', /bisherige Kündigung bleibt bestehen/.test(m) && /noch nicht ausgeführt/.test(m) && /nicht nach hinten/.test(m), m);
+      const c = await w.lauf({ aktion: 'kuendigen', zeitpunkt: tagIn(5) });
+      pruefe('B11: ein frueherer Wunschtag bleibt wie bisher', c.status === 200 && !c.hand && w.s.sub.cancel_at <= w.s.ENDE, c);
+      const x = await welt();
+      const d = await x.lauf({ aktion: 'kuendigen', zeitpunkt: tagIn(75) });
+      const e = await x.lauf({ aktion: 'kuendigen', zeitpunkt: tagIn(45) });
+      pruefe('B11: nach vorne geht es weiter automatisch', d.status === 200 && e.status === 200 && !e.hand && x.s.sub.cancel_at === Date.parse(e.wirksam_zum) / 1000 && e.wirksam_zum < d.wirksam_zum, { d, e });
     }
     // Widerruf wartet nicht auf einen abgestuerzten Kuendigungslauf
     {
@@ -508,6 +531,76 @@ export async function laufTests(pruefe, PGlite) {
         const x = (await w.vorgaenge())[0];
         pruefe('Wiederholer: nach 7 Versuchen aufgegeben, zweite Betreibermeldung, dann Ruhe', x.pruefgrund === 'wiederholer_aufgegeben' && x.nachhol_ab === null && x.stand === 'eingegangen' && x.nachhol_versuche === 7 && anBetreiber(w).length === 2, { x, m: anBetreiber(w).map((m) => m.subject) });
         pruefe('Wiederholer: dem Kunden schreibt er bei Fehlversuchen nichts', anKunde(w).length === 1);
+      }
+      {
+        const w = await offen();
+        await w.lauf({ aktion: 'kuendigen' });
+        let stripe = 0;
+        await nach(w, { tor: async (n, u) => { if (u.includes('api.stripe.com')) stripe++; } });
+        const v = (await w.vorgaenge())[0];
+        pruefe('Wiederholer: gibt es eine spaetere Erklaerung, laeuft gar nichts, nur Pruefgrund und Meldung', stripe === 0 && v.nachhol_versuche === 0 && v.nachhol_ab === null && v.pruefgrund === 'spaetere_erklaerung'
+          && anBetreiber(w).some((m) => /spaeter/.test(m.subject)), { v, stripe });
+      }
+      // B11: Erstattung nach beendetem Widerruf, nicht zugestellte Meldung
+      {
+        const keinRefund = async (n, u, o, ph) => (u.includes('/refunds') && o.method === 'POST' && ph === 'vor' ? 'fehler' : null);
+        const eFaellig = () => db.exec("update public.abo_erstattungen set nachhol_ab = now() - interval '1 minute' where nachhol_ab is not null");
+        const order = async () => (await zeilen('select * from public.abo_erstattungen'))[0];
+        const w = await welt();
+        const a = await w.lauf({ aktion: 'widerrufen' }, { tor: keinRefund });
+        const e0 = await order();
+        pruefe('Erstattung offen: Abo beendet, Auftrag eingeplant, Betreiber gemeldet, Kunde ohne falschen Betrag', a.status === 200 && a.erstattet_cent === null && w.s.sub.status === 'canceled' && e0.stand === 'offen' && e0.nachhol_ab > new Date()
+          && anBetreiber(w).length === 1, { a, e0 });
+        await w.lauf({ aktion: 'nachholen', token: await token() });
+        pruefe('Erstattung: vor der Wartezeit nichts', w.s.refunds === 0);
+        await eFaellig();
+        await Promise.all([w.lauf({ aktion: 'nachholen', token: await token() }), w.lauf({ aktion: 'nachholen', token: await token() })]);
+        const e1 = await order();
+        pruefe('Erstattung: Wiederholer zahlt genau einmal, auch zu zweit', w.s.refunds === 1 && e1.stand === 'erledigt', e1);
+        await eFaellig();
+        await w.lauf({ aktion: 'nachholen', token: await token() });
+        pruefe('Erstattung: danach Ruhe', w.s.refunds === 1);
+        const h = await welt();
+        await h.lauf({ aktion: 'widerrufen' }, { tor: keinRefund });
+        await db.exec("update public.abo_erstattungen set lauf_bis = null");
+        await db.query("select public.abo_erstattung_von_hand('sub_Lauf1')");
+        await eFaellig();
+        await h.lauf({ aktion: 'nachholen', token: await token() });
+        pruefe('Erstattung: hat Flo uebernommen, zahlt der Wiederholer nie', h.s.refunds === 0 && (await order()).stand === 'hand');
+        const o = await welt();
+        await o.lauf({ aktion: 'widerrufen' }, { tor: delWeg });
+        await db.exec("update public.abo_erstattungen set nachhol_ab = now() - interval '1 minute'");
+        await o.lauf({ aktion: 'nachholen', token: await token() });
+        pruefe('Erstattung: nie, solange der Widerruf nicht ausgefuehrt ist', o.s.refunds === 0 && o.s.sub.status === 'active');
+        const g = await welt();
+        await g.lauf({ aktion: 'widerrufen' }, { tor: keinRefund });
+        for (let i = 0; i < 9; i++) { await eFaellig(); await g.lauf({ aktion: 'nachholen', token: await token() }, { tor: keinRefund }); }
+        const eg = await order();
+        pruefe('Erstattung: nach 7 Versuchen aufgegeben, zweite Meldung, Auftrag bleibt offen', eg.nachhol_versuche === 7 && eg.nachhol_ab === null && eg.stand === 'offen' && anBetreiber(g).length === 2 && g.s.refunds === 0, { eg, m: anBetreiber(g).map((m) => m.subject) });
+        const u = await welt();
+        await u.lauf({ aktion: 'widerrufen' }, { tor: keinRefund });
+        await db.exec("update public.abo_erstattungen set nachhol_ab = now() - interval '61 minutes'");
+        pruefe('Erstattung: liegt sie ueber 60 Minuten, wird die Probe rot', (await eine('select public.abo_nachhol_ueberfaellig() x')).x === true);
+
+        const keineMeldung = async (n, u2, opt) => (u2.includes('api.stripe.com') || (u2 === RESEND_API && String(opt.body).includes('kontakt@crownmate.example"]')) ? 'fehler' : null);
+        const mFaellig = () => db.exec("update public.abo_meldungen set offen_ab = now() - interval '1 minute' where offen_ab is not null");
+        const x = await welt();
+        await x.lauf({ aktion: 'kuendigen' }, { tor: keineMeldung });
+        pruefe('Meldung: nicht zugestellt, nichts angekommen', anBetreiber(x).length === 0);
+        await db.exec('update public.abo_vorgaenge set nachhol_ab = null');
+        await mFaellig();
+        await Promise.all([x.lauf({ aktion: 'nachholen', token: await token() }), x.lauf({ aktion: 'nachholen', token: await token() })]);
+        pruefe('Meldung: der Wiederholer holt sie genau einmal nach, ohne Kundendaten', anBetreiber(x).length === 1 && !anBetreiber(x)[0].text.includes(MAIL) && (await zeilen('select 1 from public.abo_meldungen where offen_ab is not null')).length === 0, anBetreiber(x));
+        const y = await welt();
+        await y.lauf({ aktion: 'kuendigen' }, { tor: ohneStripe });
+        pruefe('Meldung: zugestellt heisst erledigt', anBetreiber(y).length === 1 && (await zeilen('select 1 from public.abo_meldungen where offen_ab is not null')).length === 0);
+        const z = await welt();
+        await z.lauf({ aktion: 'kuendigen' }, { tor: async (n, u2) => (u2.includes('api.stripe.com') || u2.includes('abo_meldung_fertig') || u2.includes('abo_meldung_zurueck') || u2 === RESEND_API ? 'fehler' : null) });
+        pruefe('Meldung: Absturz zwischen Anspruch und Versand bleibt offen', (await zeilen('select 1 from public.abo_meldungen where offen_ab is not null')).length === 1);
+        await db.exec("update public.abo_vorgaenge set nachhol_ab = null; update public.abo_meldungen set offen_ab = now() - interval '61 minutes'");
+        pruefe('Meldung: liegt sie ueber 60 Minuten, wird die Probe rot', (await eine('select public.abo_nachhol_ueberfaellig() x')).x === true);
+        for (let i = 0; i < 9; i++) { await mFaellig(); await z.lauf({ aktion: 'nachholen', token: await token() }, { tor: async (n, u2) => (u2 === RESEND_API ? 'fehler' : null) }); }
+        pruefe('Meldung: nach 7 Versuchen Schluss, sie bleibt als offen sichtbar', (await eine('select versuche, offen_ab from public.abo_meldungen')).versuche === 7 && (await eine('select offen_ab from public.abo_meldungen')).offen_ab !== null);
       }
       {
         const w = await offen('widerrufen');
