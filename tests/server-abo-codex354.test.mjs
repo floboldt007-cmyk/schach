@@ -416,7 +416,8 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
   await n.lauf({ aktion: 'formular_kuendigen', email: MAIL }, { anon: true, hintergrund: (x) => auf.push(x) });
   await Promise.all(auf);
   const st = n.aufrufe.filter((x) => x.url.endsWith('abo_kuendigung_abschliessen') && JSON.parse(x.body).p_stand !== null).map((x) => JSON.parse(x.body).p_stand);
-  pruefe('Q7-W9: Handpruefung, nichts an Stripe', st.join() === 'fehlgeschlagen' && n.s.keys.size === 0 && /noch nicht ausgeführt/.test(n.mails()[0].text), st);
+  // B14: ohne lesbare Periode bleibt die Erklaerung gespeichert (periode_unlesbar), Betreiber gemeldet
+  pruefe('Q7-W9: Handpruefung, nichts an Stripe', st.join() === 'eingegangen' && n.aufrufe.some((x) => x.url.endsWith('abo_vorgang_pruefen') && JSON.parse(x.body).p_grund === 'periode_unlesbar') && n.s.keys.size === 0 && /noch nicht ausgeführt/.test(n.mails()[0].text), st);
 }
 // Q7 W10: zwei Kuendigungen in derselben Minute haben verschiedene Mail-Keys
 {

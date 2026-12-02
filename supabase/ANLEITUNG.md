@@ -1131,11 +1131,15 @@ Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft. Reihenfolge:
    Handerstattung weiter `abo_erstattung_von_hand`. Nicht zugestellte Meldungen sendet er ebenso nach; bleiben sie offen, bleibt
    die Server-Probe rot (`select * from public.abo_meldungen where offen_ab is not null;`, erledigt: `offen_ab = null` setzen).
    **Verlängert nach dem Eingang (B13):** Begann bei Stripe eine neue Periode, nachdem der Kunde gekündigt hatte (Eingang gespeichert,
-   Ausführung kam zu spät), beendet die Function das Abo sofort. Der Vorgang steht als `ausgefuehrt` mit `pruefgrund =
+   Ausführung kam zu spät), beendet die Function das Abo sofort, wenn angemeldet oder per Link gekündigt wurde. **Beim Formular ohne
+   Anmeldung nie** (das kann jeder abschicken): dann nur zum Periodenende, der Rücknahme-Link bleibt, sonst derselbe Handfall
+   (`zurueckgenommen`: nichts erstatten). Liegt daneben eine offene angemeldete Kündigung, kommt sie als `spaetere_erklaerung`. Der Vorgang steht als `ausgefuehrt` mit `pruefgrund =
    'verlaengert_nach_eingang'`, du bekommst eine Meldung, der Kunde liest, dass die Kündigung zum Eingang gilt und eine spätere
    Abbuchung erstattet wird. **Das Geld bewegt nie die Automatik:** im Dashboard alle Abbuchungen dieses Abos nach dem Eingang
-   (`wirksam_zum`) erstatten, offene Rechnungen stornieren, dem Kunden schreiben, dann `pruefgrund = null`. Alte, noch offene
-   Kündigungen desselben Abos schließt derselbe Lauf mit.
+   (Uhrzeit steht in der Meldung) erstatten, offene Rechnungen stornieren, dem Kunden schreiben, dann `pruefgrund = null`. Alte, noch offene
+   Kündigungen desselben Abos schließt derselbe Lauf mit. Stürzt er genau zwischen Beenden und Abschluss ab und der Kunde kauft
+   vor dem nächsten Lauf neu, endet es als `anderes_abo` mit Meldung: dann auch die Bestätigung von Hand schicken.
+   `periode_unlesbar`: Stripe nannte keinen Periodenbeginn, nichts ausgeführt, von Hand ausführen.
    **Nachgeholte Erstattung (B13):** Zahlt der Wiederholer einen Widerruf nach, trägt er `erstattet_cent` ein und schickt dem Kunden
    eine zweite Mail (`abo_meldungen`, Art `kunde_erstattet`).
    **Ende nie nach hinten:** Steht bei Stripe schon ein Ende, führt niemand automatisch einen späteren Wunschtag aus. Die Erklärung

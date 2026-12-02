@@ -920,14 +920,14 @@ $$;
 -- nicht zu Lasten des Kunden. Nicht mitgezaehlt: ein Wunschtag nach der Verlaengerung, nicht freigegebene Formulare und alles
 -- vor einer Ruecknahme (danach wollte der Kunde das Abo behalten). Nur intern.
 create or replace function public.abo_kuendigung_alte(p_abo text, p_vorgang bigint, p_start timestamptz)
-returns table (id bigint, erstellt_am timestamptz) -- kein Zeilentyp: der hinge am Rueckweg der Tabelle
+returns table (id bigint, erstellt_am timestamptz, weg text) -- kein Zeilentyp: der hinge am Rueckweg der Tabelle
 language plpgsql
 stable
 security definer
 set search_path = ''
 as $$
 begin
-  return query select v.id, v.erstellt_am from public.abo_vorgaenge v
+  return query select v.id, v.erstellt_am, v.weg from public.abo_vorgaenge v
   where v.abo_id = p_abo and v.id <= p_vorgang and v.art = 'kuendigung' and v.stand = 'eingegangen' and v.erstellt_am < p_start
     and public.abo_erklaerung_echt(v.stand, v.pruefgrund, v.weg, v.freigegeben)
     and (v.wunsch_zum is null or v.wunsch_zum <= (p_start at time zone 'Europe/Berlin')::date)
@@ -935,20 +935,24 @@ begin
 end;
 $$;
 
--- Frueheste davon, oder null: die Periode hat nicht nach dem Eingang begonnen
+-- null: die Periode hat nicht nach dem Eingang begonnen. Sonst { eingang, sofort }. sofort (unumkehrbar beenden) nur, wenn
+-- p_vorgang und der Eingang nicht aus dem Formular kommen, das jeder abschicken kann (B14); eingang ist dann der frueheste davon.
 create or replace function public.abo_kuendigung_verlaengert(p_abo text, p_vorgang bigint, p_start timestamptz)
-returns timestamptz
+returns jsonb
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select min(v.erstellt_am) from public.abo_kuendigung_alte(p_abo, p_vorgang, p_start) v;
+  select case when x.alle is not null then jsonb_build_object('eingang', coalesce(x.echt, x.alle), 'sofort', x.echt is not null) end
+  from (select min(v.erstellt_am) alle, min(v.erstellt_am) filter (where v.weg <> 'formular'
+      and exists (select 1 from public.abo_vorgaenge e where e.id = p_vorgang and e.weg <> 'formular')) echt
+    from public.abo_kuendigung_alte(p_abo, p_vorgang, p_start) v) x;
 $$;
 
--- Abschluss, nachdem das Abo bei Stripe sofort beendet ist. In EINER Transaktion: dieser Vorgang und die alten sind
--- ausgefuehrt (wirksam zum fruehesten Eingang), Grund, Betreibermeldung. Geld bewegt hier nichts: die Erstattung ist Handarbeit.
-create or replace function public.abo_kuendigung_verlaengert_fertig(p_id bigint, p_lauf uuid, p_start timestamptz, p_erklaerung text, p_meldung text)
+-- Abschluss. p_wirksam null: sofort beendet, wirksam zum Eingang; sonst laeuft das Abo bis p_wirksam (B14). In EINER
+-- Transaktion: dieser Vorgang und die alten sind ausgefuehrt (bei p_wirksam nur alte Formulare, Angemeldetes bleibt offen), Grund, Betreibermeldung. Geld bewegt hier nichts: die Erstattung ist Handarbeit.
+create or replace function public.abo_kuendigung_verlaengert_fertig(p_id bigint, p_lauf uuid, p_start timestamptz, p_wirksam timestamptz, p_erklaerung text, p_meldung text)
 returns boolean
 language plpgsql
 security definer
@@ -960,7 +964,8 @@ declare
   v_alte bigint[];
 begin
   select x.abo_id into v_abo from public.abo_vorgaenge x where x.id = p_id;
-  select min(a.erstellt_am), array_agg(a.id) into v_eingang, v_alte from public.abo_kuendigung_alte(v_abo, p_id, p_start) a;
+  select array_agg(a.id) into v_alte from public.abo_kuendigung_alte(v_abo, p_id, p_start) a where p_wirksam is null or a.weg = 'formular';
+  v_eingang := coalesce(p_wirksam, (public.abo_kuendigung_verlaengert(v_abo, p_id, p_start) ->> 'eingang')::timestamptz);
   if v_eingang is null or public.abo_kuendigung_abschliessen(p_id, 'ausgefuehrt', v_eingang, false, p_erklaerung, p_lauf) is not true then return false; end if;
   update public.abo_vorgaenge x set stand = 'ausgefuehrt', wirksam_zum = v_eingang, nachhol_ab = null, pruefgrund = 'verlaengert_nach_eingang'
   where x.id = p_id or (x.id = any(v_alte) and x.stand = 'eingegangen');
@@ -1570,9 +1575,9 @@ revoke all on function public.abo_meldung_nehmen(bigint, text, text) from anon, 
 revoke all on function public.abo_meldung_zurueck(bigint, text) from anon, authenticated, public;
 revoke all on function public.abo_kuendigung_alte(text, bigint, timestamptz) from anon, authenticated, public, service_role;
 revoke all on function public.abo_kuendigung_verlaengert(text, bigint, timestamptz) from anon, authenticated, public;
-revoke all on function public.abo_kuendigung_verlaengert_fertig(bigint, uuid, timestamptz, text, text) from anon, authenticated, public;
+revoke all on function public.abo_kuendigung_verlaengert_fertig(bigint, uuid, timestamptz, timestamptz, text, text) from anon, authenticated, public;
 grant execute on function public.abo_kuendigung_verlaengert(text, bigint, timestamptz) to service_role;
-grant execute on function public.abo_kuendigung_verlaengert_fertig(bigint, uuid, timestamptz, text, text) to service_role;
+grant execute on function public.abo_kuendigung_verlaengert_fertig(bigint, uuid, timestamptz, timestamptz, text, text) to service_role;
 revoke all on function public.abo_meldung_fertig(bigint, text) from anon, authenticated, public;
 revoke all on function public.abo_meldung_offen() from anon, authenticated, public;
 revoke all on function public.abo_nachhol_erstattung() from anon, authenticated, public;
