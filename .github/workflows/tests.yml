@@ -125,7 +125,7 @@ jobs:
         run: node tests/server-karte-sondertitel.test.mjs
       - name: Karte-Besitz-Vorschlag pruefen (nicht eingespielt; Rahmen nur mit Beleg, Rueckweg)
         run: node tests/server-karte-besitz.test.mjs
-      - name: Gegner-Effekte-Vorschlag pruefen (nicht eingespielt; Besitz, RLS, Rueckweg, Listen wie die App)
+      - name: Gegner-Effekte pruefen (Liste noch nicht eingespielt; Besitz, RLS-Test, Rueckwege, Listen wie die App)
         run: node tests/server-gegner-effekte.test.mjs
       - name: Karte-Titel-Vorschlag pruefen (nicht eingespielt; Gold- und Level-Titel nur mit Beleg, Rueckweg)
         run: node tests/server-karte-titel.test.mjs

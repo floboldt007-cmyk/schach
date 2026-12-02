@@ -1,4 +1,5 @@
-// Vorschlag Effekte vom Gegner (supabase/gegner-effekte-schema.sql, noch nicht eingespielt, R26 21.11.2026): fuehrt die
+// Effekte vom Gegner (supabase/gegner-effekte-schema.sql, eingespielt 22.11.2026) und der Vorschlag gegner-effekte-liste-
+// schema.sql (C12, 02.12.2026, noch nicht eingespielt: Shop-Saetze in der Liste, eine unbekannte Kennung kippt nur ihr Feld): fuehrt die
 // bisherigen Schemas und den Vorschlag WIRKLICH aus, in PGlite (ohne Netz, ohne Supabase). Der Gegner bekommt Figuren,
 // Zug-Animation und Finisher nur, wenn der Server den Besitz belegt (Standard fuer alle, sonst Sonderstueck); alles
 // andere ist null. Unbeteiligte und anon sehen nichts, die Tabelle ist nicht direkt lesbar, eine fremde Kennung wird
@@ -21,18 +22,22 @@ function pruefe(name, bedingung, info) {
 
 // --- Listen: SQL gegen App (ohne Datenbank) ---
 const schema = lies('supabase/gegner-effekte-schema.sql');
-const sqlListe = (art) => {
-  const m = schema.match(new RegExp(`when '${art}' then array\\[([^\\]]*)\\]`));
+const liste = lies('supabase/gegner-effekte-liste-schema.sql');
+const sqlListe = (art, aus = liste) => {
+  const m = aus.match(new RegExp(`when '${art}' then array\\[([^\\]]*)\\]`));
   return m ? [...m[1].matchAll(/'([a-z0-9-]+)'/g)].map((x) => x[1]) : [];
 };
 const labor = lies('js/labor.js').match(/LABOR_FIGUREN = Object\.freeze\(\[([^\]]*)\]/);
 const appFiguren = ['cburnett', 'blaupause', ...(labor ? [...labor[1].matchAll(/'([a-z0-9-]+)'/g)].map((x) => x[1]) : [])];
 const appFinisher = [...lies('js/pakete/finisher/index.js').matchAll(/Object\.freeze\(\{ id: '([a-z0-9-]+)', text:/g)].map((x) => x[1]);
 const vorrat = JSON.parse(lies('assets/shop/vorrat.json'));
+const shopFiguren = vorrat.stuecke.filter((s) => s.art === 'figuren').map((s) => s.id);
+const alleFiguren = [...new Set([...appFiguren, ...shopFiguren])];
 const appZug = ['aus', ...vorrat.stuecke.filter((s) => s.art === 'effekt' && s.anlass === 'zug').map((s) => s.id)];
 const gleich = (a, b) => a.length === b.length && [...a].sort().join() === [...b].sort().join();
-pruefe('Liste figuren = cburnett, blaupause und LABOR_FIGUREN (js/labor.js, js/figurensatz.js)', gleich(sqlListe('figuren'), appFiguren),
-  { sql: sqlListe('figuren'), app: appFiguren });
+pruefe('Liste figuren = cburnett, blaupause, LABOR_FIGUREN und die Shop-Figuren aus vorrat.json', shopFiguren.length > 5 && gleich(sqlListe('figuren'), alleFiguren),
+  { fehlt: alleFiguren.filter((x) => !sqlListe('figuren').includes(x)), zuviel: sqlListe('figuren').filter((x) => !alleFiguren.includes(x)) });
+pruefe('Gegenprobe: in der eingespielten Liste fehlen Shop-Figuren (Grund fuer den Vorschlag)', shopFiguren.some((x) => !sqlListe('figuren', schema).includes(x)));
 pruefe('Liste finisher = FINISHER (js/pakete/finisher/index.js)', appFinisher.length > 3 && gleich(sqlListe('finisher'), appFinisher),
   { sql: sqlListe('finisher'), app: appFinisher });
 pruefe('Liste zug = aus und die Zug-Effekte aus assets/shop/vorrat.json', appZug.length > 1 && gleich(sqlListe('zug'), appZug),
@@ -91,6 +96,7 @@ async function neueDb({ werkstatt = true } = {}) {
   let f = await lauf(db, 'Attrappe', ATTRAPPE);
   for (const d of [...BISHER, ...(werkstatt ? WERKSTATT : [])]) f = f || await lauf(db, d, lies(d));
   f = f || await lauf(db, 'gegner-effekte-schema.sql', schema);
+  f = f || await lauf(db, 'gegner-effekte-liste-schema.sql', liste);
   if (f) return { db, fehler: f };
   await db.exec(`
   insert into auth.users (id, email) values ('${A}', 'a@x'), ('${B}', 'b@x'), ('${C}', 'c@x'), ('${D}', 'd@x');
@@ -139,7 +145,7 @@ const waehle = (db, uid, f, z, fi) => als(db, uid, `select public.effekte_waehle
   const { db, fehler } = await neueDb();
   pruefe('bisherige Schemas, Werkstatt, Pionier und der Vorschlag laufen', !fehler, fehler);
   if (fehler) { console.log(`\n${ok}/${gesamt} bestanden`); process.exit(1); }
-  pruefe('Vorschlag ist wiederholbar (zweites Einspielen ohne Fehler)', !(await lauf(db, 'zweimal', schema)));
+  pruefe('Vorschlag ist wiederholbar (zweites Einspielen ohne Fehler)', !(await lauf(db, 'zweimal', liste)));
 
   let e = await effekte(db, A, 'ab');
   pruefe('ohne gemeldete Wahl: beide Seiten null (Gegner zeigt den Standard)', e && e.w && e.s && e.w.figuren === null && e.s.zug === null
@@ -172,10 +178,34 @@ const waehle = (db, uid, f, z, fi) => als(db, uid, `select public.effekte_waehle
   pruefe('Erfinder-Titel weg -> Zug-Effekt null, Signatur haengt am eigenen Stueck', e.w.zug === null && e.w.finisher === 'signatur', e.w);
 
   // Ablehnungen
-  let r = await waehle(db, B, 'unbekannt', null, null);
-  pruefe('fremde Kennung -> EFFEKTE_WAHL', /EFFEKTE_WAHL/.test(r.fehler || ''), r);
-  r = await waehle(db, B, null, 'konfetti', null);
-  pruefe('Sieg-Effekt ist kein Zug-Effekt -> EFFEKTE_WAHL', /EFFEKTE_WAHL/.test(r.fehler || ''), r);
+  const stand = async () => (await db.query(`select figuren, zug, finisher from public.karte_effekte where user_id = '${A}'`)).rows[0];
+  const GUT = ['drachen', 'funkenspur', 'signatur'];
+  let r;
+  for (const [i, feld] of ['figuren', 'zug', 'finisher'].entries()) {
+    await waehle(db, A, ...GUT);
+    r = await waehle(db, A, ...GUT.map((x, j) => (j === i ? 'gibts-nicht' : x)));
+    const z = await stand();
+    pruefe(`unbekannte Kennung in ${feld}: nur dieses Feld wird null, kein alter Wert, die anderen bleiben`, r.r === true && z
+      && ['figuren', 'zug', 'finisher'].every((f, j) => z[f] === (j === i ? null : GUT[j])), { r, z });
+  }
+  r = await waehle(db, A, 'drachen', 'konfetti', 'signatur');
+  pruefe('Sieg-Effekt ist kein Zug-Effekt: zug null, Rest bleibt', r.r === true && (await stand()).zug === null, r);
+  r = await waehle(db, B, 'rubinkrone', 'aus', 'aus');
+  e = await effekte(db, A, 'ab');
+  pruefe('Shop-Satz ohne Beleg: meldbar, aber fuer den Gegner null; Zug und Finisher kommen an', r.r === true && e.s.figuren === null
+    && e.s.zug === 'aus' && e.s.finisher === 'aus', { r, s: e.s });
+  await db.exec(`insert into public.sonderstuecke (stueck_id, art, user_id, nummer) values ('erfinder-titel', 'titel', '${A}', 0)
+    on conflict (stueck_id) do update set user_id = excluded.user_id`);
+  for (const id of shopFiguren) {
+    r = await waehle(db, A, id, 'funkenspur', 'krone');
+    e = await effekte(db, B, 'ab');
+    pruefe(`Erfinder mit Shop-Satz ${id}: der Gegner sieht Satz, Zug und Finisher`, r.r === true && e.w.figuren === id
+      && e.w.zug === 'funkenspur' && e.w.finisher === 'krone', { r, w: e.w });
+  }
+  e = await effekte(db, B, 'ab');
+  const vorB = JSON.stringify((await db.query(`select * from public.karte_effekte where user_id = '${A}'`)).rows);
+  await waehle(db, B, 'cburnett', 'aus', 'aus');
+  pruefe('eine Meldung von B aendert die Zeile von A nicht', vorB === JSON.stringify((await db.query(`select * from public.karte_effekte where user_id = '${A}'`)).rows));
   r = await waehle(db, B, null, null, null);
   pruefe('null fuer alles ist erlaubt (Standard)', r.r === true, r);
   r = await als(db, C, `select public.effekte_der_partie('${await partie(db, 'ab')}') as e`);
@@ -184,14 +214,39 @@ const waehle = (db, uid, f, z, fi) => als(db, uid, `select public.effekte_waehle
   pruefe('anon darf effekte_der_partie nicht ausfuehren', /permission denied/.test(r.fehler || ''), r);
   r = await als(db, null, `select public.effekte_waehle('cburnett', null, null) as r`, 'anon');
   pruefe('anon darf effekte_waehle nicht ausfuehren', /permission denied/.test(r.fehler || ''), r);
+  r = await als(db, null, `select public.effekte_waehle('cburnett', null, null) as r`);
+  pruefe('angemeldete Rolle ohne Konto-Kennung -> EFFEKTE_ANMELDUNG', /EFFEKTE_ANMELDUNG/.test(r.fehler || ''), r);
   r = await als(db, B, `select count(*)::int as n from public.karte_effekte`);
   pruefe('Tabelle karte_effekte ist fuer Angemeldete nicht direkt lesbar', /permission denied/.test(r.fehler || ''), r);
   r = await als(db, B, `select public.effekte_von('${A}') as e`);
   pruefe('effekte_von (intern) ist fuer Angemeldete gesperrt', /permission denied/.test(r.fehler || ''), r);
+  r = await als(db, B, `select public.effekte_liste('figuren') as e`);
+  pruefe('effekte_liste (intern) ist fuer Angemeldete gesperrt', /permission denied/.test(r.fehler || ''), r);
   r = await als(db, B, `select public.effekte_besitzt('${A}', 'zug', 'funkenspur') as e`);
   pruefe('effekte_besitzt (intern) ist fuer Angemeldete gesperrt', /permission denied/.test(r.fehler || ''), r);
   r = await als(db, B, `insert into public.karte_effekte (user_id, figuren) values ('${B}', 'drachen') returning user_id`);
   pruefe('direktes Schreiben in karte_effekte ist gesperrt', /permission denied/.test(r.fehler || ''), r);
+
+  // SQL-Test fuer den Editor, danach der Rueckweg nur dieses Vorschlags: alte Liste, alte Ablehnung, Tabelle bleibt
+  const rls = await lauf(db, 'rls', lies('supabase/gegner-effekte-rls-test.sql'));
+  pruefe('gegner-effekte-rls-test.sql besteht nach dem Einspielen', !rls, rls);
+  if (rls) await db.exec('rollback; reset role;');
+  const def = async () => JSON.stringify((await db.query(`select p.proname, pg_get_functiondef(p.oid) as d, p.proacl::text as a from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'effekte\\_%' order by 1`)).rows);
+  const neu = await def();
+  await waehle(db, A, 'rubinkrone', 'funkenspur', 'krone');
+  const lz = await lauf(db, 'liste zurueck', lies('supabase/gegner-effekte-liste-zurueck.sql'));
+  const zurueck = await def();
+  e = await effekte(db, B, 'ab');
+  pruefe('Listen-Rueckweg: gespeicherter Shop-Satz wird null, Rest bleibt, Zeilen bleiben', !lz && e.w.figuren === null && e.w.zug === 'funkenspur', { lz, w: e.w });
+  r = await waehle(db, A, 'rubinkrone', null, null);
+  pruefe('Listen-Rueckweg: wieder EFFEKTE_WAHL wie zuvor', /EFFEKTE_WAHL/.test(r.fehler || ''), r);
+  const rlsAlt = await lauf(db, 'rls alt', lies('supabase/gegner-effekte-rls-test.sql'));
+  await db.exec('rollback');
+  pruefe('Gegenprobe: der RLS-Test faellt auf der alten Fassung durch', /FEHLER|EFFEKTE_WAHL/.test(rlsAlt || ''), rlsAlt);
+  await lauf(db, 'alt', schema);
+  pruefe('Listen-Rueckweg ergibt genau die eingespielte Fassung (Text und Rechte)', zurueck === await def() && zurueck !== neu);
+  pruefe('Vorschlag laesst sich danach neu einspielen, dieselbe Fassung', !(await lauf(db, 'neu', liste)) && neu === await def());
 
   // Rueckweg
   const zf = await lauf(db, 'zurueck', lies('supabase/gegner-effekte-zurueck.sql'));
@@ -200,7 +255,7 @@ const waehle = (db, uid, f, z, fi) => als(db, uid, `select public.effekte_waehle
   const tab = (await db.query(`select to_regclass('public.karte_effekte') is null as weg`)).rows[0].weg;
   pruefe('Rueckweg laeuft und raeumt Funktionen und Tabelle ab', !zf && rest === 0 && tab === true, { zf, rest, tab });
   pruefe('Rueckweg ist wiederholbar', !(await lauf(db, 'zurueck 2', lies('supabase/gegner-effekte-zurueck.sql'))));
-  pruefe('nach dem Rueckweg laesst sich der Vorschlag neu einspielen', !(await lauf(db, 'neu', schema)));
+  pruefe('nach dem Rueckweg laesst sich beides neu einspielen', !(await lauf(db, 'neu', schema)) && !(await lauf(db, 'neu 2', liste)));
   const karte = (await als(db, A, `select public.karte_der_partie('${await partie(db, 'ab')}') as k`)).k;
   pruefe('karte_der_partie bleibt unberuehrt nutzbar', karte && karte.w && karte.s, karte);
 }

@@ -27,6 +27,10 @@
     "freunde-schema.sql": {
       "pflicht": "jetzt"
     },
+    "gegner-effekte-liste-schema.sql": {
+      "pflicht": "warnung",
+      "pflicht_ab": "C12 eingespielt (effekte_liste mit Shop-Saetzen); danach jetzt"
+    },
     "gegner-effekte-schema.sql": {
       "pflicht": "jetzt"
     },
