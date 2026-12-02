@@ -55,6 +55,9 @@
     "liga-bild-schema.sql": {
       "pflicht": "jetzt"
     },
+    "melden-schema.sql": {
+      "pflicht": "jetzt"
+    },
     "namen-filter-schema.sql": {
       "pflicht": "jetzt"
     },
@@ -68,6 +71,9 @@
       "pflicht": "jetzt"
     },
     "raetsel-duell-schema.sql": {
+      "pflicht": "jetzt"
+    },
+    "raetsel-duell-gesehen-schema.sql": {
       "pflicht": "jetzt"
     },
     "raetsel-duell-ki-sofort-schema.sql": {

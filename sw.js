@@ -7,8 +7,8 @@
 //   node tests/sw.test.mjs --aktualisieren   (zaehlt hoch und setzt STAND neu).
 // Die neue Version wartet, bis die App neu startet oder Flo im Hinweis "Neu laden" tippt
 // (Nachricht 'aktivieren', siehe js/app.js).
-const VERSION = 417;
-const STAND = '1b155b70c698';   // Pruefsumme ueber alle DATEIEN (tests/sw.test.mjs prueft sie)
+const VERSION = 419;
+const STAND = '604a6629806d';   // Pruefsumme ueber alle DATEIEN (tests/sw.test.mjs prueft sie)
 const PRAEFIX = 'schach-arena-';
 const CACHE = PRAEFIX + 'v' + VERSION;
 const BASIS = new URL('./', self.location).pathname;   // z. B. /schach/
@@ -251,6 +251,7 @@ const DATEIEN = [
   'js/serverzeit.js',
   'js/uhr.js',
   'js/freunde.js',
+  'js/melden.js',
   'js/kronen.js',
   'js/gegnersuche.js',
   'js/zaehler.js',
@@ -281,6 +282,7 @@ const DATEIEN = [
   'js/ui/duell.js',
   'js/ui/einstellungen.js',
   'js/ui/gegner-profil.js',
+  'js/ui/melden.js',
   'js/ui/premium.js',
   'js/ui/premium-emblem.js',
   'js/ui/icons.js',
@@ -1078,6 +1080,7 @@ const KERN = [
   'js/serverzeit.js',
   'js/uhr.js',
   'js/freunde.js',
+  'js/melden.js',
   'js/kronen.js',
   'js/gegnersuche.js',
   'js/openings.js',
@@ -1104,6 +1107,7 @@ const KERN = [
   'js/ui/duell.js',
   'js/ui/einstellungen.js',
   'js/ui/gegner-profil.js',
+  'js/ui/melden.js',
   'js/ui/icons.js',
   'js/ui/partie.js',
   'js/ui/seite.js',

@@ -316,6 +316,11 @@
   ends when nobody opens the app any more. We delete a matchmaking search after 2 minutes without a partner and
   invitations nobody accepted after 24 hours. Finished duels remain stored until one of the two accounts is deleted; the
   duel is then deleted for both. Download my data includes your duels with your own status in them.</p>
+  <p><b>Puzzles already seen:</b> So that you get new puzzles as often as possible, after every duel in which you made at
+  least one move we remember which puzzles were shown to you (puzzle ID and time, only the latest per puzzle). For the
+  next duel the server then picks puzzles first that neither you nor your opponent has had; your opponent is not shown
+  which ones these are. Only you can read this list, only the server can change it. It is deleted with your account and is
+  included in Download my data (Art. 6 Abs. 1 lit. b DSGVO, GDPR).</p>
 
   <h3>Online games with friends</h3>
   <p>When you play a friend online, we store both account IDs, the moves, current position, chess clock, invitation code,
@@ -338,6 +343,30 @@
   ends it as abandoned, without a result. Both counters are included in Download my data. The legal basis is our legitimate
   interest in a secure, working service (Art. 6 Abs. 1 lit. f DSGVO, GDPR; see also recital 49 on network and
   information security).</p>
+
+  <!-- T-012 Teil B (report a player), as of 01.12.2026: applies once supabase/melden-schema.sql is installed (before that
+       the app shows no report button). The daily clean-up sentence holds only with the cron job meldungen-aufraeumen:
+       mandatory step 5 in supabase/ANLEITUNG.md ("Spieler melden") before going live.
+       Review by a qualified person is pending. Evidence: .code-guardian-rechtsbelege.md -->
+  <h3 id="melden">Reporting a player</h3>
+  <p>In another player's profile sheet (in a running online game, under “Recent games” and in the world ranking) you can
+  report them, for example for an offensive username or their behaviour in the game. For this we store the account IDs of
+  you and of the reported player, the reason you chose (offensive name, behaviour in the game or something else), your
+  optional text (at most 300 characters), the reported player's username at the time of the report, the ID of the online
+  game if you reported from one, the day and time of the report and its processing status. We do not store email
+  addresses, IP addresses or moves for this.</p>
+  <p><b>Who sees what:</b> Only the operator (section 1) sees reports. Nobody can read them in the app, not even your own.
+  The reported player does not learn who reported them. A report does not trigger anything automatically: the operator
+  looks at it and decides. To prevent mass reporting, you can submit at most 5 reports per day and report the same
+  player at most once per day.</p>
+  <p>The legal basis is our legitimate interest in protecting players from insults and unfair behaviour (Art. 6(1)(f)
+  GDPR). You can object to this (Art. 21 GDPR, section 13). After 6 months the server
+  deletes reports automatically: a scheduler in the database (pg_cron) cleans up once a day, and additionally with every
+  new report. If the account of the reporting or the reported player is deleted, their reports disappear immediately. Like your account, they
+  are held by Supabase in Frankfurt as a processor (see “Where and by whom”). Download my data contains the reports you
+  submitted yourself, without the account ID of the reported player. Reports by others about you are not included,
+  because they would reveal who reported (Art. 15(4) GDPR). On request by email we will tell you whether and why there
+  are reports about your account, without naming the reporting player.</p>
 
   <h3>School mode (classes)</h3>
   <p>With an account, a teacher or a club coach can create a class (leader), and others join with a 6-character code
@@ -475,8 +504,9 @@
   <h2>13. Your rights</h2>
   <ul>
     <li><b>Access</b> (Art. 15) and <b>data portability</b> (Art. 20): in the app under Settings → Data → Download my data,
-    you receive a file with all data in our database that belongs to your account. We will tell you by email, on
-    request, what Supabase, Stripe or Anthropic hold beyond that.</li>
+    you receive a file with all data in our database that belongs to your account. Reports by other players about you
+    are excluded (section “Reporting a player”). We will tell you by email, on request, what Supabase, Stripe or
+    Anthropic hold beyond that.</li>
     <li><b>Erasure</b> (Art. 17): use Delete account in the app, immediately for everything in our database except the
     exceptions in section 5; Supabase server logs and backups expire according to their retention periods (see section 5).</li>
     <li><b>Rectification</b> (Art. 16): change your username in the app; request any other corrections by email.</li>

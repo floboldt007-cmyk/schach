@@ -10,7 +10,7 @@
 //
 // WICHTIG: Die Auth-Attrappe bildet Supabase nur naeherungsweise nach (wie in tests/server-kronen.test.mjs). Ein gruener
 // Lauf hier ersetzt NICHT den einmaligen Lauf von daten-rls-test.sql im Supabase SQL Editor vor dem Einspielen.
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -60,7 +60,7 @@ alter default privileges in schema public grant all on functions to anon, authen
 // Reihenfolge wie in supabase/ANLEITUNG.md: die Datenauskunft zuletzt, weil sie alle Teile mit ausgibt
 const SCHEMATA = ['schema', 'online-schema', 'freunde-schema', 'abo-schema', 'werkstatt-schema', 'pionier-schema',
   'coach-schema', 'schule-schema', 'kronen-schema', 'zaehler-schema', 'karte-schema', 'raetsel-duell-schema',
-  'liga-bild-schema', 'zwei-ligen-schema', 'karte-sondertitel-schema', 'weltrang-schema', 'daten-schema'];
+  'liga-bild-schema', 'zwei-ligen-schema', 'karte-sondertitel-schema', 'weltrang-schema', 'melden-schema', 'daten-schema'];
 
 async function lauf(db, name, sql) {
   try {
@@ -131,6 +131,9 @@ insert into public.reservierungen (id, produkt_id, user_id) values
 insert into public.edition_ereignisse (id, typ, erstellt, reservierung_id) values
   ('evt_EditionAnna', 'checkout.session.expired', now(), '00000000-0000-4000-8000-0000000000a3'),
   ('evt_EditionBert', 'checkout.session.expired', now(), '00000000-0000-4000-8000-0000000000b3');
+insert into public.meldungen (melder, gemeldet, grund, notiz, gemeldeter_name, tag) values
+  ('${A}', '${B}', 'verhalten', 'Anna meldet Bert', 'Bert_B', '2026-12-01'),
+  ('${B}', '${A}', 'name', 'Bert meldet Anna', 'Anna_A', '2026-12-01');
 `);
 pruefe('Testdaten fuer A und B angelegt', f === null, f);
 
@@ -158,13 +161,24 @@ const ev = (d.abo_ereignisse || []).map((e) => e.id).sort().join();
 pruefe('abo_ereignisse: eigene, auch ohne Konto-Verweis ueber die Kundennummer', ev === 'evt_AnnaMitKonto,evt_AnnaOhneKonto', ev);
 const ed = (d.edition_ereignisse || []).map((e) => e.id).join();
 pruefe('edition_ereignisse: nur die zur eigenen Reservierung', ed === 'evt_EditionAnna', ed);
-const fremd = ['Berti', 'Aufgabe von Bert', 'evt_BertMitKonto', 'evt_EditionBert', B, '"sterne": 9', '"anzahl": 7', '"anzahl": 4']
+// Spieler melden (T-012 Teil B): die selbst abgegebene Meldung mit dem Namen von damals, ohne Konto-Kennungen;
+// die Meldung UEBER A (von B) fehlt, sonst verriete die Auskunft den Melder. B steht unten in "fremd": auch die
+// Konto-Kennung des Gemeldeten darf nicht in A's Auskunft stehen.
+const me = d.meldungen || [];
+pruefe('meldungen: die eine selbst abgegebene, mit Name von damals', me.length === 1 && me[0].notiz === 'Anna meldet Bert'
+  && me[0].gemeldeter_name === 'Bert_B' && me[0].grund === 'verhalten' && me[0].stand === 'offen', JSON.stringify(me));
+pruefe('meldungen: ohne Konto-Kennungen (melder, gemeldet, id)', me.every((m) => !('melder' in m) && !('gemeldet' in m) && !('id' in m)),
+  JSON.stringify(me));
+const fremd = ['Berti', 'Aufgabe von Bert', 'evt_BertMitKonto', 'evt_EditionBert', B, '"sterne": 9', '"anzahl": 7', '"anzahl": 4',
+  'Bert meldet Anna']
   .filter((x) => text.includes(x) || JSON.stringify(d, null, 1).includes(x));
 pruefe('keine fremden Daten in der Auskunft von A', fremd.length === 0, fremd.join(', '));
 
 d = await auskunft(B);
 pruefe('B sieht die eigene Klasse und nichts von A', d.schule?.geleitete_klassen?.[0]?.name === 'Klasse Bert'
   && !JSON.stringify(d).includes('Anni') && !JSON.stringify(d).includes('evt_Anna'), JSON.stringify(d.schule));
+pruefe('B sieht nur die eigene Meldung, nicht die von A ueber B', (d.meldungen || []).length === 1
+  && d.meldungen[0].notiz === 'Bert meldet Anna' && !JSON.stringify(d).includes('Anna meldet Bert'), JSON.stringify(d.meldungen));
 
 // anon darf nicht
 let anonFehler = null;
@@ -182,8 +196,44 @@ d = await auskunft(A);
 pruefe('nach dem Abbruch: die Auskunft nennt die Weltrangliste weiter', d && 'weltrang' in (d.kronen || {}), Object.keys(d?.kronen || {}).join());
 f = await lauf(db, 'weltrang-zurueck.sql', lies('supabase/weltrang-zurueck.sql'));
 pruefe('weltrang-zurueck.sql laeuft', f === null, f);
+// Spieler melden (T-012 Teil B): die alte Fassung kennt public.meldungen nicht. Solange die Tabelle besteht, bricht
+// sie ab, auch leer (spaetere Meldungen fehlten sonst still) und auch nach melden-zurueck.sql (das die Tabelle stehen
+// laesst); erst Flos Entscheid (hier: entfernen) gibt den Weg frei.
 f = await lauf(db, 'daten-auskunft-zurueck.sql', lies('supabase/daten-auskunft-zurueck.sql'));
-pruefe('nach weltrang-zurueck.sql laeuft daten-auskunft-zurueck.sql', f === null, f);
+pruefe('daten-auskunft-zurueck.sql bricht ab, solange Meldungen liegen', /ZUERST ueber public\.meldungen entscheiden/.test(f || ''), f);
+d = await auskunft(A);
+pruefe('nach dem Abbruch: die Auskunft nennt die eigene Meldung weiter', (d?.meldungen || []).length === 1, JSON.stringify(d?.meldungen));
+f = await lauf(db, 'melden-zurueck.sql', lies('supabase/melden-zurueck.sql'));
+pruefe('melden-zurueck.sql laeuft', f === null, f);
+f = await lauf(db, 'daten-auskunft-zurueck.sql', lies('supabase/daten-auskunft-zurueck.sql'));
+pruefe('nach melden-zurueck.sql bricht es weiter ab (die Meldungen liegen noch)', /ZUERST ueber public\.meldungen entscheiden/.test(f || ''), f);
+f = await lauf(db, 'Flos Entscheid: Meldungen leeren', 'delete from public.meldungen;');
+pruefe('Meldungen geleert', f === null, f);
+f = await lauf(db, 'daten-auskunft-zurueck.sql', lies('supabase/daten-auskunft-zurueck.sql'));
+pruefe('auch bei leerer Meldungs-Tabelle bricht es ab', /ZUERST ueber public\.meldungen entscheiden/.test(f || ''), f);
+f = await lauf(db, 'Flos Entscheid: Tabelle entfernen', 'drop table if exists public.meldungen;');
+pruefe('Meldungs-Tabelle entfernt', f === null, f);
+// Gemerkte Raetsel (T-077), Postfach (T-029): solange die Tabelle da ist (auch leer, der Trigger schreibt weiter),
+// bricht der Auskunft-Rueckweg ab
+const WEGWEISER = { duell_gesehen: 'raetsel-duell-gesehen-zurueck.sql laesst sie stehen, Entscheid Flo', postfach_briefe: 'supabase/postfach-zurueck.sql' };
+for (const [tab, form, werte, teil] of [
+  ['duell_gesehen', 'user_id uuid, raetsel text, zuletzt_am timestamptz default now()', `(user_id, raetsel) values ('${A}', 'r-anna')`, (x) => x.raetsel_duell?.gesehen],
+  ['postfach_briefe', 'id uuid default gen_random_uuid(), user_id uuid, art text, erstellt_am timestamptz default now()', `(user_id, art) values ('${A}', 'begruessung')`, (x) => x.postfach]]) {
+  f = await lauf(db, tab, `create table public.${tab} (${form}); insert into public.${tab} ${werte};`);
+  pruefe(`Tabelle ${tab} mit Zeile angelegt`, f === null, f);
+  d = await auskunft(A);
+  pruefe(`die Auskunft nennt ${tab}`, teil(d)?.length === 1, JSON.stringify(teil(d)));
+  f = await lauf(db, 'daten-auskunft-zurueck.sql', lies('supabase/daten-auskunft-zurueck.sql'));
+  pruefe(`daten-auskunft-zurueck.sql bricht ab, solange ${tab} besteht`, /ZUERST /.test(f || '') && (f || '').includes(WEGWEISER[tab]), f);
+  f = await lauf(db, 'leeren', `delete from public.${tab};`);
+  pruefe(`${tab} geleert`, f === null, f);
+  f = await lauf(db, 'daten-auskunft-zurueck.sql', lies('supabase/daten-auskunft-zurueck.sql'));
+  pruefe(`daten-auskunft-zurueck.sql bricht auch ab, wenn ${tab} leer ist`, /ZUERST /.test(f || '') && (f || '').includes(WEGWEISER[tab]), f);
+  f = await lauf(db, 'entfernen', `drop table public.${tab};`);
+  pruefe(`${tab} entfernt`, f === null, f);
+}
+f = await lauf(db, 'daten-auskunft-zurueck.sql', lies('supabase/daten-auskunft-zurueck.sql'));
+pruefe('nach weltrang-zurueck.sql und entfernter Meldungs-Tabelle laeuft daten-auskunft-zurueck.sql', f === null, f);
 d = await auskunft(A);
 pruefe('nach dem Rueckweg: alte Auskunft ohne die neuen Teile', d && !('coach' in d) && 'kronen' in d, Object.keys(d || {}).join());
 f = await lauf(db, 'weltrang-schema.sql (nach Rueckweg)', lies('supabase/weltrang-schema.sql'));
@@ -192,6 +242,37 @@ f = await lauf(db, 'daten-schema.sql (nach Rueckweg)', lies('supabase/daten-sche
 pruefe('daten-schema.sql laesst sich danach wieder einspielen', f === null, f);
 d = await auskunft(A);
 pruefe('danach ist die volle Auskunft wieder da', d && 'coach' in d && 'schule' in d && 'weltrang' in (d.kronen || {}), Object.keys(d || {}).join());
+f = await lauf(db, 'melden-schema.sql (nach Rueckweg)', lies('supabase/melden-schema.sql'));
+pruefe('melden-schema.sql laesst sich danach wieder einspielen, die Auskunft hat den Teil meldungen', f === null
+  && Array.isArray((await auskunft(A)).meldungen), f);
+
+// Gleichstand mit Postfach (#315) und gemerkten Raetseln (#340): jede Kopie von meine_daten() traegt alle drei Teile, sonst
+// verliert die Auskunft einen davon, je nachdem, welche Datei zuletzt laeuft. Nur daten-auskunft-zurueck.sql ist bewusst alt.
+const kopien = readdirSync(path.join(WURZEL, 'supabase')).filter((x) => x.endsWith('.sql') && x !== 'daten-auskunft-zurueck.sql'
+  && /function public\.meine_daten\(/.test(lies('supabase/' + x)));
+pruefe('Kopien von meine_daten() gefunden', kopien.length >= 5, kopien.join());
+for (const x of kopien) {
+  const s = lies('supabase/' + x);
+  const teil = s.slice(s.indexOf('function public.meine_daten('));
+  const fehlt = ['meldungen', 'postfach_briefe', 'duell_gesehen'].filter((t) => !teil.includes(`to_regclass('public.${t}')`));
+  pruefe(`meine_daten() in ${x}: Meldungen, Postfach und gemerkte Raetsel`, fehlt.length === 0, fehlt.join());
+}
+// Ausgefuehrt, mit Tabellen in der Form von #315 und #340 (dort noch nicht eingespielt): nur eigene Zeilen
+d = await auskunft(A);
+pruefe('ohne die Tabellen: postfach leer, gesehen fehlt', Array.isArray(d.postfach) && d.postfach.length === 0 && !('gesehen' in d.raetsel_duell),
+  JSON.stringify([d.postfach, d.raetsel_duell]));
+f = await lauf(db, 'Tabellen wie #315 und #340', `
+create table if not exists public.postfach_briefe (id uuid primary key default gen_random_uuid(), user_id uuid not null, art text not null,
+  erstellt_am timestamptz not null default now());
+create table if not exists public.duell_gesehen (user_id uuid not null, raetsel text not null, zuletzt_am timestamptz not null default now());
+insert into public.postfach_briefe (user_id, art) values ('${A}', 'begruessung'), ('${B}', 'aufstieg');
+insert into public.duell_gesehen (user_id, raetsel) values ('${A}', 'r-anna'), ('${B}', 'r-bert');
+insert into public.meldungen (melder, gemeldet, grund, tag) values ('${A}', '${B}', 'name', '2026-12-02');`);
+pruefe('Tabellen wie #315 und #340 angelegt', f === null, f);
+d = await auskunft(A);
+pruefe('alle drei Teile zusammen, nur eigene', d.postfach?.length === 1 && d.postfach[0].art === 'begruessung' && !('user_id' in d.postfach[0])
+  && d.raetsel_duell?.gesehen?.length === 1 && d.raetsel_duell.gesehen[0].raetsel === 'r-anna' && d.meldungen?.length === 1,
+  JSON.stringify([d.postfach, d.raetsel_duell?.gesehen, d.meldungen]));
 
 console.log(`\n${ok}/${gesamt} bestanden`);
 process.exit(ok === gesamt ? 0 : 1);

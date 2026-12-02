@@ -6,8 +6,11 @@
 //   zeigeGegnerProfil({ karte, laden, name, partie }) -> Promise (beim Schliessen)
 //     karte: fertige Visitenkarte (js/ui/visitenkarte.js) oder null; laden: () => Promise<Server-Karte | null>, wenn sie erst
 //     geholt wird (Verlauf); name: Rueckfall ohne Karte (der Name aus der Partie); partie: true = Knopf "Zurück zur Partie"
+//     melden: { name, partie } (T-012 Teil B) = unter der Karte ein leiser Knopf "Spieler melden" (js/ui/melden.js); er
+//     erscheint erst, wenn der Server das Melden kennt (supabase/melden-schema.sql). Ohne melden bleibt das Blatt wie bisher.
 import { sheet } from './bauteile.js';
 import { fremdeKarte, visitenkarte } from './visitenkarte.js';
+import { meldeKnopf } from './melden.js';
 import { registriereTexte, t } from '../sprache.js';
 
 registriereTexte('gegner-profil', {
@@ -22,7 +25,7 @@ registriereTexte('gegner-profil', {
 });
 export const profilText = (k, w) => t('gegner-profil.' + k, w);
 
-export function zeigeGegnerProfil({ karte = null, laden = null, name = '', partie = false } = {}) {
+export function zeigeGegnerProfil({ karte = null, laden = null, name = '', partie = false, melden = null } = {}) {
   const ort = document.createElement('div');
   ort.className = 'gp-inhalt';
   const zeige = (k) => {
@@ -44,6 +47,11 @@ export function zeigeGegnerProfil({ karte = null, laden = null, name = '', parti
     Promise.resolve().then(laden).then((d) => (d && typeof d === 'object' ? fremdeKarte(d) : null), () => null)
       .then((k) => { if (ort.isConnected) zeige(k); });
   }
-  return sheet({ titel: profilText('titel'), inhalt: ort, klasse: 'gegner-profil', abbrechen: false,
+  let inhalt = ort;
+  if (melden && (melden.name || melden.partie)) {
+    inhalt = document.createDocumentFragment();
+    inhalt.append(ort, meldeKnopf(melden));
+  }
+  return sheet({ titel: profilText('titel'), inhalt, klasse: 'gegner-profil', abbrechen: false,
     knoepfe: [{ text: profilText(partie ? 'zurueck' : 'schliessen'), wert: true, art: 'primaer', name: 'zurueck' }] });
 }
