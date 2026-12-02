@@ -1,8 +1,7 @@
-// Codex-Proben an #354 (02.12.2026, Kopf 7d20af8e, Vault "Codex-Pruefung Abo 354"): Server-Logik der Punkte 3, 4, 6, 7, 9
+// Codex-Proben an #354 (02.12.2026, Kopf 7d20af8e, Vault "Codex-Pruefung Abo 354"): Server-Logik der Punkte 6, 7, 9 (und Q3 C, D)
 // und P6 (Freitext). Die Datenbank-Punkte stehen in tests/server-abo-sql.test.mjs ("#354-..."). Laeuft ohne Netz, ohne Deno:
 //   node tests/server-abo-codex354.test.mjs
 import { verarbeite as beenden, TAG_MS } from '../supabase/functions/_gemeinsam/abo-beenden.js';
-import { auswerten } from '../supabase/functions/_gemeinsam/stripe.js';
 import { RESEND_API } from '../supabase/functions/_gemeinsam/mail.js';
 
 let ok = 0;
@@ -36,7 +35,7 @@ function netz(o = {}) {
     const name = url.startsWith(`${BASIS}/rest/v1/rpc/`) ? url.split('/').pop() : null;
     const d = name ? JSON.parse(opt.body) : null;
     if (name === 'abo_formular_eingang') {
-      return ant(200, [{ vorgang: 7, user_id: s.treffer ? UID : null, email: s.treffer ? MAIL : null, mail_frei: s.treffer && s.mailFrei }]);
+      return ant(200, [{ vorgang: 7, user_id: s.treffer ? UID : null, email: s.treffer ? MAIL : null, mail_frei: s.treffer && s.mailFrei, ausfuehren: s.treffer && s.ausfuehren !== false }]);
     }
     if (name === 'abo_link_anlegen') return ant(200, s.linkTreffer);
     if (name === 'abo_kuendigung_eingang') return ant(200, 7);
@@ -59,6 +58,7 @@ function netz(o = {}) {
     if (url.includes('/v1/charges?')) {
       return ant(200, { data: [{ id: 'ch_Neu1', paid: true, status: 'succeeded', amount: 3000, amount_refunded: 0, created: START + 5, subscription: 'sub_Neu1' }], has_more: false });
     }
+    if (url.includes('/v1/refunds?')) return s.refundsFehler ? ant(503, {}) : ant(200, { data: s.refunds, has_more: false });
     if (url.endsWith('/v1/refunds')) return new URLSearchParams(opt.body).get('charge') === 'ch_Alt1' && s.altFehler ? ant(503, {}) : ant(200, { id: 're_1' });
     return ant(404, {});
   };
@@ -71,17 +71,6 @@ function netz(o = {}) {
 }
 const json = (a) => JSON.parse(a.koerper);
 
-// Punkt 3 und 4: der Webhook liefert Zahlungszeitpunkt und Beginn des Streits
-{
-  const e = { id: 'evt_C354a', type: 'invoice.paid', created: ENDE, data: { object: { id: 'in_C1', customer: 'cus_P1', subscription: 'sub_Neu1',
-    status_transitions: { paid_at: START }, lines: { data: [{ period: { end: ENDE } }] } } } };
-  const b = (auswerten(e).daten || {}).bezug;
-  pruefe('Punkt 3: invoice.paid traegt bezug.bezahlt_am (wann wirklich bezahlt, nicht die Ereigniszeit)', b && Date.parse(b.bezahlt_am) === START * 1000, b);
-  const s = { id: 'evt_C354b', type: 'charge.dispute.closed', created: ENDE, data: { object: { id: 'dp_C1', object: 'dispute', status: 'won', created: START,
-    charge: { id: 'ch_1', object: 'charge', customer: 'cus_P1', subscription: 'sub_Neu1' } } } };
-  const b2 = (auswerten(s).daten || {}).bezug;
-  pruefe('Punkt 4: Streit traegt bezug.streit_beginn (Zuordnung zu einem Streit von vor der Migration)', b2 && Date.parse(b2.streit_beginn) === START * 1000, b2);
-}
 // Punkt 6 (Laufzeit, P8): ohne Hintergrund dieselbe Dauer, auch wenn der Maildienst laenger braucht als die Mindestdauer
 for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_kuendigen', 'treffer']]) {
   const dauer = {};
@@ -134,6 +123,32 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
   n.s.altFehler = false;
   const b = await n.lauf({ aktion: 'widerrufen' });
   pruefe('Punkt 9: naechster Widerruf holt sie nach (Abo inzwischen beendet)', b.status === 200 && n.auftraege.every((x) => x.stand === 'erledigt'), { s: b.status, au: n.auftraege });
+}
+// Q3 D (Fund 3): vor dem Nachholen pruefen, ob die Erstattung bei Stripe schon da ist (Idempotency-Key vergessen)
+{
+  const ALT = { abo_id: 'sub_Alt1', charge_id: 'ch_Alt1', betrag_cent: 1403, stand: 'offen' };
+  const lauf = async (o) => { const n = netz({ vorgemerkt: [ALT], subStatus: 'canceled', ...o }); const a = await n.lauf({ aktion: 'widerrufen' }); return { n, a, po: n.refunds().length, stand: n.auftraege[0].stand }; };
+  const W = { id: 're_1', status: 'succeeded', amount: 1403, metadata: { grund: 'widerruf' } };
+  for (const [name, refunds] of [['mit Kennzeichen', [W]], ['von Hand, gleicher Betrag', [{ ...W, metadata: {} }]], ['in Arbeit (pending)', [{ ...W, status: 'pending' }]]]) {
+    const x = await lauf({ refunds });
+    pruefe(`Q3-D: Erstattung ${name} schon da -> erledigt, keine zweite`, x.a.status === 200 && x.po === 0 && x.stand === 'erledigt', x.a);
+  }
+  for (const [name, refunds] of [['keine', []], ['gescheitert', [{ ...W, status: 'failed' }]], ['andere Kulanz', [{ ...W, amount: 200, metadata: {} }]]]) {
+    const x = await lauf({ refunds });
+    pruefe(`Q3-D: vorhandene Erstattung ${name} -> genau einmal erstatten`, x.a.status === 200 && x.po === 1 && x.stand === 'erledigt', x.a);
+  }
+  const x = await lauf({ refundsFehler: true });
+  pruefe('Q3-D: Bestand nicht pruefbar -> nichts erstattet, offen, 503', x.a.status === 503 && x.po === 0 && x.stand === 'offen', x.a);
+}
+// Q3 C (Fund 2): nicht ausfuehren -> gespeichert, kein Stripe, sichtbar im Protokoll, ehrliche Mail
+{
+  const n = netz({ ausfuehren: false });
+  const aufgaben = [];
+  const a = await n.lauf({ aktion: 'formular_kuendigen', email: MAIL }, { anon: true, hintergrund: (p) => aufgaben.push(p) });
+  await Promise.all(aufgaben);
+  pruefe('Q3-C: Ausfuehren gebremst: 200, kein Stripe, Protokoll formular_handpruefung, Mail verspricht nichts',
+    a.status === 200 && !n.aufrufe.some((x) => x.url.includes('api.stripe.com')) && n.log.some((z) => /formular_handpruefung vorgang=7/.test(z))
+    && n.mails().length === 1 && !/nichts mehr abgebucht/.test(n.mails()[0].text), n.log);
 }
 
 console.log(`\n${ok}/${gesamt} bestanden`);

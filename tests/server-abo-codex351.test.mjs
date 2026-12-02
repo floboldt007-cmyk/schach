@@ -171,6 +171,7 @@ function beendenNetz(o = {}) {
       return antwortVon(a.status, a.daten || {});
     }
     if (url.startsWith('https://api.stripe.com/v1/charges?')) return s.charges(url);
+    if (url.startsWith('https://api.stripe.com/v1/refunds?')) return antwortVon(200, { data: [] });
     if (url === 'https://api.stripe.com/v1/refunds') return antwortVon(200, { id: 're_' + aufrufe.length });
     return antwortVon(404, {});
   };
@@ -179,7 +180,7 @@ function beendenNetz(o = {}) {
 const lauf = (n, daten, { autorisierung = `Bearer ${JWT}`, jetzt = T0, hintergrund, warte = async () => {} } = {}) =>
   beenden({ methode: 'POST', koerper: JSON.stringify(daten), autorisierung }, UMG_B, { fetch: n.f, jetzt, zufall: (b) => b.fill(7), hintergrund, warte });
 const zu = (n, teil) => n.aufrufe.filter((a) => a.url.includes(teil));
-const erstattungen = (n) => zu(n, 'https://api.stripe.com/v1/refunds').map((a) => ({ charge: new URLSearchParams(a.body).get('charge'), schluessel: a.headers['Idempotency-Key'] }));
+const erstattungen = (n) => zu(n, 'https://api.stripe.com/v1/refunds').filter((a) => !a.url.includes('?')).map((a) => ({ charge: new URLSearchParams(a.body).get('charge'), schluessel: a.headers['Idempotency-Key'] }));
 
 {
   // Punkt 7: offene Erstattung des ALTEN Abos (sub_Alt9), inzwischen laeuft ein neues (sub_Neu1, schon wieder beendet)

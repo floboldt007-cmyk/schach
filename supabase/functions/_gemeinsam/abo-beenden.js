@@ -271,7 +271,8 @@ export function erklaerungText({ art, grund, name, tag, eingang, wirksam, pruefu
   return z.join('\n') + '\n';
 }
 
-function mailKuendigung({ erklaerung }) {
+// offen: nur eingegangen, Flo fuehrt von Hand aus (dann nichts versprechen)
+function mailKuendigung({ erklaerung, offen = false }) {
   return {
     betreff: 'Bestätigung deiner Kündigung: Crownmate Premium',
     text: [
@@ -281,7 +282,7 @@ function mailKuendigung({ erklaerung }) {
       '',
       erklaerung.trim(),
       '',
-      'Bis dahin kannst du Premium weiter nutzen, danach wird nichts mehr abgebucht.',
+      offen ? 'Wir bearbeiten sie von Hand und melden uns bei dir.' : 'Bis dahin kannst du Premium weiter nutzen, danach wird nichts mehr abgebucht.',
       'Das Spiel selbst bleibt für dich gratis.',
       '',
       'Crownmate',
@@ -447,6 +448,20 @@ async function erstatte(k, abo, charge, betrag) {
   return false;
 }
 
+// Kaltreview #354 Fund 3: Stripe vergisst einen Idempotency-Key. Vor dem Nachholen darum nachsehen, ob die Erstattung
+// schon da ist: mit unserem Kennzeichen, oder von Hand ueber genau diesen Betrag. -> true (erledigt) | false | null
+// (nicht pruefbar: dann nichts erstatten, der Auftrag bleibt offen)
+async function schonErstattet(k, x) {
+  const g = await stripe(k.f, 'GET', `/refunds?charge=${x.charge_id}&limit=100`, null, k.rk);
+  if (!g.ok || !g.daten || !Array.isArray(g.daten.data)) { k.log(`abo-beenden erstattung_pruefen ${g.status || 'netz'}`); return null; }
+  const r = g.daten.data.find((e) => e && !['failed', 'canceled'].includes(e.status)
+    && ((e.metadata && e.metadata.grund === 'widerruf') || Number(e.amount) === Number(x.betrag_cent)));
+  if (!r) return false;
+  const e = await rpc(k.f, k.basis, k.dienst, 'abo_erstattung_erledigt', { p_abo: x.abo_id, p_refund: typeof r.id === 'string' ? r.id.slice(0, 255) : null });
+  k.log(e.ok ? 'abo-beenden erstattung_schon_da' : 'abo-beenden erstattung_erledigt_fehlt');
+  return true;
+}
+
 // Codex #351 Punkt 7: alle offenen Erstattungsauftraege des Kontos abarbeiten, unabhaengig von der aktuellen Abo-ID
 // (ausser: das laufende Abo, dessen Widerruf selbst erstattet). -> { ok, fehlt?, anzahl, offen, summe, abos }
 async function erstattungenNachholen(k, { uid, ausser = null }) {
@@ -458,7 +473,8 @@ async function erstattungenNachholen(k, { uid, ausser = null }) {
   let summe = 0;
   let offen = 0;
   for (const x of auftraege) {
-    if (await erstatte(k, x.abo_id, x.charge_id, Number(x.betrag_cent))) summe += Number(x.betrag_cent);
+    const da = await schonErstattet(k, x);
+    if (da === true || (da === false && await erstatte(k, x.abo_id, x.charge_id, Number(x.betrag_cent)))) summe += Number(x.betrag_cent);
     else offen++;
   }
   return { ok: true, anzahl: auftraege.length, offen, summe, abos: auftraege.map((x) => x.abo_id) };
@@ -668,6 +684,15 @@ export async function verarbeite({ methode, koerper, autorisierung } = {}, umgeb
     await gleichfoermig(takt, async () => {
       if (uid) {
         const konto = typeof z.email === 'string' && MUSTER.email.test(z.email) ? z.email : null;
+        if (z.ausfuehren === false) {
+          // Fund 2: Bremse fuers Ausfuehren. Gespeichert ist die Erklaerung, Flo fuehrt sie von Hand aus.
+          log(`abo-beenden formular_handpruefung vorgang=${Number(z.vorgang)}`);
+          if (!konto || z.mail_frei === false) return;
+          const m = mailKuendigung({ erklaerung: ohneLinks(erklaerung), offen: true });
+          const p = await sendeMail(f, umgebung, { an: konto, betreff: m.betreff, text: m.text, idempotenz: `formular-${Number(z.vorgang)}` });
+          await rpc(f, basis, dienst, 'abo_kuendigung_abschliessen', { p_id: Number(z.vorgang), p_stand: 'eingegangen', p_wirksam: null, p_mail: p.ok, p_erklaerung: null });
+          return;
+        }
         const a = await kuendige(k, { uid, email: konto, weg: 'formular', eingabe, vorgang: Number(z.vorgang), mailFrei: z.mail_frei !== false });
         log(`abo-beenden formular treffer status=${a.status}`);
       } else {

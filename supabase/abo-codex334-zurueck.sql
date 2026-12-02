@@ -10,6 +10,8 @@
 -- DANACH, in dieser Reihenfolge: abo-schema.sql und abo-beenden-schema.sql erneut ausfuehren. Sie stellen die alten
 -- Fassungen von abo_wende_an, abo_hole_nach, abo_stripe_ereignis und abo_link_anlegen wieder her (beide sind wiederholbar). Erst danach
 -- die alte Fassung des Webhooks (ruft abo_stripe_ereignis) wieder hochladen.
+-- WIEDER VOR: Gibt es dann Stripe-Abos oder Stripe-Ereignisse, lehnt abo-codex334-schema.sql ab (ABO_STRIPE_BESTAND),
+-- denn die Sicherung wird nicht zurueckgelesen. Den Rueckweg mit zahlenden Kunden also nur im Notfall gehen.
 
 create table if not exists public.abo_rueckweg_sicherung (
   id bigserial primary key,

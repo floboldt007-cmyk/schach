@@ -1068,8 +1068,9 @@ Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft. Reihenfolge:
    Kündigungsformular ohne Anmeldung (`weg = 'formular'`). Seit Codex #351 (Runde 2): Zahlungen je Rechnung mit
    Leistungszeitraum (`abo_zahlungen`, eine Erstattung nimmt nur die eigene Periode), Streitfälle je Dispute-ID
    (`abo_streite`), Mailbremse (`abo_versand`: je Weg 3 je Adresse und Stunde, 300 insgesamt je Stunde; seit #354 für
-   Formular und Link getrennt und nur für Mails, eine Kündigung wird immer gespeichert und ausgeführt) und der neue Webhook-Aufruf `abo_stripe_buchen` (die alte Funktion `abo_stripe_ereignis` bleibt
-   als Hülle). Die Datei baut den Bestand nach (frühere Erstattungen und Streitfälle) und ist wiederholbar.
+   Formular und Link getrennt und nur für Mails, eine Kündigung wird immer gespeichert) und der neue Webhook-Aufruf `abo_stripe_buchen` (die alte Funktion `abo_stripe_ereignis` bleibt
+   als Hülle). Die Datei ist wiederholbar und bricht ohne Änderung ab (`ABO_STRIPE_BESTAND`), wenn Stripe-Daten
+   ohne ihren Zustand da sind (auch nach dem Rückweg).
    Rückweg: `abo-codex334-zurueck.sql`, danach `abo-schema.sql` und `abo-beenden-schema.sql` erneut. Der Rückweg
    sichert offene Erstattungen, Zahlungen und Streitfälle vorher selbst in `abo_rueckweg_sicherung` (wird nie gelöscht;
    offene Erstattungen danach von Hand in Stripe erstatten, Abfrage im Kopf der Datei).
@@ -1087,9 +1088,10 @@ Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft. Reihenfolge:
    `abo_vorgaenge` und muss von Hand nachgezogen werden (die Erklärung ist trotzdem eingegangen). (d) Ein Doppelabo
    (zweites, ungekündigtes Abo desselben Kunden) wird nicht automatisch aufgelöst, es erscheint als `konflikt`.
    (e) Eine gescheiterte Erstattung holt nur der nächste Widerruf nach, kein Zeitplan. Regelmäßig nachsehen:
-   `select * from public.abo_erstattungen where stand = 'offen';` (Protokoll `erstattung_alt_offen`). (f) Ein Streit von
-   vor der SQL-Datei ohne passenden Beginn bleibt offen und sperrt: `select * from public.abo_streite where stand =
-   'offen' and streit_id like 'altbestand:%';`
+   `select * from public.abo_erstattungen where stand = 'offen';` (Protokoll `erstattung_alt_offen`). (f) Nicht
+   ausgeführte Kündigungen (Bremse: einmal je Abo in 24 Stunden, 100 je Stunde; Protokoll `formular_handpruefung`)
+   mindestens täglich nachsehen: `select * from public.abo_vorgaenge where stand in ('eingegangen', 'fehlgeschlagen',
+   'ohne_vertrag') order by erstellt_am;`
 6. **Bereitstellen:** `npx supabase functions deploy abo-beenden --no-verify-jwt` (die Function prüft die Anmeldung
    selbst, weil der Link-Weg ohne Anmeldung funktionieren muss).
 7. **Im Testmodus ausprobieren:** Testabo abschließen, „Vertrag widerrufen“ (Erstattung im Stripe-Dashboard sichtbar,

@@ -172,6 +172,7 @@ function beendenNetz(o = {}) {
       return antwortVon(a.status, a.daten || {});
     }
     if (url.startsWith('https://api.stripe.com/v1/charges?')) return antwortVon(s.charges.status, s.charges.daten);
+    if (url.startsWith('https://api.stripe.com/v1/refunds?')) return antwortVon(200, { data: [] });
     if (url === 'https://api.stripe.com/v1/refunds') { const a = s.erstattung.length > 1 ? s.erstattung.shift() : s.erstattung[0]; return antwortVon(a.status, a.daten); }
     if (url.includes('invoice_payments') || url.includes('/v1/invoices/')) {
       const n = stripeNetz();
@@ -201,7 +202,7 @@ const zu = (n, teil) => n.aufrufe.filter((a) => a.url.includes(teil));
   n.s.abo = [{ ...ZEILE, status: 'abgelaufen' }];
   const e2r = await lauf(n, { aktion: 'widerrufen' });
   const e2 = json(e2r);
-  const versuche = zu(n, 'https://api.stripe.com/v1/refunds');
+  const versuche = zu(n, 'https://api.stripe.com/v1/refunds').filter((a) => !a.url.includes('?'));
   pruefe('Befund 7: erste Erstattung scheitert (offen), zweiter Widerruf holt sie nach: 200 mit erstattetem Betrag',
     e1 && e1.erstattet_cent === null && e2r.status === 200 && e2 && e2.erstattet_cent > 0 && versuche.length === 3
     && versuche.every((v) => v.headers['Idempotency-Key'] === versuche[0].headers['Idempotency-Key']), { e1, s2: e2r.status, e2, n: versuche.length });
