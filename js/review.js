@@ -649,6 +649,18 @@ export function klassifiziere(eingabe) {
   return ergebnis(klasse, verlust, notiz);
 }
 
+// Nur durch die Untergrenze "ungenau" (Flo 02.12.2026: "zu viele ungenau"): die Lage war schon entschieden und der Zug kostet
+// hoechstens GRENZEN.gut Gewinnchance. Die Klasse bleibt, die Partie meldet sie live nicht (tests/r37-ungenau-still.test.mjs).
+// e: Zug-Eintrag (klasse, farbe, evalVorher, evalNachher, gewinnVorher, gewinnNachher)
+export function ungenauStill(e) {
+  if (!e || e.klasse !== 'ungenau' || !Number.isFinite(e.gewinnVorher) || !Number.isFinite(e.gewinnNachher)) return false;
+  if (e.gewinnVorher - e.gewinnNachher > GRENZEN.gut + EPS) return false;
+  const wert = (ev) => { const m = mattFuer(ev, e.farbe); return m != null ? m * Infinity : cpFuer(ev, e.farbe); };
+  const v = wert(e.evalVorher);
+  const n = wert(e.evalNachher);
+  return (v != null && v <= BODEN_VERLOREN_CP) || (n != null && n >= BODEN_GEWONNEN_CP);
+}
+
 // Mindestklasse eines Zugs aus der Bewertung selbst (siehe BODEN_CP), oder null
 function untergrenze(d) {
   const mv = d.mattVorher;
