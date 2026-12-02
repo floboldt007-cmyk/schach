@@ -314,6 +314,11 @@ async function nodeTeil() {
     const tok = 'a'.repeat(64);
     pruefe('Adresse #kuendigen: Kuendigen-Blatt ohne Token', JSON.stringify(kuendigenAusAdresse('#kuendigen')) === JSON.stringify({ aktion: 'kuendigen', token: '' }));
     pruefe('Adresse #kuendigen=<64 Hex>: Token wird uebernommen', kuendigenAusAdresse('#kuendigen=' + tok)?.token === tok);
+    {
+      const w = kuendigenAusAdresse('#kuendigung-zuruecknehmen=' + tok);
+      pruefe('P6: Ruecknahme-Link oeffnet nur das Blatt (Seite mit Knopf)', w?.aktion === 'zuruecknehmen' && w.token === tok
+        && kuendigenAusAdresse('#kuendigung-zuruecknehmen') === null && kuendigenAusAdresse('#kuendigung-zuruecknehmen=' + tok + 'a') === null);
+    }
     pruefe('Adresse: kaputtes Token, fremder Hash und leer -> nichts', kuendigenAusAdresse('#kuendigen=xyz') === null
       && kuendigenAusAdresse('#kuendigen=' + tok + 'a') === null && kuendigenAusAdresse('#arena') === null && kuendigenAusAdresse('') === null);
     for (const d of ['impressum.html', 'impressum-en.html']) {

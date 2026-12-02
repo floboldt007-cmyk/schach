@@ -735,6 +735,61 @@ end $$;`);
     pruefe('R3-4: drei Handpruefungen bei gestoertem Stripe sperren nur eine Stunde, nicht den Tag', r3.ok, r3.info);
   }
   {
+    // P6: Ruecknahme genau einer Kuendigung ohne Anmeldung
+    const H = (c) => `'${c.repeat(64)}'`;
+    const EIN = `select * into z from public.abo_formular_eingang('codex@example.invalid', null, 'ordentlich', null, null, 'x');`;
+    const ANLEGEN = (h, ende = "now() + interval '20 days'") => `public.abo_ruecknahme_anlegen(${H(h)}, z.vorgang, extract(epoch from ${ende})::bigint, 1700, null)`;
+    const r = await fall('P6a', `${ZEILE('sub_P1', 'cus_P1')}
+do $$ declare z record; g record; begin
+  ${EIN}
+  if not ${ANLEGEN('a')} then raise exception 'FEHLER P6a: anlegen'; end if;
+  if (select ablauf from public.abo_ruecknahmen) > now() + interval '14 days 1 second' then raise exception 'FEHLER P6a: laenger als 14 Tage'; end if;
+  perform public.abo_kuendigung_abschliessen(z.vorgang, 'ausgefuehrt', now() + interval '20 days', true, null);
+  if (select x.grund from public.abo_ruecknahme_greifen(${H('b')}) x) <> 'ungueltig' then raise exception 'FEHLER P6a: fremder Hash'; end if;
+  select * into g from public.abo_ruecknahme_greifen(${H('a')});
+  if g.grund <> 'ok' or g.vorgang <> z.vorgang or g.abo_id <> 'sub_P1' or g.gesetzt <> 1700 then raise exception 'FEHLER P6a: greifen %', g; end if;
+  if (select x.grund from public.abo_ruecknahme_greifen(${H('a')}) x) <> 'laeuft' then raise exception 'FEHLER P6a: gleichzeitig'; end if;
+  update public.abo_ruecknahmen set lauf_bis = now() - interval '1 second';
+  if not public.abo_ruecknahme_abschliessen(${H('a')}) then raise exception 'FEHLER P6a: abschliessen'; end if;
+  if (select v.stand from public.abo_vorgaenge v where v.id = z.vorgang) <> 'zurueckgenommen' then raise exception 'FEHLER P6a: stand'; end if;
+  if (select x.grund from public.abo_ruecknahme_greifen(${H('a')}) x) <> 'benutzt' then raise exception 'FEHLER P6a: einmalig'; end if;
+  ${EIN}
+  if z.ausfuehren then raise exception 'FEHLER P6a: nach der Ruecknahme sofort wieder automatisch kuendbar (Pingpong)'; end if;
+  if has_table_privilege('anon', 'public.abo_ruecknahmen', 'select') or has_table_privilege('authenticated', 'public.abo_ruecknahmen', 'select')
+    or has_function_privilege('anon', 'public.abo_ruecknahme_greifen(text)', 'execute') or has_function_privilege('authenticated', 'public.abo_ruecknahme_abschliessen(text)', 'execute')
+    or has_function_privilege('anon', 'public.abo_ruecknahme_anlegen(text, bigint, bigint, bigint, bigint)', 'execute')
+    or not has_function_privilege('service_role', 'public.abo_ruecknahme_greifen(text)', 'execute') then raise exception 'FEHLER P6a: Rechte'; end if;
+end $$;`);
+    pruefe('P6: Ruecknahme einmalig, begrenzt, nur Service-Rolle, kein Pingpong', r.ok, r.info);
+    const r2 = await fall('P6b', `${ZEILE('sub_P2', 'cus_P2')}
+do $$ declare z record; n bigint; begin
+  ${EIN}
+  perform ${ANLEGEN('c')};
+  perform public.abo_kuendigung_abschliessen(z.vorgang, 'ausgefuehrt', now() + interval '20 days', true, null);
+  perform public.abo_ruecknahme_greifen(${H('c')});
+  n := public.abo_kuendigung_eingang('c3333333-3333-4333-8333-333333333333', 'angemeldet', 'sub_P2', 'ordentlich', null, null, null, null, false, 'x');
+  if public.abo_ruecknahme_abschliessen(${H('c')}) then raise exception 'FEHLER P6b: spaetere Erklaerung uebergangen'; end if;
+  if (select v.stand from public.abo_vorgaenge v where v.id = z.vorgang) <> 'ausgefuehrt' then raise exception 'FEHLER P6b: trotzdem zurueckgenommen'; end if;
+  update public.abo_ruecknahmen set lauf_bis = null;
+  if (select x.grund from public.abo_ruecknahme_greifen(${H('c')}) x) <> 'neuer' then raise exception 'FEHLER P6b: spaetere angemeldete Kuendigung'; end if;
+  delete from public.abo_vorgaenge where id = n;
+  update public.abo_ruecknahmen set ablauf = now() - interval '1 second';
+  if (select x.grund from public.abo_ruecknahme_greifen(${H('c')}) x) <> 'ungueltig' then raise exception 'FEHLER P6b: abgelaufen'; end if;
+  update public.abo_ruecknahmen set ende = extract(epoch from now())::bigint - 1;
+  if (select x.grund from public.abo_ruecknahme_greifen(${H('c')}) x) <> 'zu_spaet' then raise exception 'FEHLER P6b: nach Periodenende'; end if;
+  if ${ANLEGEN('d', "now() - interval '1 day'")} then raise exception 'FEHLER P6b: Ende schon vorbei'; end if;
+  z.vorgang := public.abo_kuendigung_eingang('c3333333-3333-4333-8333-333333333333', 'angemeldet', 'sub_P2', 'ordentlich', null, null, null, null, false, 'x');
+  if ${ANLEGEN('e')} then raise exception 'FEHLER P6b: Link fuer eine angemeldete Kuendigung'; end if;
+end $$;`);
+    pruefe('P6: nie eine spaetere oder angemeldete Kuendigung, Ablauf, Periodenende', r2.ok, r2.info);
+    const weg = await fall('P6c', `${lies('supabase/abo-codex334-zurueck.sql')}
+do $$ begin
+  if to_regclass('public.abo_ruecknahmen') is not null or exists (select 1 from pg_proc where proname like 'abo\\_ruecknahme\\_%') then raise exception 'FEHLER P6c: Rueckweg laesst Reste'; end if;
+end $$;`);
+    pruefe('P6: Rueckweg entfernt Tabelle und Funktionen der Ruecknahme', weg.ok, weg.info);
+    pruefe('P6: Schema legt die Ruecknahme an', /create table if not exists public\.abo_ruecknahmen/.test(lies('supabase/abo-codex334-schema.sql')));
+  }
+  {
     // Codex d1dc4bcf Befund 3 und Verdacht: Rueckweg sichert jeden Bezug und sperrt vor dem Kopieren gegen Schreiben
     const zur = lies('supabase/abo-codex334-zurueck.sql');
     const r = await fall('R33', `${ZEILE('sub_R7', 'cus_R7')}

@@ -30,7 +30,7 @@ function netz(o = {}) {
   const f = async (url, opt = {}) => {
     aufrufe.push({ url, methode: opt.method || 'GET', body: opt.body, headers: opt.headers || {} });
     const sub = { id: 'sub_Neu1', customer: 'cus_P1', status: s.subStatus, start_date: START,
-      items: { data: s.ohnePeriode ? [] : [{ current_period_start: START, current_period_end: ENDE }] }, cancel_at: s.cancelAt || null, cancel_at_period_end: !!s.zumEnde };
+      items: { data: s.ohnePeriode ? [] : [{ current_period_start: START, current_period_end: ENDE }] }, cancel_at: s.cancelAt || null, cancel_at_period_end: !!s.zumEnde, canceled_at: s.gekuendigtAm || null };
     if (url === RESEND_API) { if (s.mailDauer) await pause(s.mailDauer); return ant(200, { id: 'mail_x' }); }
     const name = url.startsWith(`${BASIS}/rest/v1/rpc/`) ? url.split('/').pop() : null;
     const d = name ? JSON.parse(opt.body) : null;
@@ -61,6 +61,22 @@ function netz(o = {}) {
       return ant(200, auftraege.filter((x) => x.abo_id === d.p_abo));
     }
     if (name === 'abo_erstattung_erledigt') { auftraege.forEach((x) => { if (x.abo_id === d.p_abo) x.stand = 'erledigt'; }); return ant(204); }
+    if (name === 'abo_ruecknahme_anlegen') {
+      if (s.ruecknahmeFehler) return ant(503, {});
+      s.ruecknahme = { hash: d.p_hash, vorgang: d.p_vorgang, ende: d.p_ende, gesetzt: d.p_gesetzt, vorher: d.p_vorher, ablauf: d.p_ablauf };
+      return ant(200, true);
+    }
+    if (name === 'abo_ruecknahme_greifen') {
+      const r = s.ruecknahme;
+      const grund = s.ruecknahmeGrund || (!r || r.hash !== d.p_hash ? 'ungueltig' : r.benutzt ? 'benutzt' : 'ok');
+      return ant(200, [grund === 'ok' ? { grund, vorgang: r.vorgang, user_id: UID, abo_id: r.abo || 'sub_Neu1', ende: r.ende, gesetzt: r.gesetzt, vorher: r.vorher } : { grund }]);
+    }
+    if (name === 'abo_ruecknahme_abschliessen') {
+      if (s.abschlussFehler) { s.abschlussFehler--; return ant(503, {}); }
+      if (s.inzwischenNeuer) return ant(200, false);
+      s.ruecknahme.benutzt = true;
+      return ant(200, true);
+    }
     if (name) return ant(204);
     if (url === `${BASIS}/auth/v1/user`) return ant(200, { id: UID, email: MAIL, email_confirmed_at: '2026-01-01T00:00:00Z' });
     if (url.startsWith(`${BASIS}/rest/v1/abos?`)) {
@@ -76,7 +92,9 @@ function netz(o = {}) {
         if (s.keys.has(key)) return ant(200, s.keys.get(key));
         if (s.postFehler) { s.postFehler--; return ant(400, { error: { code: 'x' } }); }
         s.zumEnde = p.get('cancel_at_period_end') === 'true';
-        s.cancelAt = s.zumEnde ? ENDE : Number(p.get('cancel_at'));
+        s.cancelAt = s.zumEnde ? ENDE : Number(p.get('cancel_at')) || null;
+        s.zeit = (s.zeit || START + 100) + 1;
+        s.gekuendigtAm = s.cancelAt ? s.zeit : null; // wie Stripe: Zeitpunkt der letzten Kuendigung
         const neu = { ...sub, cancel_at_period_end: s.zumEnde, cancel_at: s.cancelAt };
         s.keys.set(key, neu);
         if (s.postAbriss) { s.postAbriss = false; throw new Error('netz'); }
@@ -543,6 +561,106 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
     const i = (re, m) => n.aufrufe.findIndex((x) => re.test(x.url) && (!m || x.methode === m));
     pruefe('R3-2: Reihenfolge Sperre, Refund-Liste, Charge, Refund', i(/beanspruchen$/) > 0 && i(/beanspruchen$/) < i(/v1\/refunds\?/)
       && i(/v1\/refunds\?/) < i(/v1\/charges\/ch_/) && i(/v1\/charges\/ch_/) < i(/v1\/refunds$/, 'POST'));
+  }
+}
+
+// P6 (Flo, 02.12.): Kuendigung ohne Anmeldung zum Ende der bezahlten Zeit, Mail mit Link "Das war ich nicht"
+{
+  const F = { aktion: 'formular_kuendigen', email: MAIL };
+  const sofort = { warte: async () => {} };
+  const TOKEN = '07'.repeat(32);
+  const R = { aktion: 'formular_zuruecknehmen', token: TOKEN };
+  const stripePosts = (n) => n.aufrufe.filter((a) => a.methode === 'POST' && a.url.includes('/v1/subscriptions/'));
+  const warten = (n) => n.lauf(F, { anon: true, ...sofort });
+  {
+    const n = netz();
+    await warten(n);
+    const m = n.mails();
+    pruefe('P6: gekuendigt zum Periodenende, Mail traegt den Link "Das war ich nicht, rückgängig machen"', n.s.zumEnde === true && m.length === 1
+      && m[0].text.includes('Das war ich nicht, rückgängig machen: ') && m[0].text.includes(`#kuendigung-zuruecknehmen=${TOKEN}`), m[0] && m[0].text);
+    pruefe('P6: gespeichert ist nur der Hash, nie die Kennung', /^[0-9a-f]{64}$/.test(n.s.ruecknahme?.hash || '') && n.s.ruecknahme.hash !== TOKEN
+      && !n.aufrufe.filter((a) => a.url.startsWith(BASIS)).some((a) => String(a.body || '').includes(TOKEN)) && !n.log.join().includes(TOKEN), n.s.ruecknahme);
+    const vorPosts = stripePosts(n).length;
+    const a = await n.lauf(R, { anon: true });
+    const b = await n.lauf(R, { anon: true });
+    pruefe('P6: Ruecknahme hebt genau diese Kuendigung auf, ein zweites Mal geht nicht (410, kein Stripe-Aufruf)', a.status === 200 && json(a).art === 'ruecknahme'
+      && !n.s.zumEnde && !n.s.cancelAt && b.status === 410 && json(b).fehler === 'ruecknahme_ungueltig' && stripePosts(n).length === vorPosts + 1, { a, b });
+    pruefe('P6: Antwort der Ruecknahme verraet keine Kennung', !/sub_|cus_|@|[0-9a-f]{8}-/.test(a.koerper));
+  }
+  for (const [name, o] of [['Mailbremse', { mailFrei: false }], ['nicht speicherbar', { ruecknahmeFehler: true }], ['schon gekuendigt', { cancelAt: ENDE, zumEnde: true, gekuendigtAm: START + 50 }],
+    ['Handpruefung', { ausfuehren: false }], ['kein Treffer', { treffer: false }]]) {
+    const n = netz(o);
+    await warten(n);
+    pruefe(`P6: ${name} -> kein Link in der Mail, nichts zurueckzunehmen`, !n.mails().some((m) => m.text.includes('kuendigung-zuruecknehmen')) && !n.s.ruecknahme);
+  }
+  {
+    const n = netz();
+    await n.lauf({ aktion: 'kuendigen' });
+    pruefe('P6: angemeldete Kuendigung bekommt nie einen Ruecknahme-Link', n.s.zumEnde && !n.s.ruecknahme && !n.mails().some((m) => m.text.includes('kuendigung-zuruecknehmen')));
+    const z = netz();
+    await z.lauf({ ...F, zeitpunkt: new Date(T0 + 400 * TAG_MS).toISOString().slice(0, 10) }, { anon: true, ...sofort });
+    pruefe('P6: spaeter Wunschtag bleibt Handpruefung ohne Link', stripePosts(z).length === 0 && !z.s.ruecknahme);
+  }
+  {
+    const n = netz();
+    await warten(n);
+    await n.lauf({ aktion: 'kuendigen' });
+    const a = await n.lauf(R, { anon: true });
+    pruefe('P6: danach angemeldet gekuendigt (neuer Stand bei Stripe) -> Link nimmt sie nie zurueck, 409', a.status === 409 && json(a).fehler === 'ruecknahme_neuer' && n.s.zumEnde === true, a);
+  }
+  {
+    const n = netz({ inzwischenNeuer: true });
+    await warten(n);
+    const a = await n.lauf(R, { anon: true });
+    pruefe('P6: neue Erklaerung WAEHREND der Ruecknahme -> Kuendigung wieder gesetzt, 409, nichts als zurueckgenommen gemeldet', a.status === 409 && n.s.zumEnde === true, a);
+  }
+  for (const [grund, status, code] of [['ungueltig', 410, 'ruecknahme_ungueltig'], ['benutzt', 410, 'ruecknahme_ungueltig'], ['zu_spaet', 410, 'ruecknahme_zu_spaet'], ['neuer', 409, 'ruecknahme_neuer'], ['laeuft', 503, 'server'], ['quatsch', 503, 'server']]) {
+    const n = netz();
+    await warten(n);
+    n.s.ruecknahmeGrund = grund;
+    const vor = stripePosts(n).length;
+    const a = await n.lauf(R, { anon: true });
+    pruefe(`P6: Datenbank sagt ${grund} -> ${status} ${code}, kein Stripe-Aufruf`, a.status === status && json(a).fehler === code && stripePosts(n).length === vor && n.s.zumEnde, a);
+  }
+  {
+    const n = netz();
+    await warten(n);
+    const a = await n.lauf(R, { anon: true, jetzt: ENDE * 1000 + 1000 });
+    pruefe('P6: nach dem Periodenende wirkungslos mit klarer Meldung', a.status === 410 && json(a).fehler === 'ruecknahme_zu_spaet' && n.s.zumEnde, a);
+    n.s.subStatus = 'canceled';
+    const b = await n.lauf(R, { anon: true });
+    pruefe('P6: Abo bei Stripe schon beendet -> zu spaet', b.status === 410 && json(b).fehler === 'ruecknahme_zu_spaet', b);
+  }
+  {
+    const n = netz();
+    await warten(n);
+    n.s.ruecknahme.abo = 'sub_Anders';
+    const a = await n.lauf(R, { anon: true });
+    pruefe('P6: Konto hat inzwischen ein anderes Abo -> nichts angefasst', a.status === 409 && n.s.zumEnde, a);
+  }
+  {
+    const n = netz();
+    await warten(n);
+    n.s.postAbriss = true;
+    n.s.abschlussFehler = 1;
+    const a = await n.lauf(R, { anon: true });
+    const b = await n.lauf(R, { anon: true });
+    pruefe('P6: Antwort verloren und Abschluss gestoert -> 503, zweiter Versuch schliesst ab', a.status === 503 && b.status === 200 && !n.s.zumEnde && n.s.ruecknahme.benutzt, { a, b });
+    const l = netz();
+    await warten(l);
+    l.s.subFehler = 503;
+    pruefe('P6: Stripe nicht lesbar -> 503, nichts geaendert', (await l.lauf(R, { anon: true })).status === 503 && l.s.zumEnde);
+  }
+  {
+    const n = netz({ cancelAt: ENDE + 40 * 86400, gekuendigtAm: START + 50 });
+    await warten(n);
+    const vorher = n.s.ruecknahme?.vorher;
+    const a = await n.lauf(R, { anon: true });
+    pruefe('P6: vorher stand schon eine spaetere Kuendigung -> Ruecknahme stellt genau die wieder her', vorher === ENDE + 40 * 86400 && a.status === 200 && n.s.cancelAt === vorher && !n.s.zumEnde, { vorher, a });
+  }
+  for (const token of ['', 'abc', TOKEN + '0', 7, null]) {
+    const n = netz();
+    pruefe(`P6: ungueltige Kennung ${JSON.stringify(token).slice(0, 12)} -> 400 ohne Netz`, (await n.lauf({ ...R, token }, { anon: true })).status === 400 && n.aufrufe.length === 0);
   }
 }
 
