@@ -24,7 +24,7 @@ const ant = (status, daten) => ({ ok: status >= 200 && status < 300, status, jso
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function netz(o = {}) {
-  const s = { treffer: true, linkTreffer: true, mailFrei: true, mailDauer: 0, altFehler: false, refunds: [], subStatus: 'active', ...o };
+  const s = { treffer: true, linkTreffer: true, mailFrei: true, mailDauer: 0, altFehler: false, refunds: [], subStatus: 'active', gezahlt: new Map(), ...o };
   const auftraege = (s.vorgemerkt || []).map((x) => ({ ...x }));
   const aufrufe = [];
   const f = async (url, opt = {}) => {
@@ -58,8 +58,15 @@ function netz(o = {}) {
     if (url.includes('/v1/charges?')) {
       return ant(200, { data: [{ id: 'ch_Neu1', paid: true, status: 'succeeded', amount: 3000, amount_refunded: 0, created: START + 5, subscription: 'sub_Neu1' }], has_more: false });
     }
-    if (url.includes('/v1/refunds?')) return s.refundsFehler ? ant(503, {}) : ant(200, { data: s.refunds, has_more: false });
-    if (url.endsWith('/v1/refunds')) return new URLSearchParams(opt.body).get('charge') === 'ch_Alt1' && s.altFehler ? ant(503, {}) : ant(200, { id: 're_1' });
+    if (url.includes('/v1/refunds?')) return s.refundsFehler ? ant(503, {}) : ant(200, { data: s.refunds, has_more: !!s.mehr });
+    if (url.endsWith('/v1/refunds')) {
+      const schluessel = opt.headers['Idempotency-Key'];
+      const p = new URLSearchParams(opt.body);
+      if (p.get('charge') === 'ch_Alt1' && s.altFehler) return ant(503, {});
+      await pause(5);
+      if (!s.gezahlt.has(schluessel)) s.gezahlt.set(schluessel, Number(p.get('amount')));
+      return ant(200, { id: 're_1', status: s.neuStatus || 'succeeded' });
+    }
     return ant(404, {});
   };
   const log = [];
@@ -129,16 +136,46 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
   const ALT = { abo_id: 'sub_Alt1', charge_id: 'ch_Alt1', betrag_cent: 1403, stand: 'offen' };
   const lauf = async (o) => { const n = netz({ vorgemerkt: [ALT], subStatus: 'canceled', ...o }); const a = await n.lauf({ aktion: 'widerrufen' }); return { n, a, po: n.refunds().length, stand: n.auftraege[0].stand }; };
   const W = { id: 're_1', status: 'succeeded', amount: 1403, metadata: { grund: 'widerruf' } };
-  for (const [name, refunds] of [['mit Kennzeichen', [W]], ['von Hand, gleicher Betrag', [{ ...W, metadata: {} }]], ['in Arbeit (pending)', [{ ...W, status: 'pending' }]]]) {
-    const x = await lauf({ refunds });
-    pruefe(`Q3-D: Erstattung ${name} schon da -> erledigt, keine zweite`, x.a.status === 200 && x.po === 0 && x.stand === 'erledigt', x.a);
+  const eins = (x) => x.n.s.gezahlt.size;
+  let x = await lauf({ refunds: [W] });
+  pruefe('Q4: eigener Refund, gleicher Betrag, succeeded -> erledigt, keine zweite', x.a.status === 200 && eins(x) === 0 && x.stand === 'erledigt', x.a);
+  for (const [name, refunds] of [['keine', []], ['failed', [{ ...W, status: 'failed' }]], ['canceled', [{ ...W, status: 'canceled' }]]]) {
+    x = await lauf({ refunds });
+    pruefe(`Q4: vorhanden: ${name} -> genau einmal erstatten`, x.a.status === 200 && eins(x) === 1 && x.stand === 'erledigt', x.a);
+    if (refunds.length) pruefe(`Q4: nach ${name} ein neuer Idempotency-Key (der alte liefert nur den gescheiterten Refund)`, [...x.n.s.gezahlt.keys()][0] === 'crownmate-widerruf-erstattung-sub_Alt1-nach-re_1');
   }
-  for (const [name, refunds] of [['keine', []], ['gescheitert', [{ ...W, status: 'failed' }]], ['andere Kulanz', [{ ...W, amount: 200, metadata: {} }]]]) {
-    const x = await lauf({ refunds });
-    pruefe(`Q3-D: vorhandene Erstattung ${name} -> genau einmal erstatten`, x.a.status === 200 && x.po === 1 && x.stand === 'erledigt', x.a);
+  // alles andere: nichts zahlen, offen, Handpruefung, kein 503 in Schleife; beim Nachholen UND beim laufenden Widerruf
+  const HAND = [['pending', [{ ...W, status: 'pending' }]], ['requires_action', [{ ...W, status: 'requires_action' }]], ['Kennzeichen, 1 Cent', [{ ...W, amount: 1 }]],
+    ['von Hand, gleicher Betrag', [{ ...W, metadata: {} }]], ['von Hand voll', [{ ...W, amount: 3000, metadata: {} }]],
+    ['zwei Teile von Hand', [{ id: 're_a', amount: 700, status: 'succeeded' }, { id: 're_b', amount: 703, status: 'succeeded' }]]];
+  const faelle = [...HAND.map(([n, refunds]) => [n, { refunds }]), ['weitere Seite', { refunds: [], mehr: true }], ['nicht lesbar', { refundsFehler: true }]];
+  for (const [name, o] of faelle) {
+    x = await lauf(o);
+    const y = await x.n.lauf({ aktion: 'widerrufen' });
+    pruefe(`Q4: Nachholen, ${name} -> nichts zahlen, offen, 200 mit Handpruefung (auch beim zweiten Mal)`,
+      x.a.status === 200 && y.status === 200 && json(x.a).handpruefung === true && json(x.a).erstattet_cent === null && json(x.a).erstattung_offen === 1
+      && eins(x) === 0 && x.stand === 'offen' && x.n.log.some((z) => /erstattung_handpruefung abo=sub_Alt1/.test(z)), { a: x.a, log: x.n.log });
+    const n = netz(o);
+    const l = await n.lauf({ aktion: 'widerrufen' });
+    pruefe(`Q4: laufender Widerruf, ${name} -> Abo beendet, nichts gezahlt, 200 mit Handpruefung, Mail mit Frist`,
+      l.status === 200 && json(l).handpruefung === true && json(l).erstattet_cent === null && n.s.subStatus === 'canceled' && n.s.gezahlt.size === 0
+      && n.auftraege[0].stand === 'offen' && n.mails().some((m) => /spätestens 14 Tage/.test(m.text)), l);
   }
-  const x = await lauf({ refundsFehler: true });
-  pruefe('Q3-D: Bestand nicht pruefbar -> nichts erstattet, offen, 503', x.a.status === 503 && x.po === 0 && x.stand === 'offen', x.a);
+  for (const neuStatus of ['pending', 'failed']) {
+    const n = netz({ neuStatus });
+    const l = await n.lauf({ aktion: 'widerrufen' });
+    pruefe(`Q4: Stripe nimmt die Erstattung an, aber ${neuStatus} -> nicht als erledigt melden`, l.status === 200 && json(l).erstattet_cent === null && n.auftraege[0].stand === 'offen', l);
+  }
+  {
+    const n = netz();
+    const [a, b] = await Promise.all([n.lauf({ aktion: 'widerrufen' }), n.lauf({ aktion: 'widerrufen' })]);
+    pruefe('Q4: zwei gleichzeitige Widerrufe -> eine Erstattung (gleicher Idempotency-Key, gleicher Betrag)',
+      a.status === 200 && b.status === 200 && n.s.gezahlt.size === 1 && n.auftraege.length === 1 && n.auftraege[0].stand === 'erledigt', { a, b, g: [...n.s.gezahlt] });
+  }
+  {
+    const n = netz({ altFehler: true, vorgemerkt: [ALT], subStatus: 'canceled' });
+    pruefe('Q4: Stripe beim Erstatten nicht erreichbar bleibt 503 (erneut versuchen hilft)', (await n.lauf({ aktion: 'widerrufen' })).status === 503);
+  }
 }
 // Q3 C (Fund 2): nicht ausfuehren -> gespeichert, kein Stripe, sichtbar im Protokoll, ehrliche Mail
 {

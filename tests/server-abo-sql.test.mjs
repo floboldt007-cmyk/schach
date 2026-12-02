@@ -591,10 +591,45 @@ do $$ declare z record; n int; m int := 0; begin
   update public.abo_vorgaenge set erstellt_am = now() - interval '25 hours';
   insert into public.abo_vorgaenge (user_id, art, weg, abo_id, mail_gesendet, kuendigung_art, stand)
   select 'c3333333-3333-4333-8333-333333333333', 'kuendigung', 'formular', 'sub_K' || (g + 100), false, 'ordentlich', 'eingegangen' from generate_series(1, 100) g;
+  update public.abo_vorgaenge set freigegeben = true where abo_id like 'sub_K1__';
   select * into z from public.abo_formular_eingang('codex@example.invalid', null, 'ordentlich', null, null, 'x');
   if z.vorgang is null or z.ausfuehren then raise exception 'FEHLER C: Gesamtbremse fehlt oder sperrt das Speichern'; end if;
 end $$;`);
     pruefe('Q3-C: 50 Formulare: alle gespeichert, Stripe einmal je Abo, Gesamtbremse nur fuers Ausfuehren', r.ok, r.info);
+  }
+  {
+    // Q4 A und C (7a F1 bis F3): nur freigegebene Ausfuehrungen zaehlen, fehlgeschlagene sperren nicht, hoechstens 3 am Tag
+    const FORM = (m) => `select * into z from public.abo_formular_eingang('${m}', null, 'ordentlich', null, null, 'x');`;
+    const r = await fall('F1', `${ZEILE('sub_L1', 'cus_L1')}
+do $$ declare z record; n int; t text := ''; begin
+  for n in 1..5 loop
+    ${FORM('codex@example.invalid')}
+    t := t || case when z.ausfuehren then 'j' else 'n' end;
+    update public.abo_vorgaenge set erstellt_am = erstellt_am - interval '23 hours';
+  end loop;
+  if t <> 'jnjnj' then raise exception 'FEHLER F1: alle 23 Stunden ein Formular: %', t; end if;
+end $$;`);
+    pruefe('Q4-A: alle 23 Stunden ein Formular sperrt das Abo nicht dauerhaft', r.ok, r.info);
+    const r2 = await fall('F2', `${ZEILE('sub_L2', 'cus_L2')}
+insert into auth.users (id, email, email_confirmed_at) values ('d4444444-4444-4444-8444-444444444444', 'q4@example.invalid', now());
+insert into public.abos (user_id, status, plan, gueltig_bis, quelle, kunde_id, abo_id)
+values ('d4444444-4444-4444-8444-444444444444', 'aktiv', 'monat', now() + interval '9 days', 'stripe', 'cus_L3', 'sub_L3');
+do $$ declare z record; n int; begin
+  for n in 1..120 loop ${FORM('codex@example.invalid')} end loop;
+  ${FORM('q4@example.invalid')}
+  if not z.ausfuehren then raise exception 'FEHLER F2: 120 Formulare auf eine Adresse sperren eine andere Kundin'; end if;
+end $$;`);
+    pruefe('Q4-A: 120 Formulare auf eine Adresse sperren andere Kunden nicht', r2.ok, r2.info);
+    const r3 = await fall('F3', `${ZEILE('sub_L4', 'cus_L4')}
+do $$ declare z record; n int; t text := ''; begin
+  for n in 1..5 loop
+    ${FORM('codex@example.invalid')}
+    t := t || case when z.ausfuehren then 'j' else 'n' end;
+    if z.ausfuehren then perform public.abo_kuendigung_abschliessen(z.vorgang, 'fehlgeschlagen', null, false, null); end if;
+  end loop;
+  if t <> 'jjjnn' then raise exception 'FEHLER F3: Versuche nach Fehlschlag: %', t; end if;
+end $$;`);
+    pruefe('Q4-C: nach Fehlschlag erneut ausfuehrbar, hoechstens 3 Versuche je Abo und Tag', r3.ok, r3.info);
   }
   {
     // Rueckweg: offene Erstattung (Geld des Kunden) wird vor dem Loeschen dauerhaft gesichert
@@ -647,6 +682,13 @@ end $$;`);
 }
 
 {
+  // Q4: die Datei als EIN Aufruf ist eine Transaktion (so fuehrt der SQL Editor sie aus): Fehler am Ende -> nichts bleibt
+  const z0 = await lauf(db, lies('supabase/abo-codex334-zurueck.sql') + lies('supabase/abo-schema.sql') + lies('supabase/abo-beenden-schema.sql'));
+  const kaputt = await lauf(db, lies('supabase/abo-codex334-schema.sql') + '\nselect 1 / 0;');
+  const rest = await lauf(db, "select to_regclass('public.abo_zahlungen') is null and not exists (select 1 from information_schema.columns where table_name = 'abos' and column_name = 'zahlung_zurueck_am') as ok;");
+  const heil = await lauf(db, lies('supabase/abo-codex334-schema.sql'));
+  pruefe('Q4: ein Fehler mitten in der Datei laesst nichts zurueck (ein Aufruf = eine Transaktion)',
+    !z0.fehler && /division/.test(String(kaputt.fehler)) && rest.letzte === '{"ok":true}' && !heil.fehler, z0.fehler || kaputt.fehler || rest.letzte || heil.fehler);
   // Kaltreview #334 Punkt 7: Rueckweg fuer Kuendigen und Widerrufen. 312k zuerst, dann abo-beenden; danach ist alles weg,
   // die Abo-Tabellen bleiben, und ein erneutes Einspielen klappt wieder (Hin- und Rueckweg mehrfach gehbar).
   const z1 = await lauf(db, lies('supabase/abo-kuendigung-312k-zurueck.sql'));
