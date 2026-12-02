@@ -179,7 +179,7 @@ export async function istPremium({ neu = false } = {}) {
       const bis = z && z.gueltig_bis ? Date.parse(z.gueltig_bis) : NaN;
       const stand = { uid, premium: premium === true, status: (z && z.status) || null, plan: (z && z.plan) || null,
         gueltigBis: Number.isFinite(bis) ? bis : null, quelle: (z && z.quelle) || null, geprueftAm: uhr() };
-      jsonSchreib(STAND_SCHLUESSEL, stand);
+      if (nutzerId() === uid) jsonSchreib(STAND_SCHLUESSEL, stand);   // waehrenddessen abgemeldet: nichts mehr ablegen
       return gilt(stand, uhr());
     } catch (e) {
       // offline, Serverfehler oder Sitzung nicht erneuerbar: letzter bekannter Stand bis zu seinem Ablaufdatum

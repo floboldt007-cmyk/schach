@@ -194,6 +194,9 @@ export async function abmelden({ frist = 5000 } = {}) {
   // Noch nicht abgeglichene Aenderungen gehen vorher in DIESES Konto (Konto-Trennung: danach parkt ein Wechsel den Stand nur
   // noch auf dem Geraet). Nur hochladen, nie laden; offline oder zu langsam: abmelden trotzdem.
   try { if (istAbgeglichen(s) && geraetGeaendert()) await mitFrist(synchronisiere({ laden: false }), frist); } catch (e) { /* lokal abmelden geht vor */ }
+  // Abo-Stand (js/abo.js STAND_SCHLUESSEL; kein Import, sonst Kreis): nur der dieses Kontos, und nur wenn es noch angemeldet ist
+  // (ein zweiter Tab kann inzwischen ein anderes Konto angemeldet haben). Aenderst du das: Datenschutz Abschnitt 4.
+  try { const id = userId(s); if (id && userId(sitzung()) === id && jsonLies('schach-arena:abo:stand')?.uid === id) lager().removeItem('schach-arena:abo:stand'); } catch (e) { /* egal */ }
   meldeLokalAb();
   try {
     if (s?.access_token) {
