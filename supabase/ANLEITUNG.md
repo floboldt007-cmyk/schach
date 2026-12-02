@@ -77,6 +77,18 @@ dann `notify pgrst, 'reload schema';`. Rückweg: `daten-auskunft-zurueck.sql` st
 auf den alten Stand, Daten gehen dabei keine verloren. Dass keine Tabelle fehlt, prüft `tests/server-daten.test.mjs`
 im CI-Job `sql`: Eine neue Tabelle macht ihn rot, bis sie in der Auskunft oder mit Grund in `KEIN_KONTOBEZUG` steht.
 
+**Fassungs-Probe: läuft live die Fassung von main? (seit 02.12.2026)** Jede Schema-Datei ersetzt beim Einspielen
+alle ihre Funktionen. Läuft eine ältere Datei später noch einmal, steht still wieder deren Fassung live (so lief am
+02.12.2026 `online_haengt` aus `online-schema.sql` statt aus `zwei-ligen-schema.sql`). Prüfen, nur lesend:
+1. Im SQL Editor den ganzen Inhalt von `supabase/fassungs-probe.sql` ausführen. Das Ergebnis ist eine Zelle
+   `fassungs_probe`; ihren Inhalt in eine Datei `live.json` kopieren.
+2. Am PC: `node werkzeuge/fassungs-probe.mjs --live live.json`. Je Funktion steht dort GLEICH, ALT (aus welcher Datei
+   sie live stammt und welche sie ersetzen sollte), ABWEICHEND, FEHLT oder NUR-LIVE, am Ende die Einspiel-Liste in der
+   richtigen Reihenfolge samt der Dateien, die danach erneut laufen müssen. Dateien, von denen nichts live ist, nennt
+   sie getrennt und nimmt sie nicht in die Liste.
+Die Probe prüft nur Funktionen (Rumpf und Einstellungen), keine Tabellen, Rechte, Trigger oder Cron-Jobs; dafür
+bleiben die `…-rls-test.sql`-Dateien. Die Soll-Reihenfolge steht in `werkzeuge/fassungs-probe.mjs` (`ORDNUNG`).
+
 ---
 
 # Supabase für „Konto light“ einrichten
