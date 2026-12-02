@@ -632,6 +632,27 @@ end $$;`);
     pruefe('Q4-C: nach Fehlschlag erneut ausfuehrbar, hoechstens 3 Versuche je Abo und Tag', r3.ok, r3.info);
   }
   {
+    // Q7 W11/W12: Widerruf vor dem DELETE sichern, je Abo genau ein Nachweis
+    const r = await fall('W11', `${ZEILE('sub_M1', 'cus_M1')}
+do $$ declare a bigint; b bigint; w public.abo_vorgaenge; begin
+  a := public.abo_widerruf_eingang('c3333333-3333-4333-8333-333333333333', 'sub_M1', null);
+  select * into w from public.abo_vorgaenge where id = a;
+  if w.art <> 'widerruf' or w.stand <> 'eingegangen' or w.erstattet_cent is not null then raise exception 'FEHLER W11 Eingang'; end if;
+  perform public.abo_kuendigung_abschliessen(a, 'ausgefuehrt', now(), true, 'x');
+  if (select stand from public.abo_vorgaenge where id = a) <> 'eingegangen' then raise exception 'FEHLER W11 fremder Abschluss'; end if;
+  perform public.abo_widerruf_abschliessen(a, now(), 2700, true);
+  b := public.abo_widerruf_eingang('c3333333-3333-4333-8333-333333333333', 'sub_M1', null);
+  select * into w from public.abo_vorgaenge where id = a;
+  if b <> a or w.stand <> 'ausgefuehrt' or w.erstattet_cent <> 2700 or not w.mail_gesendet or w.wirksam_zum is null then raise exception 'FEHLER W11 Abschluss'; end if;
+  perform public.abo_widerruf_abschliessen(a, now(), null, false);
+  select * into w from public.abo_vorgaenge where id = a;
+  if w.erstattet_cent <> 2700 or not w.mail_gesendet then raise exception 'FEHLER W11 zweiter Abschluss verschlechtert'; end if;
+  if has_function_privilege('anon', 'public.abo_widerruf_eingang(uuid, text, integer)', 'execute')
+    or has_function_privilege('authenticated', 'public.abo_widerruf_abschliessen(bigint, timestamptz, integer, boolean)', 'execute') then raise exception 'FEHLER W11 Rechte'; end if;
+end $$;`);
+    pruefe('Q7-W11: Widerruf gesichert, ein Nachweis je Abo, Abschluss, Rechte', r.ok, r.info);
+  }
+  {
     // Rueckweg: offene Erstattung (Geld des Kunden) wird vor dem Loeschen dauerhaft gesichert
     let zurueck = '';
     try { zurueck = lies('supabase/abo-codex334-zurueck.sql'); } catch (e) { /* unten rot */ }

@@ -1,7 +1,7 @@
 // Codex-Proben an #354 (02.12.2026, Kopf 7d20af8e, Vault "Codex-Pruefung Abo 354"): Server-Logik der Punkte 6, 7, 9 (und Q3 C, D)
 // und P6 (Freitext). Die Datenbank-Punkte stehen in tests/server-abo-sql.test.mjs ("#354-..."). Laeuft ohne Netz, ohne Deno:
 //   node tests/server-abo-codex354.test.mjs
-import { verarbeite as beenden, TAG_MS } from '../supabase/functions/_gemeinsam/abo-beenden.js';
+import { verarbeite as beenden, kuendigungsParameter, TAG_MS } from '../supabase/functions/_gemeinsam/abo-beenden.js';
 import { RESEND_API } from '../supabase/functions/_gemeinsam/mail.js';
 
 let ok = 0;
@@ -24,11 +24,11 @@ const ant = (status, daten) => ({ ok: status >= 200 && status < 300, status, jso
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function netz(o = {}) {
-  const s = { treffer: true, linkTreffer: true, mailFrei: true, mailDauer: 0, altFehler: false, refunds: [], subStatus: 'active', gezahlt: new Map(), vorgang: 7, keys: new Map(), ...o };
+  const s = { treffer: true, linkTreffer: true, mailFrei: true, mailDauer: 0, altFehler: false, refunds: [], subStatus: 'active', gezahlt: new Map(), vorgang: 7, keys: new Map(), widerrufe: [], ...o };
   const auftraege = (s.vorgemerkt || []).map((x) => ({ ...x }));
   const aufrufe = [];
   const f = async (url, opt = {}) => {
-    aufrufe.push({ url, methode: opt.method || 'GET', body: opt.body });
+    aufrufe.push({ url, methode: opt.method || 'GET', body: opt.body, headers: opt.headers || {} });
     const sub = { id: 'sub_Neu1', customer: 'cus_P1', status: s.subStatus, start_date: START,
       items: { data: s.ohnePeriode ? [] : [{ current_period_start: START, current_period_end: ENDE }] }, cancel_at: s.cancelAt || null, cancel_at_period_end: !!s.zumEnde };
     if (url === RESEND_API) { if (s.mailDauer) await pause(s.mailDauer); return ant(200, { id: 'mail_x' }); }
@@ -40,6 +40,13 @@ function netz(o = {}) {
     if (name === 'abo_link_anlegen') return ant(200, s.linkTreffer);
     if (name === 'abo_kuendigung_eingang') return ant(200, s.vorgang++);
     if (name === 'abo_link_pruefen') return ant(200, [{ user_id: UID, email: MAIL }]);
+    if (name === 'abo_widerruf_eingang') {
+      if (s.eingangFehler) return ant(503, {});
+      let w = s.widerrufe.find((x) => x.abo_id === d.p_abo);
+      if (!w) { w = { id: s.vorgang++, abo_id: d.p_abo, erstattet_cent: d.p_erstattet, erstellt_am: new Date(T0 - 3600000).toISOString(), stand: 'eingegangen' }; s.widerrufe.push(w); }
+      return ant(200, w.id);
+    }
+    if (name === 'abo_widerruf_abschliessen') { s.widerrufe.forEach((x) => { if (x.id === d.p_id) Object.assign(x, { stand: 'ausgefuehrt', erstattet_cent: d.p_erstattet, mail: d.p_mail }); }); return ant(204); }
     if (name === 'abo_erstattung_offen') return ant(200, auftraege.filter((x) => x.stand === 'offen'));
     if (name === 'abo_erstattung_vormerken') {
       if (!auftraege.some((x) => x.abo_id === d.p_abo)) auftraege.push({ abo_id: d.p_abo, charge_id: d.p_charge, betrag_cent: d.p_betrag, stand: 'offen' });
@@ -51,9 +58,9 @@ function netz(o = {}) {
     if (url.startsWith(`${BASIS}/rest/v1/abos?`)) {
       return ant(200, [{ status: 'aktiv', abo_id: 'sub_Neu1', kunde_id: 'cus_P1', quelle: 'stripe', gueltig_bis: new Date(s.bisDb || ENDE * 1000).toISOString() }]);
     }
-    if (url.startsWith(`${BASIS}/rest/v1/abo_vorgaenge?`)) return ant(200, []);
+    if (url.startsWith(`${BASIS}/rest/v1/abo_vorgaenge?`)) return s.lesenFehler ? ant(503, {}) : ant(200, /art=eq.widerruf/.test(url) ? s.widerrufe.filter((x) => x.stand === 'eingegangen') : []);
     if (url.includes('/v1/subscriptions/')) {
-      if (opt.method === 'DELETE') { if (s.delOhneWirkung) return ant(s.delOhneWirkung, sub); s.subStatus = 'canceled'; if (s.delLeer) return ant(200, {}); return ant(200, { ...sub, status: 'canceled' }); }
+      if (opt.method === 'DELETE') { if (s.delWirktAber) { const w = s.delWirktAber; s.delWirktAber = null; s.subStatus = 'canceled'; s.subFehler = w.danach || 0; if (w.einmal) s.subEinmal = 503; return ant(w.status, {}); } if (s.delOhneWirkung) return ant(s.delOhneWirkung, sub); s.subStatus = 'canceled'; if (s.delLeer) return ant(200, {}); return ant(200, { ...sub, status: 'canceled' }); }
       if (opt.method === 'POST') {
         const p = new URLSearchParams(opt.body);
         // wie Stripe: derselbe Key liefert die alte Antwort, ohne noch einmal zu wirken
@@ -346,6 +353,75 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
   const n = netz({ zahlung: { paid: false } });
   const a = await n.lauf({ aktion: 'widerrufen' });
   pruefe('Q5-W2: wirklich nichts bezahlt -> weiter 0, keine Handpruefung', json(a).erstattet_cent === 0 && !json(a).handpruefung);
+}
+
+// Q7 W8: Wunschtag am Berliner Kalendertag des Periodenendes ist das Periodenende
+{
+  const bis = Date.UTC(2026, 11, 29, 12);
+  const p = (tag, b = bis) => kuendigungsParameter({ art: 'ordentlich', grund: '', zeitpunkt: Date.parse(tag + 'T23:00:00Z'), tag, laeuftBis: b });
+  pruefe('Q7-W8: gleicher Kalendertag -> Periodenende, naechster Tag -> cancel_at', p('2026-12-29').get('cancel_at_period_end') === 'true' && p('2026-12-30').has('cancel_at'));
+  pruefe('Q7-W8: Berliner Tag zaehlt, nicht UTC (23:30 UTC ist schon der 30.)', p('2026-12-30', Date.UTC(2026, 11, 29, 23, 30)).get('cancel_at_period_end') === 'true');
+  const n = netz();
+  const a = await n.lauf({ aktion: 'kuendigen', zeitpunkt: '2026-12-29' });
+  pruefe('Q7-W8: angemeldet -> Periodenende, keine Pruefung', a.status === 200 && n.s.zumEnde && json(a).pruefung === false, a);
+  const f = netz();
+  const auf = [];
+  await f.lauf({ aktion: 'formular_kuendigen', email: MAIL, zeitpunkt: '2026-12-29' }, { anon: true, hintergrund: (x) => auf.push(x) });
+  await Promise.all(auf);
+  pruefe('Q7-W8: Formular -> Periodenende automatisch', f.s.zumEnde === true && f.s.cancelAt === ENDE);
+}
+// Q7 W9: cancel_at gesetzt, Periodenende unbekannt, Formular "naechstmoeglich": nicht als ausgefuehrt melden
+{
+  const n = netz({ ohnePeriode: true, cancelAt: ENDE + 9e6 });
+  const auf = [];
+  await n.lauf({ aktion: 'formular_kuendigen', email: MAIL }, { anon: true, hintergrund: (x) => auf.push(x) });
+  await Promise.all(auf);
+  const st = n.aufrufe.filter((x) => x.url.endsWith('abo_kuendigung_abschliessen')).map((x) => JSON.parse(x.body).p_stand);
+  pruefe('Q7-W9: Handpruefung, nichts an Stripe', st.join() === 'fehlgeschlagen' && n.s.keys.size === 0 && /von Hand/.test(n.mails()[0].text), st);
+}
+// Q7 W10: zwei Kuendigungen in derselben Minute haben verschiedene Mail-Keys
+{
+  const n = netz();
+  await n.lauf({ aktion: 'kuendigen' });
+  await n.lauf({ aktion: 'kuendigen', zeitpunkt: '2027-06-30', email: 'zweit@example.invalid' });
+  const k = n.aufrufe.filter((x) => x.url === RESEND_API).map((x) => x.headers['Idempotency-Key']);
+  pruefe('Q7-W10: Mail-Key je Vorgang und Empfaenger', k.length === 3 && new Set(k).size === 3 && k.every((x) => /^kuendigung-v\d+-\d$/.test(x)), k);
+}
+// Q7 W11: Widerrufserklaerung VOR dem DELETE gespeichert; nach einem 503 mit wirksamem DELETE geht Nachweis und Mail raus
+{
+  const W = { aktion: 'widerrufen' };
+  const n = netz();
+  await n.lauf(W);
+  const i = (x) => n.aufrufe.findIndex(x);
+  pruefe('Q7-W11: Erklaerung vor DELETE gespeichert, danach abgeschlossen', i((x) => x.url.endsWith('abo_widerruf_eingang')) >= 0
+    && i((x) => x.url.endsWith('abo_widerruf_eingang')) < i((x) => x.methode === 'DELETE') && n.s.widerrufe.length === 1 && n.s.widerrufe[0].stand === 'ausgefuehrt'
+    && n.s.widerrufe[0].erstattet_cent === 2700 && n.s.widerrufe[0].mail === true, n.s.widerrufe);
+  const e = netz({ eingangFehler: true });
+  pruefe('Q7-W11: nicht speicherbar -> 503, nichts beendet', (await e.lauf(W)).status === 503 && e.s.subStatus === 'active');
+  for (const [name, o] of [['DELETE 503 aber wirksam', { delWirktAber: { status: 503 } }], ['DELETE 404, Gegenlesen weg', { delWirktAber: { status: 404, danach: 503 } }],
+    ['ohne Zahlung', { delWirktAber: { status: 503 }, zahlung: { paid: false } }], ['danach 404', { delWirktAber: { status: 503 }, spaeter: 404 }],
+    ['schon von Hand erstattet', { delWirktAber: { status: 503 }, zahlung: { refunded: true, amount_refunded: 3000 } }]]) {
+    const m = netz(o);
+    const a = await m.lauf(W);
+    m.s.subFehler = o.spaeter || 0;
+    const b = await m.lauf(W);
+    const c = await m.lauf(W);
+    const soll = name === 'ohne Zahlung' ? 0 : name.startsWith('schon') ? null : 2700;
+    pruefe(`Q7-W11: ${name} -> erst 503, dann 200 mit Nachweis und Mail, einmal erstattet, Eingang der ersten Erklaerung`, a.status === 503 && b.status === 200
+      && json(b).erstattet_cent === soll && (soll !== null || json(b).handpruefung === true) && m.mails().length === 1 && m.s.gezahlt.size === (soll ? 1 : 0)
+      && m.s.widerrufe.length === 1 && m.s.widerrufe[0].stand === 'ausgefuehrt' && json(b).eingang === m.s.widerrufe[0].erstellt_am && c.status === 409, { a: a.status, b, c: c.status, w: m.s.widerrufe });
+  }
+  const h = netz({ delWirktAber: { status: 404, einmal: true } });
+  pruefe('Q7-W11: Gegenlesen hakt einmal -> sofort 200', (await h.lauf(W)).status === 200);
+  const v = netz({ subEinmal: 503 });
+  pruefe('Q7-W11: erstes Lesen hakt einmal -> sofort 200', (await v.lauf(W)).status === 200);
+  const l = netz({ delWirktAber: { status: 503 } });
+  await l.lauf(W);
+  l.s.lesenFehler = true;
+  pruefe('Q7-W11: offene Erklaerung nicht lesbar -> 503, kein 409', (await l.lauf(W)).status === 503);
+  const d = netz();
+  await Promise.all([d.lauf(W), d.lauf(W)]);
+  pruefe('Q7-W11/W12: zwei gleichzeitige Widerrufe -> ein Nachweis', d.s.widerrufe.length === 1);
 }
 
 console.log(`\n${ok}/${gesamt} bestanden`);

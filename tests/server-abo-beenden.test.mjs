@@ -52,6 +52,8 @@ function netz(o = {}) {
     if (url === `${BASIS}/auth/v1/user`) return antwort(s.userStatus, s.user);
     if (url.startsWith(`${BASIS}/rest/v1/abos?`)) return antwort(200, s.abo);
     if (url.startsWith(`${BASIS}/rest/v1/abo_vorgaenge?`)) return antwort(s.zweitStatus ?? 200, s.zweitHeute ?? []);
+    if (url === `${BASIS}/rest/v1/rpc/abo_widerruf_eingang`) return antwort(200, 11);
+    if (url === `${BASIS}/rest/v1/rpc/abo_widerruf_abschliessen`) return antwort(204, null);
     if (url === `${BASIS}/rest/v1/rpc/abo_vorgang_eintragen`) return antwort(204, null);
     if (url === `${BASIS}/rest/v1/rpc/abo_kuendigung_eintragen`) return antwort(s.rpc312k ?? 404, null);
     // abo-codex334-schema.sql: Erklaerung erst sichern, dann abschliessen (Codex #351 Punkt 10: ohne sie kein 200)
@@ -291,7 +293,7 @@ const mails = (n) => zu(n, RESEND_API).map((a) => JSON.parse(a.body));
   pruefe('widerrufen: Erstattung des nicht genutzten Teils (27 von 30 Tagen)', er && new URLSearchParams(er.body).get('amount') === String(erwartet)
     && d.erstattet_cent === erwartet && erwartet === 2700, { d, erwartet });
   pruefe('widerrufen: Mail nennt Betrag und § 357a', /Erstattung: 27,00 €/.test(mails(n)[0].text) && /§ 357a Abs\. 2 BGB/.test(mails(n)[0].text));
-  pruefe('widerrufen: Nachweis art widerruf mit Betrag', rpcDaten(n, 'abo_vorgang_eintragen')[0].p_art === 'widerruf' && rpcDaten(n, 'abo_vorgang_eintragen')[0].p_erstattet === 2700);
+  pruefe('widerrufen: Nachweis art widerruf mit Betrag', rpcDaten(n, 'abo_widerruf_eingang')[0].p_abo === 'sub_Probe1' && rpcDaten(n, 'abo_widerruf_abschliessen')[0].p_erstattet === 2700);
   const tag14 = (START_S * 1000) + WIDERRUF_MS + KULANZ_MS - 1000;
   pruefe('widerrufen am letzten Tag der Frist (plus Kulanz): geht', json(await lauf(netz(), { aktion: 'widerrufen' }, { jetzt: tag14 })).art === 'widerruf');
   const n2 = netz();
