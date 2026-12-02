@@ -164,7 +164,7 @@ const BRETTER = [
     muster: () => je(HELL, (x, y) => `<circle cx="${x + 3}" cy="${y + 4}" r=".7"/><circle cx="${x + 8}" cy="${y + 7.5}" r=".5"/>`).replace(/<circle/g, '<circle fill="rgba(120,80,40,.28)"')
       + je(DUNKEL, (x, y) => `<circle fill="rgba(80,40,10,.25)" cx="${x + 4}" cy="${y + 7}" r=".8"/>`) },
   // Kennung bleibt mitternacht; der sichtbare Name weicht der Edition "Mitternacht & Gold" aus (Freigabe 18.11.2026)
-  { id: 'mitternacht', name: 'Nachtblau', nameEn: 'Night Blue', seltenheit: 'Selten', hell: '#C9CFE6', dunkel: '#46549B', rand: '#12152B', text: 'Kräftiges Blau mit winzigen Sternen.',
+  { id: 'mitternacht', name: 'Nachtblau', nameEn: 'Night Blue', seltenheit: 'Selten', hell: '#C9CFE6', dunkel: '#4958A2', rand: '#12152B', text: 'Kräftiges Blau mit winzigen Sternen.',
     muster: () => je(DUNKEL, (x, y) => `<circle cx="${x + 3}" cy="${y + 3}" r=".55"/><circle cx="${x + 8}" cy="${y + 7.5}" r=".4"/>`).replace(/<circle/g, '<circle fill="rgba(255,255,255,.7)"') },
   // Flo 20.11.2026 (Antwort 6): bluetenhain, nebelstein, honigholz hiessen wie Sammlungs-Bretter mit anderem Bild (kirschbluete,
   // schiefer, ahorn); niemand besitzt Shop-Stuecke (kein Kauf-Weg), Kennung und Name sind darum neu
@@ -182,11 +182,11 @@ const BRETTER = [
   // G-002 (Ausreisser 07.11.): Felder waren unter dem Schleier schlecht zu unterscheiden; jetzt hellere helle und dunklere
   // dunkle Felder, das Nordlicht liegt nur im Rahmen und als feine Kante um das Feld
   // 18.11.2026: dunkel bei Aurora, Nachtblau und Kronsaal aufgehellt, schwarze Figuren brauchen dort mindestens 3:1
-  { id: 'aurora', name: 'Aurora', nameEn: 'Aurora Veil', seltenheit: 'Episch', hell: '#E8F1F7', dunkel: '#375994', rand: '#0D1626', text: 'Nordlicht zieht als Schleier um das Brett.',
+  { id: 'aurora', name: 'Aurora', nameEn: 'Aurora Veil', seltenheit: 'Episch', hell: '#E8F1F7', dunkel: '#3A5D9B', rand: '#0D1626', text: 'Nordlicht zieht als Schleier um das Brett.',
     muster: () => '', defs: '<linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3BE8B0"/><stop offset=".5" stop-color="#4C6EF5"/><stop offset="1" stop-color="#B565F0"/></linearGradient>',
     ueber: '<path d="M0 6a6 6 0 0 1 6-6h88a6 6 0 0 1 6 6v88a6 6 0 0 1-6 6H6a6 6 0 0 1-6-6zM6 6v88h88V6z" fill="url(#a)" fill-rule="evenodd" opacity=".85"/>'
       + '<rect x="6" y="6" width="88" height="88" fill="none" stroke="url(#a)" stroke-width=".8"/>' },
-  { id: 'kronsaal', name: 'Kronsaal', nameEn: 'Crown Hall', seltenheit: 'Exklusiv', hell: '#F3E3B6', dunkel: '#A52A3E', rand: '#B8862B', text: 'Sonder-Brett: Karminrot und Gold mit Kronen im Feld.',
+  { id: 'kronsaal', name: 'Kronsaal', nameEn: 'Crown Hall', seltenheit: 'Exklusiv', hell: '#F3E3B6', dunkel: '#AD2C41', rand: '#B8862B', text: 'Sonder-Brett: Karminrot und Gold mit Kronen im Feld.',
     muster: () => je(DUNKEL, (x, y) => `<path d="M${x + 3} ${y + 7.5}V${y + 4}l1.5 1.5 1-2 1 2 1.5-1.5v3.5z" fill="rgba(232,190,90,.5)"/>`),
     rahmen: () => '<rect x="3.2" y="3.2" width="93.6" height="93.6" rx="4" fill="none" stroke="#F3D27A" stroke-width=".9"/><rect x="6" y="6" width="88" height="88" fill="none" stroke="#5A3A08" stroke-width=".7"/>' },
 ];

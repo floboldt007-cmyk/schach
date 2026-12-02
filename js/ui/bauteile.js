@@ -29,7 +29,7 @@
 //       setzt data-wisch="links rechts" nur auf den Seiten, auf denen es weitergeht; css/app.css blendet dort weich
 //       aus (Flo 31.10., iPhone: abgeschnittene Reiter sahen kaputt aus). Hoert auf, sobald el nicht mehr im Dokument ist.
 import { klang } from '../sounds.js';
-import { anim, tempo } from '../bewegung.js';
+import { anim, tempo, BEW } from '../bewegung.js';
 import { t } from '../sprache.js';
 import '../sprachen/allgemein.js';
 import '../sprachen/rahmen.js';
@@ -243,6 +243,7 @@ export function sheet({ titel = '', text = '', knoepfe = [{ text: 'OK', wert: tr
       // Codex-Kaltreview 22.11. B1: bis zum naechsten Bild ist der Hintergrund noch nicht inert, der Fokus kann dort stehen
       // (Brettfeld). preventDefault haelt nur die Browser-Aktion an; eigene Handler dahinter (js/board.js _feldTaste) bekaemen
       // die Taste trotzdem und waehlten eine Figur. Eine Taste von hinter dem Blatt geht deshalb nicht weiter als bis hier.
+      // Text, Backspace und Entf in einem Feld dahinter haelt nicht diese Falle an, sondern eingabe (beforeinput, unten).
       if (e.target instanceof Element && e.target !== document.body && e.target !== document.documentElement && !ort.contains(e.target)) e.stopPropagation();
       if (e.key === 'Escape') { e.preventDefault(); ende(abbrechen); return; }
       // Enter oder Leertaste vor dem Fokus im naechsten Bild: den Fokus jetzt setzen und die Taste dort wirken lassen, wie
@@ -264,17 +265,44 @@ export function sheet({ titel = '', text = '', knoepfe = [{ text: 'OK', wert: tr
         naechster.focus();
       }
     };
+    // Codex-Bericht T-016 Befund 4 und Kaltreview 42 zu #327: bis zum naechsten Bild ist der Hintergrund nicht inert; steht
+    // der Fokus in einem Textfeld dahinter, aenderten Tasten dessen verdeckten Inhalt. Text kommt nicht nur ueber keydown:
+    // Diktat, Wortvorschlaege und Autokorrektur am iPhone, AltGr-Zeichen und Eingabehilfen (IME) schreiben ohne passende Taste. beforeinput sieht jede dieser Aenderungen, bevor sie
+    // geschieht: solange das Blatt offen ist, aendert nichts hinter ihm seinen Inhalt. Laesst der Browser eine Aenderung nicht
+    // anhalten (Komposition einer Eingabehilfe, in Chromium gemessen: insertCompositionText), merkt sich das Feld seinen Inhalt
+    // vor der ersten solchen Aenderung und bekommt ihn nach jeder Aenderung zurueck; der Fokus wandert ins Blatt.
+    // Grenze: nur Felder mit value (input, textarea); ein contenteditable dahinter gibt es in der App nicht.
+    const vorher = new Map();   // Feld hinter dem Blatt -> [value, selectionStart, selectionEnd]
+    const eingabe = (e) => {
+      if (!(e.target instanceof Element) || ort.contains(e.target)) return;
+      e.preventDefault();
+      if (e.cancelable) return;
+      if (typeof e.target.value === 'string' && !vorher.has(e.target)) vorher.set(e.target, [e.target.value, e.target.selectionStart, e.target.selectionEnd]);
+      if (erster) { fokusAusstehend = false; erster.focus({ preventScroll: true }); }
+    };
+    const zurueck = (e) => {
+      const alt = vorher.get(e.target);
+      if (!alt) return;
+      e.stopImmediatePropagation();
+      e.target.value = alt[0];
+      try { e.target.setSelectionRange(alt[1], alt[2]); } catch (f) { /* Feldart ohne Auswahl */ }
+    };
     function ende(wert, { ohneFokus = false } = {}) {
       if (fertig) return;
       fertig = true;
       document.removeEventListener('keydown', taste, true);
+      document.removeEventListener('beforeinput', eingabe, true);
+      document.removeEventListener('input', zurueck, true);
+      document.removeEventListener('compositionend', zurueck, true);
+      vorher.clear();
       for (const el of stillgelegt) el.inert = false;
       if (offenesSheet && offenesSheet.ort === ort) offenesSheet = null;
       ort.classList.add('weg');
       if (tempo() === 0) ort.remove();
       else {
-        const a = anim(karte, [{ transform: 'none' }, { transform: 'translateY(110%)' }], { d: 260, k: 'raus', fill: 'forwards' });
-        anim(schleier, [{ opacity: 1 }, { opacity: 0 }], { d: 220, k: 'sanft', fill: 'forwards' });
+        // Bewegungsregel R32 (js/bewegung.js BEW): geht kuerzer als es kam
+        const a = anim(karte, [{ transform: 'none' }, { transform: 'translateY(110%)' }], { d: BEW.geht, k: 'raus', fill: 'forwards' });
+        anim(schleier, [{ opacity: 1 }, { opacity: 0 }], { d: BEW.geht, k: 'sanft', fill: 'forwards' });
         Promise.resolve(a.finished).catch(() => {}).then(() => ort.remove());
       }
       // Zurueck an den Ausloeser, sofort: die Aufrufer im then bauen darauf (profil.js und ich.js zeichnen neu und suchen den
@@ -303,6 +331,9 @@ export function sheet({ titel = '', text = '', knoepfe = [{ text: 'OK', wert: tr
     }
     schleier.addEventListener('pointerdown', () => { ende(abbrechen); schluckeFolgeKlick(); });
     document.addEventListener('keydown', taste, true);
+    document.addEventListener('beforeinput', eingabe, true);
+    document.addEventListener('input', zurueck, true);
+    document.addEventListener('compositionend', zurueck, true);
     // U4 (Flo 09.11.2026): alles hinter dem Blatt stilllegen, damit auch ein Bildschirmleser nicht dahinter springt.
     // Die Meldungen (role=status) bleiben hoerbar; zurueckgesetzt wird nur, was hier stillgelegt wurde.
     // R27 Tempo (Trace iPhone 13, 22.11.2026: 48 ms Stil fuer 955 Elemente vor dem ersten Bild des Shop-Blatts): erst im
@@ -318,8 +349,8 @@ export function sheet({ titel = '', text = '', knoepfe = [{ text: 'OK', wert: tr
       }
     });
     offenesSheet = { ort, vorherFokus, ende: (o) => ende(abbrechen, o) };
-    anim(karte, [{ transform: 'translateY(100%)' }, { transform: 'none' }], { d: 480, k: 'gleiten' });
-    anim(schleier, [{ opacity: 0 }, { opacity: 1 }], { d: 260, k: 'sanft' });
+    anim(karte, [{ transform: 'translateY(100%)' }, { transform: 'none' }], { d: BEW.kommt, k: 'gleiten' });
+    anim(schleier, [{ opacity: 0 }, { opacity: 1 }], { d: BEW.karte, k: 'sanft' });
     // Rueckfrage zum Aufgeben: der sichere Knopf (ohne Art "gefahr") bekommt den Fokus
     const erster = leiste.querySelector('.primaer') || [...leiste.querySelectorAll('button')].find((b) => !b.classList.contains('gefahr'))
       || leiste.querySelector('button');
@@ -420,7 +451,7 @@ export function toast(text, { art = 'info', dauer = 3200 } = {}) {
   clearTimeout(toastUhr);
   toastUhr = setTimeout(() => {
     t.classList.add('weg');
-    toastUhr = setTimeout(() => t.remove(), 320);
+    toastUhr = setTimeout(() => t.remove(), Math.round(BEW.geht * tempo()));
   }, dauer);
 }
 export function toastLeeren() {

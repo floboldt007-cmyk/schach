@@ -83,6 +83,10 @@ try {
     });
     pruefe('Apple aus: unter "Mit Google anmelden" liegt kein antippbarer Apple-Knopf', getroffen === 'anderes', getroffen);
     pruefe('Apple aus: keine Anfrage an authorize?provider=apple', !anbieter.includes('apple'), anbieter);
+    // Erstnutzer-Check 29.11.2026: der Datenhinweis nannte Apple, obwohl es keinen Apple-Knopf gibt
+    const hinweis = await s.evaluate(() => document.querySelector('.konto-gruppe')?.innerText || '');
+    pruefe('Apple aus: der Datenhinweis nennt Apple nicht', !/Apple/.test(hinweis), hinweis.slice(-260));
+    pruefe('Apple aus: der Datenhinweis nennt weiter Google und Frankfurt', /Google-Konto/.test(hinweis) && /Frankfurt/.test(hinweis), hinweis.slice(-260));
   }
   { // 2. Gegenprobe: Apple eingeschaltet (Test-Schalter setzeAnmeldewege) -> Knopf sichtbar, Google weiter sichtbar
     await s.evaluate(async () => {
@@ -98,6 +102,8 @@ try {
     pruefe('Apple an (Gegenprobe): der Knopf ist sichtbar', sichtbar(apple) && !apple.hidden, apple);
     const google = await sicht(s, '.konto-gruppe .konto-google');
     pruefe('Apple an (Gegenprobe): Google bleibt sichtbar', sichtbar(google), google);
+    const hinweisAn = await s.evaluate(() => document.querySelector('.konto-gruppe')?.innerText || '');
+    pruefe('Apple an (Gegenprobe): der Datenhinweis nennt Apple', /bei Anmeldung mit Apple/i.test(hinweisAn), hinweisAn.slice(-260));
     await s.evaluate(async () => { (await import('/js/konto.js')).setzeAnmeldewege(null); });
   }
   pruefe('Anmeldeblatt: keine Seitenfehler', fehler.length === 0, fehler);

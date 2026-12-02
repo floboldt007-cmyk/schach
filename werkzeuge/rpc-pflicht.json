@@ -78,6 +78,9 @@
     "schule-schema.sql": {
       "pflicht": "jetzt"
     },
+    "strittig-pruefung-schema.sql": {
+      "pflicht": "jetzt"
+    },
     "verwaltung-schema.sql": {
       "pflicht": "jetzt"
     },

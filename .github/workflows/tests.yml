@@ -137,6 +137,8 @@ jobs:
         run: node tests/server-benutzername-bestaetigt.test.mjs
       - name: Postfach-SQL pruefen (nicht eingespielt; Briefe nur vom Server, Abholen genau einmal, RLS, Rueckweg)
         run: node tests/server-postfach.test.mjs
+      - name: Strittig-Pruefung pruefen (nicht eingespielt; gewertete Partie nur mit echter Abweichung strittig, Rueckweg)
+        run: node tests/server-strittig-pruefung.test.mjs
       - name: Liga-Bild-SQL ausfuehren (vorbereitet, nicht eingespielt)
         run: node tests/server-liga-bild.test.mjs
       - name: Raetsel-Duell-SQL ausfuehren
