@@ -109,6 +109,33 @@ for (const sp of ['de', 'en']) {
   pruefe(`jedes Ergebnis hat einen Text (${sp})`, fehlend.length === 0, fehlend.join(','));
   pruefe(`jeder Grund hat einen Text (${sp})`, GRUENDE.every((g) => block.includes(`'grund.${g}'`)));
 }
+// Rechtstexte (Rechtspruefung 03.12.2026: M2, M4, M5, M11, Verschweigen nicht absolut, Link je E-Mail)
+for (const [sp, datei, soll, nie] of [
+  ['de', 'datenschutz.html', [/Kurz gesagt:.{0,60}Du kannst Spieler melden\. Nur der Betreiber liest das\. Nach 6 Monaten ist es weg\. Du darfst widersprechen: Schreib uns einfach\./,
+    /Wir nennen dem gemeldeten Spieler nicht, wer ihn gemeldet hat, außer wir sind rechtlich dazu verpflichtet\./,
+    /Meldungen anderer über dich stehen dort nicht, weil sie den meldenden Spieler verraten können\. Die Angaben darin stammen von anderen Spielern\. Auf Anfrage per E-Mail geben wir dir Auskunft darüber und eine Kopie/,
+    /lassen wir nur weg, soweit seine Interessen nach Prüfung des Einzelfalls überwiegen\. Dann nennen wir dir den Grund und deine Möglichkeiten, dich zu beschweren oder zu klagen\./],
+  [/erfährt nicht, wer ihn gemeldet/, /ob und weshalb über dein Konto/, /weil sie verraten würden/, /Art\. 15 Abs\. 4/, /Kontaktstelle/, /Wir bestätigen den Eingang/]],
+  ['en', 'datenschutz-en.html', [/In short:.{0,60}You can report players\. Only the operator reads this\. After 6 months it is gone\. You may object: just write to us\./,
+    /We do not tell the reported player who reported them unless we are legally required to\./,
+    /Reports by others about you are not included there because they could reveal the reporting player\. The information in them comes from other players\. On request by email we give you access to it and a copy/,
+    /only where their interests prevail after examining the individual case\. In that case we tell you the reason and how you can complain or go to court\./],
+  [/does not learn who reported/, /whether and why there/, /Art\. 15\(4\)/, /point of contact/i, /confirm receipt/]]]) {
+  const roh = readFileSync(path.join(WURZEL, datei), 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+  const html = roh.slice(roh.indexOf('id="melden"'), roh.indexOf('<h3', roh.indexOf('id="melden"')));
+  const text = html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
+  for (const x of soll) pruefe(`Datenschutz ${sp}: ${x.source.slice(0, 50)}`, x.test(text));
+  for (const x of nie) pruefe(`Datenschutz ${sp} ohne: ${x.source}`, !x.test(text));
+  // M5: Widerspruch als eigener, hervorgehobener Absatz im Abschnitt und in Abschnitt 13
+  const kasten = [...html.matchAll(/<div class="kasten">([\s\S]*?)<\/div>/g)].map((x) => x[1]);
+  pruefe(`Datenschutz ${sp}: Kurzfassung oben, Widerspruch allein in einem Kasten, mit E-Mail`, kasten.length === 2 && /Kurz gesagt|In short/.test(kasten[0])
+    && /<b>(Dein Widerspruchsrecht|Your right to object)/.test(kasten[1]) && kasten[1].includes('mailto:kontakt@crownmate.de') && !/Monat|month|Auskunft|access/.test(kasten[1]));
+  const ab13 = roh.slice(roh.indexOf('<h2>13.'), roh.indexOf('<h2>14.'));
+  pruefe(`Datenschutz ${sp}: Abschnitt 13 nennt den Widerspruch abgesetzt`, /<div class="kasten">\s*<p><b>(Dein Widerspruchsrecht|Your right to object)/.test(ab13));
+}
+pruefe('Melde-Blatt: Hinweis nicht absolut (de, en)', ui.includes('Wir nennen dem anderen Spieler nicht, wer gemeldet hat, außer wir sind rechtlich dazu verpflichtet.')
+  && ui.includes('We do not tell the other player who reported them unless we are legally required to.') && !/erfährt nicht|does not learn/.test(ui));
+pruefe('Melde-Blatt: Link je Sprache', ui.includes("rechtswidrig: 'Rechtswidrigen Inhalt melden'") && ui.includes("rechtswidrig: 'Report illegal content'"));
 const profil = readFileSync(path.join(WURZEL, 'js/ui/gegner-profil.js'), 'utf8');
 pruefe('Gegner-Profil ohne melden: Inhalt wie bisher (nur ort)', /let inhalt = ort;\n  if \(melden && \(melden\.name \|\| melden\.partie\)\)/.test(profil));
 const online = readFileSync(path.join(WURZEL, 'js/ui/online.js'), 'utf8');
@@ -213,6 +240,10 @@ async function browserTeil() {
     const senden = p.s.locator('.melden-blatt [data-knopf="melden"]');
     pruefe('Browser: Melde-Blatt mit Titel und drei Gruenden', (await p.s.locator('.melden-blatt h3').innerText()) === 'Bert_B melden'
       && await p.s.locator('.melden-blatt input[type="radio"]').count() === 3);
+    const mail = p.s.locator('.melden-blatt a.melden-mail');
+    const mb = await mail.boundingBox().catch(() => null);
+    pruefe('Browser: Link „Rechtswidrigen Inhalt melden“ nur per E-Mail, 44 px, Adresse sichtbar', await mail.count() === 1 && (await mail.innerText()) === 'Rechtswidrigen Inhalt melden (kontakt@crownmate.de)'
+      && (await mail.getAttribute('href')) === 'mailto:kontakt@crownmate.de' && !!mb && mb.height >= 44 && mb.x >= 0 && mb.x + mb.width <= 390, mb);
     pruefe('Browser: „Melden“ erst mit Grund', await senden.isDisabled());
     await p.s.locator('.melden-blatt .melden-grund').nth(1).click();
     await p.s.locator('.melden-blatt textarea').fill('  Hat mich beleidigt  ');
