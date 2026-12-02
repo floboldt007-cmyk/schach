@@ -6,7 +6,8 @@
 //
 //   visitenkarte(karte, { groesse }) -> div.vk[data-groesse][data-banner][data-ki?]
 //     karte { name, titel: { name, bild? } | null, banner, avatar (SVG), kronenStufe (0..17 | null), elo (100..4000 | null), ki,
-//             orden: [{ name, bild, stufe 1..3 }], saison: { saison, stufe } | null, saisonTitel: 'crownmaster-s1' | null }
+//             orden: [{ name, bild, stufe 1..3 }], saison: { saison, stufe } | null, saisonTitel: 'crownmaster-s1' | null,
+//             premium: true | fehlt (nur eigeneKarte setzt es, T-023) }
 //   saisonText(abzeichen) -> 'S1 · Crownmate I' | '',  saisonTitelText(id) -> 'Crownmaster Season 1' | ''
 //   bannerUrl(id) -> URL des Banners (unbekannte Ids: das Start-Banner)
 //   BOT_BANNER, botBanner(bot) -> 'bot-…'   fest je Bot-Id, nie fuer Menschen
@@ -22,6 +23,8 @@ import { profilWahl } from '../profil.js';
 import { KARTE_MOTIVE, KARTE_RAHMEN } from '../karte.js';
 import { stufeInfo, saisonAbzeichen, saisonTitel } from '../pakete/liga/kronen.js';
 import '../pakete/sammlung/karte-texte.js';
+import { kroneAllein } from './premium-emblem.js';
+import { premiumStand, istPremium } from '../abo.js';
 
 const K = (k, w) => t('p-karte.' + k, w);
 
@@ -127,15 +130,72 @@ export function fremdeKarte(daten) {
   return k || karteVomServer(daten);
 }
 
+// T-023: das Premium-Zeichen als HTML, fuer die Visitenkarte und den Profilkopf "Ich" (js/pakete/sammlung/profil.js). Flo
+// 29.11.2026 (Richtung p5): die Krone sitzt auf dem Profilbild, hinter dem Namen steht das Wort Premium. Ein Element (role img,
+// Name "Premium"), das Wort selbst stumm; Lage und Aussehen in css/visitenkarte.css.
+export function premiumZeichen() {
+  return `<span class="vk-premium" role="img" aria-label="${esc(K('karte.premium'))}"><span class="vk-pz-krone">${kroneAllein()}</span>`
+    + `<span class="vk-pz-wort" aria-hidden="true">${esc(K('karte.premium'))}</span></span>`;
+}
+// T-023: laufendes Abo oder Dauerlizenz des angemeldeten Kontos (js/abo.js premiumStand, ohne Netz aus dem Zwischenspeicher
+// bis gueltigBis); ohne Abo ist das Zeichen weg (Flo 24.11.2026 14:18)
+export function eigenesPremium() {
+  try { return premiumStand().premium === true; } catch (e) { return false; }
+}
+// T-023 (Kaltreview #350): das Zeichen folgt dem Abo-Stand auch nach dem ersten Zeichnen. Eigene Karte und Profilkopf tragen
+// data-eigen-premium; premiumBeobachten() stoesst den Abgleich mit dem Server an (istPremium, auf einem neuen Geraet ist der
+// Zwischenspeicher leer) und setzt danach Zeichen und data-premium gemeinsam neu: bei "abo:stand", bei der Rueckkehr zur App
+// (visibilitychange) und zum Ablauf (gueltigBis).
+const NAMENSZEILE = '.vk-namenszeile, .pr-name-zeile';
+const LAENGSTE_PAUSE = 2147483647;   // setTimeout kann nicht weiter warten (rund 24 Tage); Dauerlizenz: kein Wecker noetig
+let wecker = null;
+let wach = false;
+export function setzePremium(el, an) {
+  if (!el) return;
+  const zeile = el.querySelector(NAMENSZEILE);
+  const da = el.querySelectorAll('.vk-premium');
+  if (an) {
+    el.dataset.premium = '';
+    if (zeile && !da.length) zeile.insertAdjacentHTML('beforeend', premiumZeichen());
+  } else {
+    delete el.dataset.premium;
+    da.forEach((z) => z.remove());
+  }
+}
+export function premiumAuffrischen() {
+  if (typeof document === 'undefined') return;
+  const an = eigenesPremium();
+  document.querySelectorAll('[data-eigen-premium]').forEach((el) => setzePremium(el, an));
+  clearTimeout(wecker);
+  wecker = null;
+  let st = null;
+  try { st = premiumStand(); } catch (e) { st = null; }
+  const rest = st && st.premium && Number.isFinite(st.gueltigBis) ? st.gueltigBis - Date.now() : NaN;
+  if (rest > 0 && rest < LAENGSTE_PAUSE) wecker = setTimeout(premiumAuffrischen, rest + 50);
+}
+const premiumNachfragen = () => { istPremium().then(premiumAuffrischen, premiumAuffrischen); };
+export function premiumBeobachten(el) {
+  if (typeof document === 'undefined' || !el) return;
+  el.dataset.eigenPremium = '';
+  if (!wach) {
+    wach = true;
+    document.addEventListener('abo:stand', premiumAuffrischen);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'hidden') { premiumAuffrischen(); premiumNachfragen(); } });
+  }
+  // istPremium fragt den Server nur, wenn der Stand fehlt oder aelter als PRUEF_MS ist (js/abo.js)
+  premiumNachfragen();
+  premiumAuffrischen();
+}
 export function eigeneKarte() {
   let k = null;
   try { k = waehle('karte:eigene?', {}); } catch (e) { k = null; }
   // eigen: nur die eigene Karte zeigt die leere Vitrine als Einladung, fremde Karten lassen sie weg (Flo 15.11.2026)
-  if (k) return { ...k, eigen: true };
+  const premium = eigenesPremium();
+  if (k) return { ...k, eigen: true, premium };
   // ohne Paket sammlung: Profilbild und Banner aus der eigenen Wahl, sonst nichts
   const w = profilWahl();
   return { name: K('karte.du'), titel: null, banner: MENSCHEN_BANNER.includes(w.banner) ? w.banner : 'start', ki: false, kronenStufe: null,
-    orden: [], avatar: floAvatar('w'), eigen: true };
+    orden: [], avatar: floAvatar('w'), eigen: true, premium };
 }
 
 export function visitenkarte(karte = {}, { groesse = 'mittel' } = {}) {
@@ -149,6 +209,11 @@ export function visitenkarte(karte = {}, { groesse = 'mittel' } = {}) {
   const ki = k.ki ? `<span class="vk-ki" title="${esc(K('karte.kiGegner'))}">${esc(K('karte.ki'))}</span>` : '';
   const name = `<b class="vk-name">${esc(k.name)}</b>`;
   const bild = `<span class="vk-banner" aria-hidden="true" style="background-image:url('${bannerUrl(banner)}')"></span>`;
+  // T-023 Premium-Zeichen ("Krone am Namen"): nur wenn der Aufrufer premium: true setzt, das tut nur eigeneKarte(), und nie
+  // im Streifen der Partie. Krone auf dem Profilbild plus das Wort hinter dem Namen (Flo 29.11.2026, Auswahl p5).
+  const premium = k.premium === true && groesse !== 'streifen';
+  if (premium) el.dataset.premium = '';
+  const zeichen = premium ? premiumZeichen() : '';
   // Streifen: nur Banner (und das Zeichen KI) neben dem Namen, den die Partie selbst zeigt; Vorleser hoeren den Namen
   // und "KI-Gegner" dort schon, deshalb hier stumm
   if (groesse === 'streifen') {
@@ -156,6 +221,8 @@ export function visitenkarte(karte = {}, { groesse = 'mittel' } = {}) {
     el.setAttribute('aria-hidden', 'true');
     return el;
   }
+  // eigene Karte: Zeichen folgt dem Abo-Stand (premiumBeobachten); gezeichnet wird sofort aus dem Zwischenspeicher
+  if (k.eigen === true) premiumBeobachten(el);
   const krone = kronenText(k.kronenStufe);
   const elo = Number.isInteger(k.elo) ? ` · ${K('karte.elo', { elo: k.elo })}` : '';
   const titel = k.titel ? `<span class="vk-titel">${k.titel.bild || ''}<span>${esc(k.titel.name)}</span></span>` : '';
@@ -168,7 +235,7 @@ export function visitenkarte(karte = {}, { groesse = 'mittel' } = {}) {
     <div class="vk-kopf">
       <span class="vk-av">${k.avatar || ''}</span>
       <div class="vk-text">
-        <span class="vk-namenszeile">${name}${ki}</span>
+        <span class="vk-namenszeile">${name}${ki}${zeichen}</span>
         ${titel}
         <span class="vk-krone${krone ? '' : ' leer'}">${symbol}${esc((krone || (k.ki ? K('karte.kiGegner') : K('karte.ohneLiga'))) + elo)}</span>
         ${saison}

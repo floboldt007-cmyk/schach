@@ -24,7 +24,7 @@ import { meinName, sitzung, userId, eigenerName, hatHaken, hakenHtml } from '../
 import { profilGrund } from '../../sammlung-kunst.js';
 import { t, locale } from '../../sprache.js';
 import { ladeBesitz, eigeneBanner, talerLokal, serverStand } from '../../besitz.js';
-import { karteVomServer, bannerUrl, MENSCHEN_BANNER, SONDER_BANNER, kronenText, LIGA_NAMEN, ligaSymbolUrl } from '../../ui/visitenkarte.js';
+import { karteVomServer, bannerUrl, MENSCHEN_BANNER, SONDER_BANNER, kronenText, LIGA_NAMEN, ligaSymbolUrl, premiumZeichen, eigenesPremium, premiumBeobachten } from '../../ui/visitenkarte.js';
 import { kronenSpeicher, stufeInfo } from '../liga/kronen.js';
 import { teileErfolge, teileErfolgsStufen, teileLokaleStufen, familienOrden, karteAbgleichen, spielstand, titelDaten, schulStand, LIGA_STUFEN, SERIE_ZIELE } from './index.js';
 import { titelListe, aktuellerTitel, titelBild, koennenFrei } from './titel.js';
@@ -378,9 +378,13 @@ export function profilKarte({ app } = {}) {
   // contents), am PC legt css/pakete/sammlung.css sie rechts in das Banner der Karte.
   const leer = vitrine.every((e) => !e);
   const plaetze = leer ? vitrine.slice(0, 1) : vitrine;
+  // T-023 (G5 "im Profil ein Premium-Symbol"): Krone auf dem Profilbild und das Wort Premium hinter dem Namen (css/visitenkarte.css)
+  const premium = eigenesPremium();
+  if (premium) k.dataset.premium = '';
+  premiumBeobachten(k);   // Kaltreview #350: Abgleich mit dem Server, abo:stand, Rueckkehr zur App, Ablauf
   k.innerHTML = `<div class="pr-kopf"><span class="pr-banner" aria-hidden="true" style="background-image:url('${bannerUrl(banner)}')"></span>
       <span class="pr-av">${floAvatar('w')}</span>
-      <div class="pr-name"><span class="pr-name-zeile"><b>${esc(meinName())}</b>${eigenerName() && hatHaken(eigenerName()) ? hakenHtml() : ''}</span><div class="pr-chips">${titel}${krone ? `<span class="pr-chip pr-chip-krone"><img class="pr-rang" src="${ligaSymbolUrl(kronenStufe)}" alt="">${esc(krone)}</span>` : ''}</div>
+      <div class="pr-name"><span class="pr-name-zeile"><b>${esc(meinName())}</b>${eigenerName() && hatHaken(eigenerName()) ? hakenHtml() : ''}${premium ? premiumZeichen() : ''}</span><div class="pr-chips">${titel}${krone ? `<span class="pr-chip pr-chip-krone"><img class="pr-rang" src="${ligaSymbolUrl(kronenStufe)}" alt="">${esc(krone)}</span>` : ''}</div>
         <small class="pr-seit">${esc(seitText())}${partienZahl ? ' · ' + esc(S(partienZahl === 1 ? 'profil.partieEine' : 'profil.partien', { zahl: partienZahl })) : ''}</small></div></div>
     <div class="pr-knoepfe"><button type="button" class="knopf pr-aendern">${esc(S('profil.aendern'))}</button></div>
     <div class="pr-vitrine-ort"><h2 class="pr-vitrine-titel">${esc(S('profil.vitrine'))}</h2>
