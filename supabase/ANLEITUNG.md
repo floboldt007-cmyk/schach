@@ -1002,6 +1002,17 @@ Store-Hülle (Capacitor) braucht das Abo deshalb später einen eigenen Weg (z. B
 Stores und das Web zusammenführt); bis dahin dort den Kauf-Knopf nicht anbieten. Die Regeln ändern sich: vor dem
 Store-Start aktuell prüfen.
 
+### Verkaufsriegel (B6, 02.12.2026)
+
+`verkauf-schema.sql` (Rückweg `verkauf-zurueck.sql`, einspielen nur Flo) legt EINEN Schalter für jeden Weg in eine Bezahlseite an
+(`abo-kasse`, `werkstatt-kasse`). Drei Stufen: **`zu`** (Standard, auch wenn er fehlt oder
+unlesbar ist), **`test`** (nur mit Stripe-Testschlüssel, für den Probekauf; ein echter Schlüssel bekommt 503), **`offen`**. Zusätzlich muss
+`produkte.aktiv = true` sein. Kündigung, Widerruf, Erstattung und Webhooks fragen ihn nicht. Umlegen kann ihn nur Flo im SQL
+Editor (Befehle im Kopf der Datei), auch der Service-Schlüssel nicht. **Vor dem Öffnen:** `node werkzeuge/verkauf-pruefung.mjs --stand frei`
+muss grün sein; die tägliche Server-Probe wird rot, solange der Verkauf frei ist und Rechtstexte Entwurf oder Platzhalter tragen.
+**Restfenster:** Eine vor dem Schließen geöffnete Stripe-Seite bleibt bis zu ihrem Ablauf bezahlbar (Abo höchstens 45 Minuten,
+Edition 31). Sofort zu: offene Sitzungen in Stripe beenden. **Reihenfolge:** erst SQL, dann `abo-kasse` und `werkstatt-kasse` bereitstellen.
+
 ### Rückweg Abo (Kaltreview #334, 29.11.2026)
 
 Nur so weit zurückgehen, wie nötig. Die Schritte sind in dieser Reihenfolge gedacht.

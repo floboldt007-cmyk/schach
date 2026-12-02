@@ -94,6 +94,10 @@
     "weltrang-schema.sql": {
       "pflicht": "jetzt"
     },
+    "verkauf-schema.sql": {
+      "pflicht": "warnung",
+      "pflicht_ab": "Abo-Start (Kasse frei), von Flo eingespielt; danach jetzt"
+    },
     "werkstatt-schema.sql": {
       "pflicht": "jetzt"
     },

@@ -37,7 +37,8 @@ const T0 = Date.UTC(2026, 11, 2, 12);
     const f = async (url, opt = {}) => {
       aufrufe.push({ url, ...opt });
       if (url === `${BASIS}/auth/v1/user`) return antwortVon(200, { id: UID, email: MAIL, email_confirmed_at: '2026-01-01T00:00:00Z' });
-      if (url.startsWith(`${BASIS}/rest/v1/produkte?`)) return antwortVon(200, [{ kauf_link: 'https://buy.stripe.com/test_x' }]);
+      if (url === `${BASIS}/rest/v1/rpc/verkauf_stand`) return antwortVon(200, 'offen');
+      if (url.startsWith(`${BASIS}/rest/v1/produkte?`)) return antwortVon(200, [{ aktiv: true, kauf_link: 'https://buy.stripe.com/test_x' }]);
       if (url === `${BASIS}/rest/v1/rpc/ist_premium_von`) return antwortVon(200, false);
       // lokal: Abo im Zahlungsrueckstand steht als 'abgelaufen' da, das erste Abo-Ereignis ist laengst verbucht
       if (url.startsWith(`${BASIS}/rest/v1/abos?`)) return antwortVon(200, [{ kunde_id: 'cus_Alt7', abo_id: 'sub_Alt7', stand_zeit: '2026-11-20T10:00:00Z', status: 'abgelaufen' }]);

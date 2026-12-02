@@ -34,7 +34,8 @@ const json = (e) => { try { return JSON.parse(e.koerper); } catch (x) { return n
   const abgelaufen = [];
   const f = async (url, opt = {}) => {
     if (url === `${BASIS}/auth/v1/user`) return antwortVon(200, { id: UID, email: MAIL, email_confirmed_at: '2026-01-01T00:00:00Z' });
-    if (url.startsWith(`${BASIS}/rest/v1/produkte?`)) return antwortVon(200, [{ kauf_link: 'https://buy.stripe.com/test_x' }]);
+    if (url === `${BASIS}/rest/v1/rpc/verkauf_stand`) return antwortVon(200, 'offen');
+    if (url.startsWith(`${BASIS}/rest/v1/produkte?`)) return antwortVon(200, [{ aktiv: true, kauf_link: 'https://buy.stripe.com/test_x' }]);
     if (url === `${BASIS}/rest/v1/rpc/ist_premium_von`) return antwortVon(200, false);
     if (url.startsWith(`${BASIS}/rest/v1/abos?`)) return antwortVon(200, []);
     if (url === `${BASIS}/rest/v1/rpc/abo_kasse_offen`) {

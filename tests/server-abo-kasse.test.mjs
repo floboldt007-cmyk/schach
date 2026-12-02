@@ -31,8 +31,8 @@ const UMGEBUNG = Object.freeze({ SUPABASE_URL: BASIS, SUPABASE_SERVICE_ROLE_KEY:
   ABO_STRIPE_RK: RK, ABO_STRIPE_PREIS: 'price_ProbeMonat1' });
 const T0 = Date.UTC(2026, 10, 5, 12);
 const KASSE_URL = 'https://checkout.stripe.com/c/pay/cs_test_Probe1#abc';
-const SCHALTER_TEST = [{ kauf_link: 'https://buy.stripe.com/test_crownmate' }];
-const SCHALTER_LIVE = [{ kauf_link: 'https://checkout.stripe.com/' }];
+const SCHALTER_TEST = [{ aktiv: true, kauf_link: 'https://buy.stripe.com/test_crownmate' }];
+const SCHALTER_LIVE = [{ aktiv: true, kauf_link: 'https://checkout.stripe.com/' }];
 
 // Gefaelschtes Netz: Antworten je Ziel, alle Aufrufe werden mitgeschrieben
 function netz(o = {}) {
@@ -45,8 +45,9 @@ function netz(o = {}) {
     if (url === `${BASIS}/auth/v1/user`) return antwort(s.userStatus, s.userStatus === 200 ? s.user : { message: s.userMeldung || 'bad_jwt' });
     if (url === `${BASIS}/rest/v1/rpc/ist_premium_von`) return s.premiumFehler ? antwort(500, {}) : antwort(200, s.premium);
     if (url.startsWith(`${BASIS}/rest/v1/abos?`)) return antwort(200, s.abo);
-    if (url === `${BASIS}/rest/v1/produkte?select=kauf_link&id=eq.trainer`) return s.produktFehler ? antwort(500, {}) : antwort(200, s.produkt);
+    if (url === `${BASIS}/rest/v1/produkte?select=kauf_link,aktiv&id=eq.trainer`) return s.produktFehler ? antwort(500, {}) : antwort(200, s.produkt);
     // Codex #334 Befund 1 (abo-codex334-schema.sql): keine offene Seite gemerkt, die neue wird gemerkt
+    if (url === `${BASIS}/rest/v1/rpc/verkauf_stand`) return antwort(200, 'offen');
     if (url === `${BASIS}/rest/v1/rpc/abo_kasse_offen`) return antwort(200, s.offeneKasse || []);
     if (url === `${BASIS}/rest/v1/rpc/abo_kasse_merken`) return antwort(200, JSON.parse(opt.body).p_url);
     // Codex #351 Punkt 1: Vertragsbestand des frueheren Stripe-Kunden (Vorgabe: kein laufender Vertrag)

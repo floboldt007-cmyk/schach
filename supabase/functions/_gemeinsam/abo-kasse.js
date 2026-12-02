@@ -25,10 +25,12 @@
 //       503 'nicht_eingerichtet' | 'server' | 'stripe' (Stripe nicht sicher erreicht)
 //       'nicht_eingerichtet' auch, wenn Schluessel und produkte.kauf_link nicht zum selben Modus gehoeren: Die App zeigt
 //       "Testmodus" nach kauf_link, also darf ein rk_live_ nie neben einem Test-Schalter stehen und umgekehrt.
+//       'nicht_eingerichtet' auch bei geschlossenem Verkaufsriegel (verkauf.js) und bei produkte.aktiv=false (B6)
 //       Die Antwort enthaelt nie Schluessel, Nutzer-ID oder E-Mail.
 
 import { dienstKopf, META_ABO_NUTZER } from './stripe.js';
 import { KOPF, bearer, stripeAufruf, stripeArt, rueckkehrAus } from './werkstatt.js';
+import { verkaufStufe, seiteErlaubt } from './verkauf.js';
 
 export const MAX_KOERPER = 4096;
 export const FENSTER_MS = 10 * 60 * 1000;
@@ -151,12 +153,12 @@ async function vertragLaeuft(holen, rk, kunde) {
 
 async function schalterModus(holen, basis, schluessel) {
   try {
-    const r = await holen(`${basis}/rest/v1/produkte?select=kauf_link&id=eq.trainer`, { method: 'GET', headers: dienstKopf(schluessel) });
+    const r = await holen(`${basis}/rest/v1/produkte?select=kauf_link,aktiv&id=eq.trainer`, { method: 'GET', headers: dienstKopf(schluessel) });
     if (!r || !r.ok) return { ok: false };
     const d = await r.json();
     const z = Array.isArray(d) ? d[0] : null;
     const link = z && typeof z.kauf_link === 'string' ? z.kauf_link.trim() : '';
-    return { ok: true, modus: !link ? null : MUSTER.testSchalter.test(link) ? 'test' : 'live' };
+    return { ok: true, aktiv: !!z && z.aktiv === true, modus: !link ? null : MUSTER.testSchalter.test(link) ? 'test' : 'live' };
   } catch (e) {
     return { ok: false };
   }
@@ -225,9 +227,13 @@ export async function verarbeite({ methode, koerper, autorisierung } = {}, umgeb
   }
   if (!uid) return fehler(401, 'anmeldung');
 
+  // Verkaufsriegel (B6): vor jedem Weg, auch vor einer schon gemerkten Bezahlseite. Zu oder unlesbar = kein Verkauf.
+  let stufe = await verkaufStufe(f, basis, dienst, art);
+  if (!stufe) { log('abo-kasse verkauf_zu ' + art); return fehler(503, 'nicht_eingerichtet'); }
   // Schluessel und Schalter muessen zum selben Modus gehoeren (sonst zeigte die App "Testmodus" bei echtem Geld)
   const schalter = await schalterModus(f, basis, dienst);
   if (!schalter.ok) return fehler(503, 'server');
+  if (!schalter.aktiv) { log('abo-kasse produkt_inaktiv'); return fehler(503, 'nicht_eingerichtet'); }
   if (schalter.modus !== art) {
     log(`abo-kasse nicht_eingerichtet modus ${art} ${schalter.modus || 'kein_link'}`);
     return fehler(503, 'nicht_eingerichtet');
@@ -256,6 +262,7 @@ export async function verarbeite({ methode, koerper, autorisierung } = {}, umgeb
   if (!offen.ok) { log('abo-kasse kasse_offen_fehlt'); return fehler(503, 'server'); }
   const alte = Array.isArray(offen.wert) ? offen.wert[0] : null;
   if (alte && typeof alte.kassen_url === 'string' && MUSTER.kasse.test(alte.kassen_url)) {
+    if (!seiteErlaubt(stufe, alte.kassen_url)) { log('abo-kasse verkauf_zu gemerkte_seite'); return fehler(503, 'nicht_eingerichtet'); }
     log('abo-kasse offene_seite ' + art);
     return antwort(200, { kassen_url: alte.kassen_url });
   }
@@ -264,6 +271,9 @@ export async function verarbeite({ methode, koerper, autorisierung } = {}, umgeb
   const ablauf = Math.floor((fensterBeginn + GUELTIG_MS) / 1000);
   const parameter = kassenParameter({ uid, preis, kunde: bisher.kunde, email, rueckkehr, ablauf });
   const schluessel = `crownmate-abo-${uid}-${Math.floor(t / FENSTER_MS)}`;
+  // noch einmal direkt vor Stripe: waehrend des Laufs geschlossen
+  stufe = await verkaufStufe(f, basis, dienst, art);
+  if (!stufe) { log('abo-kasse verkauf_zu ' + art); return fehler(503, 'nicht_eingerichtet'); }
   let s = await stripeAufruf(f, '/checkout/sessions', parameter, umgebung.ABO_STRIPE_RK, schluessel);
   if (!s.ok && s.wiederholen) {
     log('abo-kasse stripe_wiederholung ' + (s.status || 'netz'));
@@ -286,6 +296,7 @@ export async function verarbeite({ methode, koerper, autorisierung } = {}, umgeb
       const weg = await stripeAufruf(f, `/checkout/sessions/${id}/expire`, new URLSearchParams(), umgebung.ABO_STRIPE_RK, `crownmate-abo-ende-${id}`);
       log(`abo-kasse ${gilt ? 'zweite_seite_beendet' : 'merken_fehlt'} ${weg.ok ? 'ok' : (weg.status || 'netz')}`);
       if (!gilt) return fehler(503, 'server');
+      if (!seiteErlaubt(stufe, gilt)) return fehler(503, 'nicht_eingerichtet');
       return antwort(200, { kassen_url: gilt });
     }
     log('abo-kasse ok ' + art);
