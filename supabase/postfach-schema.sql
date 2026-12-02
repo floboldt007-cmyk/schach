@@ -196,10 +196,11 @@ $$;
 revoke all on function public.postfach_abholen(uuid) from public, anon;
 grant execute on function public.postfach_abholen(uuid) to authenticated;
 
--- Datenauskunft: meine_daten() zeichengleich mit daten-schema.sql (wie saison-schema.sql, weltrang-schema.sql und
--- raetsel-duell-gesehen-schema.sql). Flo spielt nur diese Datei ein; ohne die Kopie fehlten die Briefe in der Auskunft
--- (Art. 15 DSGVO). Die Fassung traegt auch den Block der gesehenen Raetsel (T-077): Jede Kopie ist dieselbe, darum ist
--- egal, welche zuletzt eingespielt wird. Der Rueckweg laesst sie stehen: der Block fragt to_regclass.
+-- Datenauskunft: meine_daten() zeichengleich mit daten-schema.sql, saison-schema.sql und weltrang-schema.sql in diesem
+-- Stand. Flo spielt nur diese Datei ein; ohne die Kopie fehlten die Briefe in der Auskunft (Art. 15 DSGVO). Die Fassung
+-- traegt auch die gesehenen Raetsel (T-077, #340) und die selbst abgegebenen Meldungen (T-012, #346), beide schweigen ohne
+-- ihre Tabelle (to_regclass). Die Reihenfolge ist nur zwischen Dateien mit genau dieser Fassung egal: Eine Datei aus einem
+-- aelteren Stand (z. B. saison-schema.sql vor diesem Zweig oder daten-auskunft-zurueck.sql) nimmt die Bloecke wieder weg.
 create or replace function public.meine_daten()
 returns jsonb
 language plpgsql
@@ -213,6 +214,7 @@ declare
   protokoll jsonb := '[]'::jsonb;
   abo jsonb := null;
   abo_ereignisse jsonb := '[]'::jsonb;
+  meldungen jsonb := '[]'::jsonb;
   werkstatt jsonb := jsonb_build_object('altersangabe', null, 'besitz', '[]'::jsonb, 'reservierungen', '[]'::jsonb,
     'edition_zustimmungen', '[]'::jsonb, 'sonderstuecke', '[]'::jsonb, 'edition_ereignisse', '[]'::jsonb);
   coach jsonb := jsonb_build_object('nutzung', '[]'::jsonb);
@@ -410,6 +412,15 @@ begin
                from public.postfach_briefe b where b.user_id = $1'
       into postfach using uid;
   end if;
+  -- Spieler melden (melden-schema.sql, T-012 Teil B): nur die SELBST abgegebenen Meldungen, mit dem Namen des Gemeldeten
+  -- von damals, ohne seine Konto-Kennung. Meldungen UEBER dieses Konto stehen bewusst nicht in der Auskunft: sie verrieten,
+  -- wer gemeldet hat (Rechte anderer, Art. 15 Abs. 4 DSGVO).
+  if to_regclass('public.meldungen') is not null then
+    execute 'select coalesce(jsonb_agg(jsonb_build_object(''grund'', m.grund, ''notiz'', m.notiz, ''gemeldeter_name'',
+               m.gemeldeter_name, ''partie'', m.partie, ''tag'', m.tag, ''am'', m.am, ''stand'', m.stand) order by m.am, m.id), ''[]''::jsonb)
+             from public.meldungen m where m.melder = $1'
+      into meldungen using uid;
+  end if;
   -- [verwaltung] Verwaltung (verwaltung-schema.sql): Aenderungen der Verwaltung an diesem Konto (was, vorher, nachher,
   -- [verwaltung] wann), ohne die Kennung des Verwalters; dazu, seit wann das Konto selbst verwalten darf
   if to_regclass('public.verwaltung_protokoll') is not null then -- [verwaltung]
@@ -474,6 +485,8 @@ begin
     'coach', coach,
     -- Schulmodus: geleitete Klassen mit Aufgaben, eigene Mitgliedschaften mit Fortschritt, Beitrittsversuche
     'schule', schule,
+    -- Spieler melden: selbst abgegebene Meldungen (leer ohne melden-schema.sql)
+    'meldungen', meldungen,
     -- [verwaltung] Aenderungen der Verwaltung an diesem Konto (leer ohne verwaltung-schema.sql)
     'verwaltung', verwaltung, -- [verwaltung]
     -- Anmeldeprotokoll von Supabase (Zeitpunkt, Art, IP); null, wenn die Funktion es nicht lesen darf

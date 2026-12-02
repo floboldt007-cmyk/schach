@@ -183,6 +183,10 @@ pruefe('nach dem Abbruch: die Auskunft nennt die Weltrangliste weiter', d && 'we
 f = await lauf(db, 'weltrang-zurueck.sql', lies('supabase/weltrang-zurueck.sql'));
 pruefe('weltrang-zurueck.sql laeuft', f === null, f);
 f = await lauf(db, 'daten-auskunft-zurueck.sql', lies('supabase/daten-auskunft-zurueck.sql'));
+pruefe('daten-auskunft-zurueck.sql bricht ab, solange das Postfach besteht', /ZUERST supabase.postfach-zurueck/.test(f || ''), f);
+f = await lauf(db, 'postfach-zurueck.sql', lies('supabase/postfach-zurueck.sql'));
+pruefe('postfach-zurueck.sql laeuft', f === null, f);
+f = await lauf(db, 'daten-auskunft-zurueck.sql', lies('supabase/daten-auskunft-zurueck.sql'));
 pruefe('nach weltrang-zurueck.sql laeuft daten-auskunft-zurueck.sql', f === null, f);
 d = await auskunft(A);
 pruefe('nach dem Rueckweg: alte Auskunft ohne die neuen Teile', d && !('coach' in d) && 'kronen' in d, Object.keys(d || {}).join());

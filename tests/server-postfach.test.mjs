@@ -255,16 +255,26 @@ const kopfZurueck = lies('supabase/postfach-zurueck.sql').split('\ndo $$')[0];
 pruefe('Rueckweg-Kopf nennt Sicherung, erneute Abholung und verlorene Aufstiegsbriefe', /SICHERN/.test(kopfZurueck) && /erneut abholbar/.test(kopfZurueck) && /Aufstiegsbriefe/.test(kopfZurueck));
 // Auftrag E2: Der Kopf nennt den Loeschbefehl der Sicherung nach dem Zurueckspielen und dass sie geloeschte Konten enthaelt;
 // ausgefuehrt wird er vom Skript nie (nur Kommentar).
-const anleitung = kopfZurueck.split('
-').filter((z) => /^-- {3}(create|alter|revoke|update|insert|drop) /.test(z)).map((z) => z.slice(5).split(' ')[0]);
+const anleitung = kopfZurueck.split('\n').filter((z) => /^-- {3}(create|alter|revoke|update|insert|drop) /.test(z)).map((z) => z.slice(5).split(' ')[0]);
 pruefe('Rueckweg-Kopf: sichern, zurueckspielen, zuletzt Sicherung loeschen', anleitung.join(',') === 'create,alter,revoke,update,insert,drop'
   && /^-- {3}drop table public\.postfach_briefe_sicherung;$/m.test(kopfZurueck), anleitung);
 pruefe('Rueckweg-Kopf: Sicherung behaelt geloeschte Konten', /behaelt auch die Briefe inzwischen geloeschter Konten/.test(kopfZurueck));
 pruefe('Rueckweg: Loeschbefehl der Sicherung steht nur im Kommentar',
   !/postfach_briefe_sicherung/.test(lies('supabase/postfach-zurueck.sql').replace(/^\s*--.*$/gm, '')));
 
+// Auftrag E2: der alte Rueckweg der Datenauskunft kennt das Postfach nicht und muss abbrechen, solange die Tabelle besteht.
+// Geprueft an der Sperre allein (erster do-Block); Saison und Weltrangliste sind hier ausgeblendet.
+const SPERRE = lies('supabase/daten-auskunft-zurueck.sql').match(/do \$\$[\s\S]*?\$\$;/)[0]
+  .replaceAll('public.saison_abzeichen', 'public.gibt_es_nicht').replaceAll('public.weltrang_teilnahme', 'public.gibt_es_nicht');
+const sperre = async () => { try { await db.exec(SPERRE); return ''; } catch (e) { return e.message; } };
+pruefe('daten-auskunft-zurueck.sql bricht ab, solange das Postfach besteht', /ZUERST supabase\/postfach-zurueck\.sql/.test(await sperre()));
+
 // ---------- Rueckweg ----------
 await db.exec(lies('supabase/postfach-zurueck.sql'));
+{ const m = await sperre(); pruefe('daten-auskunft-zurueck.sql: nach postfach-zurueck.sql ist die Postfach-Sperre frei', !/postfach/.test(m), m); }
+await db.exec('create table public.duell_gesehen (user_id uuid)');
+pruefe('daten-auskunft-zurueck.sql bricht ab, solange duell_gesehen besteht', /ZUERST ueber public\.duell_gesehen entscheiden/.test(await sperre()));
+await db.exec('drop table public.duell_gesehen');
 ausA = await auskunft(A);
 pruefe('nach dem Rueckweg laeuft meine_daten() weiter, das Postfach ist leer', !ausA.fehler && Array.isArray(ausA.postfach) && ausA.postfach.length === 0,
   JSON.stringify(ausA.fehler || ausA.postfach));
