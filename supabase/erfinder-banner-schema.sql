@@ -1,4 +1,4 @@
--- Erfinder-Banner als Karten-Banner (T-054, 28.11.2026), VORSCHLAG, NICHT EINGESPIELT.
+-- Erfinder-Banner als Karten-Banner (T-054, 28.11.2026), EINGESPIELT am 02.12.2026 (rls-test bestanden).
 -- Flo-Regel 22.11.2026: "Was du besitzt und traegst, sieht auch dein Gegner", nur mit Beleg vom Server.
 -- Das Sonderstueck erfinder-banner-blatt-0 (Tabelle sonderstuecke, werkstatt-schema.sql) bekommt einen Beleg in
 -- banner_besitz: Banner 'erfinder-blatt-0', quelle 'sonder'. Damit wirken karte_waehle, karte_von, karte_mein_stand und

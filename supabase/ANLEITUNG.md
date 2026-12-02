@@ -661,9 +661,12 @@ nicht ändern, das geht nur in Stripe. Taler, Kronen, Liga und Sonderstücke ble
 **Was der Server sicherstellt:** Jede Verwaltungsfunktion prüft zuerst, ob das angemeldete Konto in `verwalter` steht.
 Kein Konto kann sich selbst eintragen oder die Liste lesen. Ohne Anmeldung gibt es gar keinen Aufruf.
 
-**Erst `erfinder-banner-zurueck.sql`, wenn das Erfinder-Banner vergeben ist:** `verwaltung-schema.sql` (erneut) und
-`verwaltung-zurueck.sql` setzen den Check `banner_besitz_quelle` ohne `sonder` und brechen sonst ab. Nach
-`verwaltung-schema.sql` danach `erfinder-banner-schema.sql` wieder einspielen.
+**Erfinder-Banner (eingespielt 02.12.2026): zuerst `erfinder-banner-zurueck.sql`.** `verwaltung-schema.sql` (erneut) und
+`verwaltung-zurueck.sql` setzen den Check `banner_besitz_quelle` ohne `sonder`. Beide scheitern, solange in
+`banner_besitz` Zeilen mit `quelle = 'sonder'` stehen. Vorher nachsehen:
+`select count(*) from public.banner_besitz where quelle = 'sonder';`
+Bei mehr als 0 zuerst `erfinder-banner-zurueck.sql` ausführen (löscht nur diese Belege, das Sonderstück bleibt). Nach
+`verwaltung-schema.sql` danach `erfinder-banner-schema.sql` wieder einspielen, es legt die Belege neu an.
 
 **Rückweg:** `supabase/verwaltung-zurueck.sql` (vorher die Sicherungszeilen oben in der Datei lesen). Freigeschaltetes
 Premium und geänderte Namen bleiben dabei, die Banner aus der Verwaltung und das Protokoll sind danach weg.

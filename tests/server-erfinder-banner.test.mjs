@@ -1,4 +1,4 @@
-// Erfinder-Banner als Karten-Banner (T-054, supabase/erfinder-banner-schema.sql, noch nicht eingespielt). Flo-Regel
+// Erfinder-Banner als Karten-Banner (T-054, supabase/erfinder-banner-schema.sql, eingespielt 02.12.2026). Flo-Regel
 // 22.11.2026: "Was du besitzt und traegst, sieht auch dein Gegner", nur mit Beleg vom Server. Der Beleg ist eine Zeile in
 // banner_besitz mit quelle 'sonder', angelegt und entfernt nur von Triggern auf sonderstuecke. karte_waehle und karte_von
 // bleiben unveraendert (SQL-Warnung im Laufzettel) und pruefen wie immer gegen banner_besitz. Laeuft auf dem Stand wie
@@ -161,6 +161,23 @@ for (const fassung of ['live', 'nach karte-besitz-sicht']) {
   await db.exec(SCHEMA);
   let e = await lauf(db, 'erfinder-banner-rls-test.sql', lies('supabase/erfinder-banner-rls-test.sql'));
   pruefe('erfinder-banner-rls-test.sql besteht auf dem Stand nach dem Einspielen', !e, e);
+  await db.close();
+}
+
+// ---------- Warnung in supabase/ANLEITUNG.md: Verwaltungs-SQL scheitert, solange 'sonder'-Zeilen da sind ----------
+for (const datei of ['supabase/verwaltung-schema.sql', 'supabase/verwaltung-zurueck.sql']) {
+  const { db } = await neueDb();
+  await db.exec(SCHEMA);
+  await gibStueck(db, F);
+  let e = await lauf(db, datei, lies(datei));
+  await db.exec('rollback;');
+  pruefe(`${datei} scheitert am Check, solange 'sonder'-Zeilen da sind`, /banner_besitz_quelle/.test(e || ''), e || 'lief durch');
+  e = await lauf(db, ZURUECK, lies(ZURUECK)) || await lauf(db, datei, lies(datei));
+  pruefe(`${datei} laeuft nach erfinder-banner-zurueck.sql`, !e, e);
+  if (datei.endsWith('verwaltung-schema.sql')) {
+    e = await lauf(db, DATEI, SCHEMA);
+    pruefe('danach erfinder-banner-schema.sql: Beleg wieder da', !e && (await besitz(db, F)).length === 1, e);
+  }
   await db.close();
 }
 ende();
