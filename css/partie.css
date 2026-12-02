@@ -55,7 +55,8 @@
   grid-template-areas: "av name leiste uhr" "av unter unter uhr"; }
 .partie .spieler > .av { grid-area: av; width: var(--av); height: var(--av); margin-right: 12px; border-radius: 15px; overflow: hidden;
   display: grid; place-items: center; background: var(--flaeche-2); }
-.partie .spieler > .av img { width: 88%; height: 88%; -webkit-user-drag: none; user-select: none; pointer-events: none; }
+/* Flo 02.12.2026: das Bild folgt der Rundung des Rahmens; eckig lag es mit den Ecken auf dem Ring (Bauer Lukas) */
+.partie .spieler > .av img { width: 88%; height: 88%; border-radius: 32%; -webkit-user-drag: none; user-select: none; pointer-events: none; }
 .partie .spieler > .av svg { display: block; width: 100%; height: 100%; }
 .partie .spieler.ich > .av { background: var(--flo-grund); }
 @supports (color: color-mix(in srgb, red 50%, blue)) {

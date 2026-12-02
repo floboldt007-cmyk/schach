@@ -67,7 +67,7 @@
 
 .st-leiter { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; width: min(100%, 430px); }
 .st-bot { position: relative; aspect-ratio: 1; border-radius: var(--r-m); background: var(--bt, var(--flaeche-2)); box-shadow: var(--s1), var(--kante); }
-.st-bot img { position: absolute; inset: 8%; width: 84%; height: 84%; object-fit: contain; image-rendering: pixelated; pointer-events: none; }
+.st-bot img { position: absolute; inset: 8%; width: 84%; height: 84%; border-radius: 22%; object-fit: contain; image-rendering: pixelated; pointer-events: none; }
 .st-bot b { position: absolute; left: -6px; bottom: -6px; min-width: 22px; height: 22px; padding: 0 5px; border-radius: var(--r-pille); display: grid;
   place-items: center; background: var(--flaeche); box-shadow: var(--s1), var(--kante); font-size: 12px; font-weight: 800; color: var(--text-2); }
 .st-bot.st-erster { box-shadow: var(--s2), inset 0 0 0 2.5px var(--bf); }
@@ -94,7 +94,7 @@
 
 .st-portraet { width: min(70%, 220px); aspect-ratio: 1; border-radius: var(--r-xl); background: var(--bt, var(--flaeche-2)); box-shadow: var(--s2), inset 0 0 0 3px var(--bf);
   display: grid; place-items: center; }
-.st-portraet img { width: 82%; height: 82%; object-fit: contain; image-rendering: pixelated; pointer-events: none; }
+.st-portraet img { width: 82%; height: 82%; border-radius: 22%; object-fit: contain; image-rendering: pixelated; pointer-events: none; }
 .st-portraet-name { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
 .st-portraet-name b { font-family: var(--display); font-weight: var(--gw-titel); font-size: 22px; letter-spacing: var(--lw-titel); }
 .st-portraet-name span { font-size: 13.5px; font-weight: 700; color: var(--text-2); }
