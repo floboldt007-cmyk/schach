@@ -819,18 +819,21 @@ Abhaken: `update public.meldungen set stand = 'erledigt' where gemeldeter_name =
    where lower(u.email) = lower(trim('konto@beispiel.de'))
    order by m.am;
    ```
-4. **Jede Zeile lesen, bevor du sie schickst.** Auch Text oder genauer Zeitpunkt können den Melder verraten. Dann je Fall
+4. **Jede Zeile lesen, bevor du sie schickst.** Melder, Partie und Kennungen fehlen in der Abfrage. Prüfe je Fall, ob das so
+   bleiben darf, und nenne es in der Antwort. Auch Text oder genauer Zeitpunkt können den Melder verraten. Dann je Fall
    abwägen, nur diese Stelle weglassen und kurz notieren, warum. Nicht alles pauschal verweigern. Im Zweifel erst eine
    fachkundige Person fragen (auf welche Norm sich das Weglassen stützt, ist strittig).
-5. **Antworten** mit der Vorlage und der Kopie. Den Vorgang danach nicht länger aufheben als nötig.
+5. **Antworten** mit der Vorlage und der Kopie. Der letzte Absatz ist Pflicht, sobald etwas weggelassen wurde (bei Meldungen
+   also auch, wenn nur Melder, Partie und Kennungen fehlen). Den Vorgang danach nicht länger aufheben als nötig.
 
 > Hallo, zu deinem Konto [Benutzername] liegen [keine / Anzahl] Meldungen anderer Spieler vor. Kopie: [je Meldung
 > Zeitpunkt, Grund, Text, Name zum Zeitpunkt der Meldung, Bearbeitungsstand]. Zweck: Spieler vor Beleidigungen und unfairem
 > Verhalten schützen (Art. 6 Abs. 1 lit. f DSGVO). Die Angaben stammen von anderen Spielern. Gelesen hat sie nur der
 > Betreiber, gespeichert sind sie bei Supabase in Frankfurt. Nach 6 Monaten werden sie automatisch gelöscht. Es gibt keine
 > automatische Entscheidung. Du kannst Berichtigung, Löschung oder Einschränkung verlangen, widersprechen und dich bei einer
-> Datenschutz-Aufsichtsbehörde beschweren (zum Beispiel LDI NRW). [Nur wenn etwas fehlt: Weggelassen haben wir (Was), weil
-> (Grund). Dagegen kannst du dich bei der Aufsichtsbehörde beschweren oder klagen.]
+> Datenschutz-Aufsichtsbehörde beschweren (zum Beispiel LDI NRW).
+>
+> Weggelassen haben wir [Was], weil [Grund]. Dagegen kannst du dich bei der Aufsichtsbehörde beschweren oder klagen.
 
 **Rückweg:** `supabase/melden-zurueck.sql` entfernt Funktionen und Cron-Job, der Knopf verschwindet. Die Tabelle
 bleibt **mit allen Meldungen** stehen. Ob sie gelöscht wird, entscheidest du (`drop table` steht im Kopf der Datei);
