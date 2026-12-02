@@ -60,7 +60,7 @@ function netz(o = {}) {
     if (url === `${BASIS}/rest/v1/rpc/abo_lauf_nehmen`) return antwort(200, '3f0c1a52-7b1d-4c8e-9a64-1d2e3f405162');
     if (url === `${BASIS}/rest/v1/rpc/abo_lauf_darf`) return antwort(200, 'ok');
     if (url === `${BASIS}/rest/v1/rpc/abo_lauf_gilt`) return antwort(200, true);
-    if (/abo_lauf_freigeben$|abo_vorgang_pruefen$/.test(url)) return antwort(204, null);
+    if (/abo_lauf_freigeben$|abo_vorgang_pruefen$|abo_kuendigung_verlaengert$/.test(url)) return antwort(204, null);
     if (url === `${BASIS}/rest/v1/rpc/abo_kuendigung_eingang`) return antwort(s.eingang ?? 200, 7);
     if (url === `${BASIS}/rest/v1/rpc/abo_kuendigung_abschliessen`) return antwort(204, null);
     if (url === `${BASIS}/rest/v1/rpc/abo_erstattung_vormerken`) return antwort(200, []);

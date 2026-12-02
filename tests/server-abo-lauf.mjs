@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
-import { verarbeite, TAG_MS, WIDERRUF_MS, KULANZ_MS } from '../supabase/functions/_gemeinsam/abo-beenden.js';
+import { verarbeite, TAG_MS, WIDERRUF_MS, KULANZ_MS, zeitText } from '../supabase/functions/_gemeinsam/abo-beenden.js';
 import { RESEND_API } from '../supabase/functions/_gemeinsam/mail.js';
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -75,7 +75,7 @@ export async function laufTests(pruefe, PGlite) {
         }
         return ant(200, sub());
       }
-      if (url.includes('/v1/charges?')) return ant(200, { data: [{ id: 'ch_Lauf1', paid: true, status: 'succeeded', amount: 3000, amount_refunded: 0, created: START + 5, subscription: 'sub_Lauf1', invoice: 'in_Lauf1' }], has_more: false });
+      if (url.includes('/v1/charges?')) return ant(200, { data: [{ id: 'ch_Lauf1', paid: true, status: 'succeeded', amount: 3000, amount_refunded: 0, created: s.START2 || START + 5, subscription: 'sub_Lauf1', invoice: 'in_Lauf1' }], has_more: false });
       if (url.includes('/v1/charges/')) return ant(200, { id: 'ch_Lauf1', amount: 3000, amount_refunded: s.zurueck || 0 });
       if (url.includes('/v1/invoices/')) return ant(200, { id: 'in_Lauf1', parent: { subscription_details: { subscription: 'sub_Lauf1' } } });
       if (url.includes('/v1/refunds?')) return ant(200, { data: s.refundListe || [], has_more: false });
@@ -122,10 +122,11 @@ export async function laufTests(pruefe, PGlite) {
       const teile = [];
       const autorisierung = ['kuendigen', 'widerrufen'].includes(daten.aktion) ? `Bearer ${JWT}` : undefined;
       const e = await verarbeite({ methode: 'POST', koerper: JSON.stringify(daten), autorisierung }, umgebung,
-        { fetch: f, protokoll, warte: warte || (async () => {}), hintergrund: (p) => teile.push(p), stripeMs, schreibMs });
+        { fetch: f, protokoll: (x) => { zeilenLog.push(x); if (protokoll) protokoll(x); }, warte: warte || (async () => {}), hintergrund: (p) => teile.push(p), stripeMs, schreibMs });
       await Promise.all(teile);
       return { status: e.status, ...JSON.parse(e.koerper) };
     };
+    const zeilenLog = [];
     const vorgaenge = () => zeilen('select * from public.abo_vorgaenge order by id');
     // Formular-Kuendigung, liefert den Token aus der Mail
     const formular = async (extra = {}) => {
@@ -133,7 +134,7 @@ export async function laufTests(pruefe, PGlite) {
       const m = [...s.mails].reverse().find((x) => TOKEN.test(x.text));
       return { r, token: m ? TOKEN.exec(m.text)[1] : null };
     };
-    return { s, lauf, vorgaenge, formular, zurueck: (token, o) => lauf({ aktion: 'formular_zuruecknehmen', token }, o) };
+    return { s, lauf, vorgaenge, protokoll: zeilenLog, formular, zurueck: (token, o) => lauf({ aktion: 'formular_zuruecknehmen', token }, o) };
   }
   const ablaufen = () => db.exec(`${NEU ? "update public.abo_laeufe set bis = clock_timestamp() - interval '1 second';" : ''}
     do $$ begin if exists (select 1 from information_schema.columns where table_name = 'abo_ruecknahmen' and column_name = 'lauf_bis') then update public.abo_ruecknahmen set lauf_bis = clock_timestamp() - interval '1 second'; end if; end $$;`);
@@ -664,7 +665,7 @@ export async function laufTests(pruefe, PGlite) {
         pruefe('Spalten ohne Vorgabewert: alte Zeilen werden beim Einspielen nie faellig', vorgabe.length === 0, vorgabe);
         const recht = (f, r) => eine(`select has_function_privilege('${r}', '${f}', 'execute') g`).then((x) => x.g);
         const innen = ['public.abo_nachhol_token_nehmen(text)', 'public.abo_nachhol_nehmen(integer)', 'public.abo_meldung_nehmen(bigint,text,text)', 'public.abo_meldung_zurueck(bigint,text)', 'public.abo_lauf_darf(text,uuid,integer,bigint,boolean)', 'public.abo_meldung_fertig(bigint, text)', 'public.abo_meldung_offen()', 'public.abo_nachhol_erstattung()'];
-        if (args.has('abo_kuendigung_verlaengert')) innen.push('public.abo_kuendigung_verlaengert(text,bigint,timestamptz)', 'public.abo_kuendigung_verlaengert_fertig(bigint,uuid,timestamptz,text)');
+        if (args.has('abo_kuendigung_verlaengert')) innen.push('public.abo_kuendigung_verlaengert(text,bigint,timestamptz)', 'public.abo_kuendigung_verlaengert_fertig(bigint,uuid,timestamptz,text,text)');
         else pruefe('B13-Funktionen vorhanden', false);
         const g = [];
         for (const f of innen) g.push(await recht(f, 'anon') === false && await recht(f, 'authenticated') === false && await recht(f, 'service_role') === true);
@@ -703,7 +704,8 @@ export async function laufTests(pruefe, PGlite) {
           const b = anBetreiber(w).filter((x) => /verlaengert/.test(x.subject));
           return { ok: w.s.sub.status === 'canceled' && w.s.posts.length === 0 && w.s.refunds === 0 && v.stand === 'ausgefuehrt' && v.pruefgrund === VG && v.nachhol_ab === null
             && Math.abs(v.wirksam_zum - v.erstellt_am) < 1000 && m.length === 1 && /erstatten/.test(m[0].text) && !/Bis dahin kannst du/.test(m[0].text) && !m[0].text.includes(neuesEnde(w))
-            && b.length === 1 && /von Hand/.test(b[0].text) && !b[0].text.includes(MAIL), v, m: w.s.mails };
+            && b.length === 1 && /von Hand/.test(b[0].text) && !b[0].text.includes(MAIL) && /Vorgang 1 /.test(b[0].text) && b[0].text.includes('Abo sub_Lauf1') && b[0].text.includes('ch_Lauf1 30,00 €')
+            && b[0].text.includes(zeitText(+v.wirksam_zum)) && b[0].text.includes(zeitText(w.s.START2 * 1000)) && !w.protokoll.some((x) => x.includes(MAIL)), v, m: w.s.mails };
         };
         for (const weg of ['angemeldet', 'formular']) {
           const d = weg === 'formular' ? { aktion: 'formular_kuendigen', email: MAIL } : { aktion: 'kuendigen' };
@@ -714,6 +716,12 @@ export async function laufTests(pruefe, PGlite) {
           pruefe(`N2 ${weg}: Periode nach dem Eingang -> sofort beendet, Grund, Betreiber, ehrliche Mail, kein Geld`, g.ok, g);
           const n = w.s.mails.length;
           await nach(w);
+          const u = await neu();
+          await nach(u, { tor: async (q, x, p) => (x.includes('/v1/charges') ? 'fehler' : x === RESEND_API && String(p.body).includes('kontakt@crownmate.example"]') ? 'fehler' : null) });
+          await db.exec("update public.abo_meldungen set offen_ab = now() - interval '1 minute' where offen_ab is not null");
+          await u.lauf({ aktion: 'nachholen', token: await token() });
+          const ub = anBetreiber(u).filter((x) => /verlaengert/.test(x.subject));
+          pruefe(`N2 ${weg}: Zahlungen nicht lesbar und Meldung erst spaeter zugestellt -> beendet, Meldung nennt alles und sagt es`, u.s.sub.status === 'canceled' && ub.length === 1 && /nicht lesbar/.test(ub[0].text) && ub[0].text.includes('Abo sub_Lauf1') && ub[0].text.includes(zeitText(u.s.START2 * 1000)), ub);
           pruefe(`N2 ${weg}: danach Ruhe`, w.s.mails.length === n && w.s.refunds === 0);
           const z = await neu();
           const a = await z.lauf(d);

@@ -1113,7 +1113,7 @@ Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft. Reihenfolge:
    `lauf_abgelaufen`, `lauf_fehlt`, `stripe_unlesbar`, `ausgang_unbekannt`, `stripe`, `server`, `nicht_eingerichtet`, `absturz`: Erklärung nur gespeichert,
    der Wiederholer versucht es weiter (unten); ohne ihn **bei Stripe nachsehen und ausführen**. Handarbeit: `wiederholer_aufgegeben`,
    `spaetere_erklaerung` (die jüngste zählt, ansehen), `anderes_abo`, `ohne_konto`, `wunschtag_pruefen`, `formular_handpruefung`,
-   `formular_bremse`, `stripe_abgelehnt`, `neben_ruecknahme` (Rücknahme lief, daneben liegt ein Formular: nachfragen); Gründe mit `ruecknahme_`: die Kündigung kann bei Stripe schon weg sein, Stand mit der
+   `formular_bremse`, `stripe_abgelehnt`, `verlaengert_nach_eingang` (siehe „Verlängert nach dem Eingang“), `neben_ruecknahme` (Rücknahme lief, daneben liegt ein Formular: nachfragen); Gründe mit `ruecknahme_`: die Kündigung kann bei Stripe schon weg sein, Stand mit der
    jüngsten Erklärung vergleichen; `frist_vorbei`, `kein_abo`: abgelehnt, Nachweis mit Eingangszeit. Erledigt:
    `update public.abo_vorgaenge set pruefgrund = null where id = <id>;`
    **Sperre je Abo (`abo_laeufe`):** Kündigen, Rücknehmen und das Beenden beim Widerruf schreiben nie gleichzeitig bei Stripe. Ist der
@@ -1130,6 +1130,14 @@ Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft. Reihenfolge:
    sofort und der Wiederholer versucht auch sie (gleiche Abstände, 7 Versuche, nie bei `hand`); danach gilt Schritt (e). Vor jeder
    Handerstattung weiter `abo_erstattung_von_hand`. Nicht zugestellte Meldungen sendet er ebenso nach; bleiben sie offen, bleibt
    die Server-Probe rot (`select * from public.abo_meldungen where offen_ab is not null;`, erledigt: `offen_ab = null` setzen).
+   **Verlängert nach dem Eingang (B13):** Begann bei Stripe eine neue Periode, nachdem der Kunde gekündigt hatte (Eingang gespeichert,
+   Ausführung kam zu spät), beendet die Function das Abo sofort. Der Vorgang steht als `ausgefuehrt` mit `pruefgrund =
+   'verlaengert_nach_eingang'`, du bekommst eine Meldung, der Kunde liest, dass die Kündigung zum Eingang gilt und eine spätere
+   Abbuchung erstattet wird. **Das Geld bewegt nie die Automatik:** im Dashboard alle Abbuchungen dieses Abos nach dem Eingang
+   (`wirksam_zum`) erstatten, offene Rechnungen stornieren, dem Kunden schreiben, dann `pruefgrund = null`. Alte, noch offene
+   Kündigungen desselben Abos schließt derselbe Lauf mit.
+   **Nachgeholte Erstattung (B13):** Zahlt der Wiederholer einen Widerruf nach, trägt er `erstattet_cent` ein und schickt dem Kunden
+   eine zweite Mail (`abo_meldungen`, Art `kunde_erstattet`).
    **Ende nie nach hinten:** Steht bei Stripe schon ein Ende, führt niemand automatisch einen späteren Wunschtag aus. Die Erklärung
    liegt mit `pruefgrund = 'wunschtag_pruefen'` zur Handprüfung, der Kunde liest, dass sein bisheriges Ende bleibt. Wer länger
    bleiben will, nimmt zuerst die Kündigung zurück.

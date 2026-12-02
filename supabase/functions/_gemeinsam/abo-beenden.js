@@ -234,11 +234,14 @@ async function melde(k, id, anlass, text, klasse = 'konto') {
   k.log('abo-beenden meldung_nicht_zugestellt');
   await rpc(k.f, k.basis, k.dienst, 'abo_meldung_zurueck', { p_vorgang: id, p_art: anlass });
 }
-// Gespeichert, aber nicht ausgefuehrt: Grund, Meldung
+// Gespeichert, aber nicht ausgefuehrt: Grund, Meldung. W2 (B13): Hat ein Lauf sie doch ausgefuehrt (zum Beispiel nur die
+// Antwort verloren), keine Meldung. -> der gelesene Vorgang { stand, wirksam, erklaerung, grund } oder null (unbekannt)
 async function bleibtOffen(k, id, grund, klasse) {
   const pr = await pruefauftrag(k, id, grund);
   if (!pr.ok) k.log('abo-beenden pruefauftrag_fehlt');
+  if (pr.ok && pr.wert && ['ausgefuehrt', 'zurueckgenommen'].includes(pr.wert.stand)) return pr.wert;
   await melde(k, id, 'offen', `gespeichert, noch nicht ausgeführt (${grund}).`, klasse);
+  return (pr.ok && pr.wert) || null;
 }
 const pruefauftrag = (k, id, grund, fehlt = false) => rpc(k.f, k.basis, k.dienst, 'abo_vorgang_pruefen', { p_id: id, p_grund: grund, p_fehlt: fehlt });
 
@@ -359,7 +362,8 @@ export function kuendigungsParameter({ art, grund, zeitpunkt, tag = null, laeuft
 }
 
 // Text der abgegebenen Erklaerung (Abs. 4): so gespeichert, so auf der Seite, so in der Mail
-export function erklaerungText({ art, grund, name, tag, eingang, wirksam, pruefung, weg }) {
+// verlaengert: Eingang (ms), zu dem die Kuendigung gilt, weil sich das Abo danach noch verlaengert hat (B13)
+export function erklaerungText({ art, grund, name, tag, eingang, wirksam, pruefung, weg, verlaengert = null }) {
   const z = [
     'Kündigungserklärung',
     'Vertrag: Abo „Crownmate Premium“',
@@ -372,7 +376,7 @@ export function erklaerungText({ art, grund, name, tag, eingang, wirksam, pruefu
     + (weg === 'link' ? ' (über den Kündigungslink aus unserer E-Mail)'
       : weg === 'formular' ? ' (über das Kündigungsformular, ohne Anmeldung)' : ' (angemeldet in der App)'));
   // -1 s: ein Ende um Mitternacht gehoert zum Tag davor
-  z.push(wirksam ? `Wirksam zum: ${datumText(wirksam - 1000)}` : 'Wirksam zum: noch nicht bestätigt');
+  z.push(verlaengert ? `Wirksam zum Eingang der Kündigung: ${datumText(verlaengert)}` : wirksam ? `Wirksam zum: ${datumText(wirksam - 1000)}` : 'Wirksam zum: noch nicht bestätigt');
   if (pruefung) {
     z.push(`Hinweis: ${art === 'ausserordentlich' ? 'Über die außerordentliche Kündigung' : weg === 'formular' ? 'Über den gewünschten Zeitpunkt' : 'Über den früheren Zeitpunkt'} entscheiden wir`
       + ' und melden uns per E-Mail.' + (wirksam ? ` Die Kündigung wirkt mindestens ordentlich zum frühestmöglichen Zeitpunkt, also spätestens zum ${datumText(wirksam - 1000)}.` : ''));
@@ -382,8 +386,11 @@ export function erklaerungText({ art, grund, name, tag, eingang, wirksam, pruefu
 
 // offen: nur gespeichert (nie eine Wirkung behaupten)
 const NUR_GESPEICHERT = 'Sie ist gespeichert, aber noch nicht ausgeführt. Wir kümmern uns darum und melden uns per E-Mail.';
+// verlaengert (B13): das Abo begann nach dem Eingang eine neue Periode und ist jetzt sofort beendet. Keine Zusage zu Betrag
+// oder Termin, die Erstattung ist Handarbeit.
+const VERLAENGERT = 'Das Abo hatte sich verlängert, bevor wir deine Kündigung ausführen konnten. Das geht nicht zu deinen Lasten: Deine Kündigung gilt zum Eingang, das Abo ist jetzt beendet. Wurde dir danach noch etwas abgebucht, erstatten wir es dir über deine Zahlungsart. Das prüfen wir von Hand und melden uns per E-Mail.';
 // zurueck: Link "Das war ich nicht" (nur Formular ohne Anmeldung, P6)
-function mailKuendigung({ erklaerung, offen = false, zurueck = null, bisher = null }) {
+function mailKuendigung({ erklaerung, offen = false, zurueck = null, bisher = null, verlaengert = false }) {
   return {
     betreff: offen ? 'Deine Kündigung ist eingegangen: Crownmate Premium' : 'Bestätigung deiner Kündigung: Crownmate Premium',
     text: [
@@ -393,7 +400,7 @@ function mailKuendigung({ erklaerung, offen = false, zurueck = null, bisher = nu
       '',
       erklaerung.trim(),
       '',
-      offen ? NUR_GESPEICHERT : 'Bis dahin kannst du Premium weiter nutzen, danach wird nichts mehr abgebucht.',
+      offen ? NUR_GESPEICHERT : verlaengert ? VERLAENGERT : 'Bis dahin kannst du Premium weiter nutzen, danach wird nichts mehr abgebucht.',
       ...(bisher ? [`Deine bisherige Kündigung bleibt bestehen (Ende ${datumText(bisher * 1000 - 1000)}). Ein schon bestätigtes Ende verschieben wir nicht nach hinten. Willst du länger bleiben, nimm zuerst die Kündigung zurück; schreib uns dafür.`] : []),
       'Das Spiel selbst bleibt für dich gratis.',
       ...(zurueck ? ['', `Das war ich nicht, rückgängig machen: ${zurueck}`, 'Der Link gilt einmal, bis zum Ende der bezahlten Zeit und höchstens 14 Tage. Er öffnet eine Seite, erst der Knopf dort nimmt die Kündigung zurück.'] : []),
@@ -402,6 +409,12 @@ function mailKuendigung({ erklaerung, offen = false, zurueck = null, bisher = nu
     ].join('\n'),
   };
 }
+
+// Zweite Kundenmail: der Wiederholer hat die Erstattung eines Widerrufs nachgeholt (B13)
+const mailErstattet = (cent) => ({
+  betreff: 'Erstattung zu deinem Widerruf: Crownmate Premium',
+  text: ['Hallo,', '', `wir haben die Erstattung zu deinem Widerruf veranlasst: ${euro(cent)} über deine Zahlungsart.`, '', 'Crownmate'].join('\n'),
+});
 
 function mailWiderruf({ eingang, erstattet, altOffen = 0, offen = false }) {
   return {
@@ -579,10 +592,22 @@ async function kuendige(k, { uid, email, weg, eingabe, vorgang = null, mailFrei 
   const nurGespeichert = async (grundHand, bisher = null) => {
     log(`abo-beenden kuendigung_offen vorgang=${id} ${grundHand}`);
     if (nachholen) {
-      await pruefauftrag(k, id, grundHand);
+      const pr = await pruefauftrag(k, id, grundHand);
+      if (pr.ok && pr.wert && ['ausgefuehrt', 'zurueckgenommen'].includes(pr.wert.stand)) return { status: 0 };
       return { status: 0, hand: true, grund: grundHand };
     }
-    await bleibtOffen(k, id, grundHand);
+    // W3 (B13): Ein anderer Lauf (meist der Wiederholer) hat sie inzwischen ausgefuehrt: das sagen, nicht "nur gespeichert"
+    const v = await bleibtOffen(k, id, grundHand);
+    if (v && v.stand === 'ausgefuehrt') {
+      const text = v.erklaerung || vorlaeufig;
+      let gesendet = false;
+      for (const [i, adresse] of (mailFrei ? an : []).entries()) {
+        const m = mailKuendigung({ erklaerung: adresse === zweit || weg === 'formular' ? ohneLinks(text) : text, verlaengert: v.grund === VERLAENGERT_GRUND });
+        gesendet = (await sendeMail(f, umgebung, { an: adresse, betreff: m.betreff, text: m.text, idempotenz: `kuendigung-v${id}-${i}` })).ok || gesendet;
+      }
+      if (gesendet) await rpc(f, basis, dienst, 'abo_kuendigung_abschliessen', { p_id: id, p_stand: null, p_wirksam: null, p_mail: true, p_erklaerung: null, p_lauf: null });
+      return antwort(200, { art: 'kuendigung', eingang: new Date(t).toISOString(), wirksam_zum: v.wirksam ? new Date(v.wirksam).toISOString() : null, mail: gesendet, pruefung, erklaerung: text });
+    }
     if (weg === 'formular') return { status: 0, hand: true, stand: 'eingegangen' };
     let mail = false;
     for (const [i, adresse] of an.entries()) {
@@ -606,6 +631,19 @@ async function kuendige(k, { uid, email, weg, eingabe, vorgang = null, mailFrei 
   // Jeder Ausgang, der die Erklaerung offen laesst (503, 502): nie still liegen lassen
   return fertig.status >= 500 ? nurGespeichert(fertig.grund || 'stripe') : fertig;
 }
+// Fuer die Handerstattung: Zahlungen dieses Abos nach dem Eingang. Nur lesen; Nummern und Betraege, keine Kundendaten.
+async function zahlungenNach(k, z, eingang) {
+  const c = await stripe(k.f, 'GET', `/charges?customer=${encodeURIComponent(z.kunde)}&limit=100&created%5Bgte%5D=${Math.floor(eingang / 1000)}`, null, k.rk);
+  if (!c.ok || !c.daten || !Array.isArray(c.daten.data) || c.daten.has_more) return 'nicht lesbar, bitte im Dashboard nachsehen';
+  const aus = [];
+  for (const x of c.daten.data.filter((y) => y && y.paid === true && y.status === 'succeeded' && MUSTER.ch.test(String(y.id || ''))).slice(0, 10)) {
+    const a = await aboDerZahlung(x, k.rk, k.f);
+    if (a.fehler) aus.push(`${x.id} (Abo nicht lesbar, bitte prüfen)`);
+    else if (a.abo === z.abo) aus.push(`${x.id} ${euro(Number(x.amount) || 0)}, davon schon erstattet ${euro(Number(x.amount_refunded) || 0)}`);
+  }
+  return aus.join('; ') || 'keine bei Stripe gefunden, bitte offene Rechnungen ansehen';
+}
+const VERLAENGERT_GRUND = 'verlaengert_nach_eingang';
 async function kuendigeMitLauf(k, { z, weg, ein, art, grund, p, spaeter, pruefung, zweit, an, id, lauf, mailFrei, nurGespeichert, nachholen }) {
   const { f, basis, dienst, rk, t, log, umgebung } = k;
   const abschliessen = async (stand, wirksamIso, mail, text) => {
@@ -629,7 +667,58 @@ async function kuendigeMitLauf(k, { z, weg, ein, art, grund, p, spaeter, pruefun
   if (!g0.daten) return offenWegen(503, 'stripe', 'stripe_unlesbar');
   const sub = g0.daten;
   if (sub.customer !== z.zeile.kunde) { log('abo-beenden fremdes_abo'); return keinAbo(); }
+  // B13 (N2): Begann die laufende Periode NACH dem Eingang dieser oder einer frueheren offenen Kuendigung, hat der Kunde
+  // rechtzeitig gekuendigt: sofort beenden, kein weiterer Monat. Die Erstattung ist ein Handfall, nie automatisch. Auch, wenn
+  // das Abo schon beendet ist (der Lauf davor kann nach dem DELETE abgebrochen sein).
+  const start = periode(sub).start;
+  if (!start && nachholen) return offenWegen(503, 'stripe', 'stripe_unlesbar');
+  const startIso = start ? new Date(start * 1000).toISOString() : null;
+  const alt = start ? await rpc(f, basis, dienst, 'abo_kuendigung_verlaengert', { p_abo: z.zeile.abo, p_vorgang: id, p_start: startIso }) : { ok: true, wert: null };
+  if (!alt.ok) return offenWegen(503, 'server', 'server');
+  const seit = Date.parse(alt.wert || '') || null;
+  if (seit) return beendeVerlaengert();
   if (['canceled', 'incomplete_expired'].includes(sub.status)) return keinAbo();
+
+  async function beendeVerlaengert() {
+    if (!['canceled', 'incomplete_expired'].includes(sub.status)) {
+      lauf.bis = Date.now() + k.schreibMs;
+      const darf = await rpc(f, basis, dienst, 'abo_lauf_darf', { p_abo: z.zeile.abo, p_lauf: lauf.id, p_sekunden: 30, p_vorgang: id, p_nachholen: !!nachholen });
+      if (darf.ok && darf.wert === 'erledigt') return { status: 0 };
+      if (darf.ok && ['spaeter', 'ausgefuehrt'].includes(darf.wert)) return nurGespeichert('spaetere_erklaerung');
+      if (!darf.ok || darf.wert !== 'ok' || Date.now() > lauf.bis) return nurGespeichert('lauf_abgelaufen');
+      // Ohne Parameter: Stripe rechnet nichts anteilig ab und schreibt nichts gut
+      const del = await stripe(f, 'DELETE', `/subscriptions/${z.zeile.abo}`, null, rk);
+      if (!(del.ok && del.daten && del.daten.status === 'canceled')) {
+        const g = await stripe(f, 'GET', `/subscriptions/${z.zeile.abo}`, null, rk);
+        if (!(g.ok && g.daten && g.daten.status === 'canceled')) {
+          log(`abo-beenden verlaengert_nicht_bestaetigt ${del.status || 'netz'}`);
+          if (del.status === 401 || del.status === 403) return offenWegen(503, 'nicht_eingerichtet', 'nicht_eingerichtet');
+          return offenWegen(503, 'stripe', 'ausgang_unbekannt');
+        }
+      }
+    }
+    const text = erklaerungText({ art, grund, name: ein.name, tag: ein.tag, eingang: t, wirksam: null, pruefung, weg, verlaengert: seit });
+    const meldung = `Das Abo hat sich nach dem Eingang der Kündigung verlängert und ist jetzt beendet. Abo ${z.zeile.abo}. Eingang ${zeitText(seit)}. Beginn der neuen Periode ${zeitText(start * 1000)}. `
+      + `Zahlungen nach dem Eingang: ${await zahlungenNach(k, z.zeile, seit)}. Bitte von Hand bei Stripe erstatten und offene Rechnungen stornieren (ANLEITUNG 5b, verlaengert_nach_eingang).`;
+    const ab = await rpc(f, basis, dienst, 'abo_kuendigung_verlaengert_fertig', { p_id: id, p_lauf: lauf.id, p_start: startIso, p_erklaerung: text, p_meldung: meldung });
+    if (ab.ok && ab.wert !== true) return nurGespeichert('lauf_abgelaufen');
+    if (!ab.ok) {
+      const pr = await pruefauftrag(k, id, 'lauf_abgelaufen');
+      if (!(pr.ok && pr.wert && pr.wert.stand === 'ausgefuehrt')) return nurGespeichert('lauf_abgelaufen');
+    }
+    await lauf.frei();
+    await melde(k, id, 'verlaengert', meldung);
+    let mail = false;
+    if (mailFrei) {
+      for (const [i, adresse] of an.entries()) {
+        const m = mailKuendigung({ erklaerung: adresse === zweit || weg === 'formular' ? ohneLinks(text) : text, verlaengert: true });
+        mail = (await sendeMail(f, umgebung, { an: adresse, betreff: m.betreff, text: m.text, idempotenz: `kuendigung-v${id}-${i}` })).ok || mail;
+      }
+    }
+    if (mail) await abschliessen(null, null, true, null);
+    log(`abo-beenden kuendigung ${weg} verlaengert mail=${mail}`);
+    return antwort(200, { art: 'kuendigung', eingang: new Date(t).toISOString(), wirksam_zum: new Date(seit).toISOString(), mail, pruefung, erklaerung: text });
+  }
 
   let d = null;
   let vorher = null;
@@ -700,7 +789,10 @@ async function kuendigeMitLauf(k, { z, weg, ein, art, grund, p, spaeter, pruefun
   // Erst abschliessen (nur mit gueltiger Laufkennung), dann Sperre frei, dann die Mail: eine langsame Mailantwort haelt weder
   // das Abo fest noch ueberschreibt sie spaeter etwas (Befund 12). Scheitert der Abschluss, bleibt 'eingegangen' stehen.
   const ab = await abschliessen('ausgefuehrt', wirksamIso, false, erklaerung);
-  if (!ab.ok) { await bleibtOffen(k, id, 'lauf_abgelaufen'); if (nachholen) return { status: 0, hand: true, grund: 'lauf_abgelaufen' }; }
+  if (!ab.ok) {
+    const v = await bleibtOffen(k, id, 'lauf_abgelaufen');
+    if (nachholen && !(v && v.stand === 'ausgefuehrt')) return { status: 0, hand: true, grund: 'lauf_abgelaufen' };
+  }
   if (ab.ok && ab.wert === false) return nurGespeichert('lauf_abgelaufen');
   // Nur wenn DIESER Vorgang die Kuendigung gesetzt hat (nicht schon_gekuendigt) und sie noch laeuft
   const zurueck = an.length && mailFrei && weg === 'formular' && !gelesen && d.status !== 'canceled' ? await ruecknahmeLink(k, id, d, vorher) : null;
@@ -1104,8 +1196,18 @@ async function holeNach(k) {
     if (!r.ok) k.log('abo-beenden nachholen_meldung_fehlt');
     if (!v) break;
     const id = Number(v.vorgang);
+    if (v.art === 'kunde_erstattet') {
+      const text = Number(v.cent) > 0 ? mailErstattet(Number(v.cent)) : null;
+      const an = typeof v.email === 'string' && MUSTER.email.test(v.email) ? v.email : null;
+      // Schluessel ohne Versuchsnummer: eine zweite Zustellung unterdrueckt der Maildienst
+      const e = text && an ? await sendeMail(k.f, k.umgebung, { an, ...text, idempotenz: `erstattet-v${id}` }) : { ok: true };
+      if (!text || !an) k.log(`abo-beenden erstattung_mail_ohne_adresse vorgang=${id}`);
+      if (e.ok) await rpc(k.f, k.basis, k.dienst, 'abo_meldung_fertig', { p_vorgang: id, p_art: v.art });
+      else k.log('abo-beenden erstattung_mail_nicht_zugestellt');
+      continue;
+    }
     const m = await sendeMail(k.f, k.umgebung, { an: betreiber(k.umgebung), betreff: `Abo prüfen: Vorgang ${id} (${v.art}, nachgesendet)`,
-      text: `Vorgang ${id} in abo_vorgaenge: Diese Meldung (${v.art}) konnte zuerst nicht zugestellt werden. Bitte den Vorgang und seinen pruefgrund ansehen.`,
+      text: v.meldung ? `Vorgang ${id} in abo_vorgaenge: ${v.meldung}` : `Vorgang ${id} in abo_vorgaenge: Diese Meldung (${v.art}) konnte zuerst nicht zugestellt werden. Bitte den Vorgang und seinen pruefgrund ansehen.`,
       idempotenz: `meldung-${v.art}-${id}-n${Number(v.versuch)}` });
     if (m.ok) await rpc(k.f, k.basis, k.dienst, 'abo_meldung_fertig', { p_vorgang: id, p_art: v.art });
     else k.log('abo-beenden meldung_nicht_zugestellt');

@@ -671,14 +671,28 @@ as $$
   where abo_id = p_abo and stand in ('offen', 'hand');
 $$;
 
+-- Ist der Widerruf schon abgeschlossen, ist das eine nachgeholte Erstattung (B13): Betrag in den Vorgang und in derselben
+-- Transaktion die zweite Kundenmail vormerken (abo_meldungen, kunde_erstattet; der Wiederholer sendet sie)
 create or replace function public.abo_erstattung_erledigt(p_abo text, p_refund text)
 returns void
-language sql
+language plpgsql
 security definer
 set search_path = ''
 as $$
-  update public.abo_erstattungen set stand = 'erledigt', refund_id = left(p_refund, 255), erledigt_am = now()
-  where abo_id = p_abo and stand in ('offen', 'hand', 'pruefen');
+declare
+  v_cent integer;
+  v_id bigint;
+begin
+  update public.abo_erstattungen e set stand = 'erledigt', refund_id = left(p_refund, 255), erledigt_am = now()
+  where e.abo_id = p_abo and e.stand in ('offen', 'hand', 'pruefen') returning e.betrag_cent into v_cent;
+  if v_cent is null then return; end if;
+  update public.abo_vorgaenge x set erstattet_cent = v_cent
+  where x.id = (select max(y.id) from public.abo_vorgaenge y where y.abo_id = p_abo and y.art = 'widerruf' and y.stand = 'ausgefuehrt')
+    and x.erstattet_cent is null returning x.id into v_id;
+  if v_id is not null then
+    insert into public.abo_meldungen (vorgang, art, klasse, offen_ab) values (v_id, 'kunde_erstattet', 'kunde', clock_timestamp()) on conflict do nothing;
+  end if;
+end;
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -788,8 +802,10 @@ as $$
 $$;
 
 -- Pruefauftrag; p_fehlt: zugleich 'fehlgeschlagen' (nur, wenn noch nichts ausgefuehrt ist). Der Eingang bleibt als Nachweis.
-create or replace function public.abo_vorgang_pruefen(p_id bigint, p_grund text, p_fehlt boolean)
-returns void
+-- Antwort: der Stand danach (B13 W2, W3: wer nur seine Antwort verloren hat, meldet nichts Falsches).
+drop function if exists public.abo_vorgang_pruefen(bigint, text, boolean);
+create function public.abo_vorgang_pruefen(p_id bigint, p_grund text, p_fehlt boolean)
+returns jsonb
 language sql
 security definer
 set search_path = ''
@@ -798,7 +814,10 @@ as $$
   set pruefgrund = left(p_grund, 100), stand = case when p_fehlt and stand = 'eingegangen' then 'fehlgeschlagen' else stand end,
       nachhol_ab = case when not p_fehlt and public.abo_grund_technisch(p_grund) then nachhol_ab end
   -- ein technischer Grund gehoert nur an eine offene Erklaerung (ein anderer Lauf kann sie inzwischen ausgefuehrt haben)
-  where id = p_id and (not p_fehlt or stand in ('eingegangen', 'fehlgeschlagen')) and (p_fehlt or stand = 'eingegangen' or not public.abo_grund_technisch(p_grund));
+  where id = p_id and (not p_fehlt or stand in ('eingegangen', 'fehlgeschlagen')) and (p_fehlt or stand = 'eingegangen' or not public.abo_grund_technisch(p_grund))
+    and (stand <> 'ausgefuehrt' or pruefgrund is distinct from 'verlaengert_nach_eingang');
+  select jsonb_build_object('stand', v.stand, 'wirksam', v.wirksam_zum, 'erklaerung', v.erklaerung, 'grund', v.pruefgrund)
+  from public.abo_vorgaenge v where v.id = p_id;
 $$;
 
 create or replace function public.abo_kuendigung_eingang(
@@ -894,6 +913,59 @@ begin
       pruefgrund = case when p_stand = 'ausgefuehrt' and x.stand = 'eingegangen' then 'lauf_abgelaufen' else x.pruefgrund end
   where x.id = p_id;
   return p_stand is null;
+end;
+$$;
+
+-- B13 (N2): Offene Kuendigungen dieses Abos bis p_vorgang, erklaert VOR Beginn der laufenden Periode: die Verlaengerung geht
+-- nicht zu Lasten des Kunden. Nicht mitgezaehlt: ein Wunschtag nach der Verlaengerung, nicht freigegebene Formulare und alles
+-- vor einer Ruecknahme (danach wollte der Kunde das Abo behalten). Nur intern.
+create or replace function public.abo_kuendigung_alte(p_abo text, p_vorgang bigint, p_start timestamptz)
+returns table (id bigint, erstellt_am timestamptz) -- kein Zeilentyp: der hinge am Rueckweg der Tabelle
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  return query select v.id, v.erstellt_am from public.abo_vorgaenge v
+  where v.abo_id = p_abo and v.id <= p_vorgang and v.art = 'kuendigung' and v.stand = 'eingegangen' and v.erstellt_am < p_start
+    and public.abo_erklaerung_echt(v.stand, v.pruefgrund, v.weg, v.freigegeben)
+    and (v.wunsch_zum is null or v.wunsch_zum <= (p_start at time zone 'Europe/Berlin')::date)
+    and not exists (select 1 from public.abo_ruecknahmen r where r.abo_id = p_abo and r.verbraucht_am > v.erstellt_am);
+end;
+$$;
+
+-- Frueheste davon, oder null: die Periode hat nicht nach dem Eingang begonnen
+create or replace function public.abo_kuendigung_verlaengert(p_abo text, p_vorgang bigint, p_start timestamptz)
+returns timestamptz
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select min(v.erstellt_am) from public.abo_kuendigung_alte(p_abo, p_vorgang, p_start) v;
+$$;
+
+-- Abschluss, nachdem das Abo bei Stripe sofort beendet ist. In EINER Transaktion: dieser Vorgang und die alten sind
+-- ausgefuehrt (wirksam zum fruehesten Eingang), Grund, Betreibermeldung. Geld bewegt hier nichts: die Erstattung ist Handarbeit.
+create or replace function public.abo_kuendigung_verlaengert_fertig(p_id bigint, p_lauf uuid, p_start timestamptz, p_erklaerung text, p_meldung text)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_abo text;
+  v_eingang timestamptz;
+  v_alte bigint[];
+begin
+  select x.abo_id into v_abo from public.abo_vorgaenge x where x.id = p_id;
+  select min(a.erstellt_am), array_agg(a.id) into v_eingang, v_alte from public.abo_kuendigung_alte(v_abo, p_id, p_start) a;
+  if v_eingang is null or public.abo_kuendigung_abschliessen(p_id, 'ausgefuehrt', v_eingang, false, p_erklaerung, p_lauf) is not true then return false; end if;
+  update public.abo_vorgaenge x set stand = 'ausgefuehrt', wirksam_zum = v_eingang, nachhol_ab = null, pruefgrund = 'verlaengert_nach_eingang'
+  where x.id = p_id or (x.id = any(v_alte) and x.stand = 'eingegangen');
+  insert into public.abo_meldungen (vorgang, art, klasse, offen_ab, meldung) values (p_id, 'verlaengert', 'konto', clock_timestamp(), left(p_meldung, 2000)) on conflict do nothing;
+  return true;
 end;
 $$;
 
@@ -1250,6 +1322,8 @@ create table if not exists public.abo_meldungen (
 );
 alter table public.abo_meldungen add column if not exists offen_ab timestamptz;
 alter table public.abo_meldungen add column if not exists versuche integer not null default 0;
+-- fertiger Text fuer den Betreiber (Nummern, Zeiten, Betraege), damit auch die nachgesendete Meldung alles nennt
+alter table public.abo_meldungen add column if not exists meldung text;
 alter table public.abo_meldungen enable row level security;
 revoke all on table public.abo_meldungen from anon, authenticated, public, service_role;
 
@@ -1304,8 +1378,10 @@ as $$
 $$;
 
 -- Eine nicht zugestellte Meldung zum Nachsenden. Nach 7 Versuchen bleibt sie offen stehen: die Server-Probe bleibt dann rot.
-create or replace function public.abo_meldung_offen()
-returns table (vorgang bigint, art text, versuch integer)
+-- email, cent: nur fuer die Kundenmail 'kunde_erstattet', sonst null
+drop function if exists public.abo_meldung_offen();
+create function public.abo_meldung_offen()
+returns table (vorgang bigint, art text, versuch integer, email text, cent integer, meldung text)
 language plpgsql
 security definer
 set search_path = ''
@@ -1319,7 +1395,12 @@ begin
   if not found then return; end if;
   update public.abo_meldungen m set versuche = m.versuche + 1, offen_ab = clock_timestamp() + make_interval(mins => v_warten[v.versuche + 1])
     where m.vorgang = v.vorgang and m.art = v.art;
-  return query select v.vorgang, v.art, v.versuche + 1;
+  if v.art = 'kunde_erstattet' then
+    select x.erstattet_cent, u.email into cent, email from public.abo_vorgaenge x
+      left join auth.users u on u.id = x.user_id and u.email_confirmed_at is not null where x.id = v.vorgang;
+  end if;
+  vorgang := v.vorgang; art := v.art; versuch := v.versuche + 1; meldung := v.meldung;
+  return next;
 end;
 $$;
 
@@ -1349,6 +1430,10 @@ begin
       nachhol_ab = clock_timestamp() + make_interval(mins => v_warten[v.nachhol_versuche + 1]) where e.abo_id = v.abo_id;
   end if;
   select max(x.id) into vorgang from public.abo_vorgaenge x where x.abo_id = v.abo_id and x.art = 'widerruf' and x.stand = 'ausgefuehrt';
+  -- W1 (B13): die Meldung steht in derselben Transaktion; stuerzt der Lauf danach ab, sendet sie der naechste
+  if was = 'aufgegeben' then
+    insert into public.abo_meldungen (vorgang, art, klasse, offen_ab) values (abo_nachhol_erstattung.vorgang, 'erstattung_aufgegeben', 'konto', clock_timestamp()) on conflict do nothing;
+  end if;
   abo_id := v.abo_id; charge_id := v.charge_id; betrag_cent := v.betrag_cent;
   return next;
 end;
@@ -1452,6 +1537,8 @@ begin
     else
       update public.abo_vorgaenge x set nachhol_ab = null,
         pruefgrund = case was when 'spaeter' then 'spaetere_erklaerung' else 'wiederholer_aufgegeben' end where x.id = v.id;
+      -- W1 (B13): wie bei abo_nachhol_erstattung
+      insert into public.abo_meldungen (vorgang, art, klasse, offen_ab) values (v.id, was, 'konto', clock_timestamp()) on conflict do nothing;
     end if;
     vorgang := v.id; user_id := v.user_id; art := v.art; weg := v.weg; abo_id := v.abo_id; kuendigung_art := v.kuendigung_art;
     grund := v.grund; name := v.name; wunsch_zum := v.wunsch_zum::text; bestaetigung_an := v.bestaetigung_an;
@@ -1481,6 +1568,11 @@ revoke all on function public.abo_nachhol_token_nehmen(text) from anon, authenti
 revoke all on function public.abo_nachhol_nehmen(integer) from anon, authenticated, public;
 revoke all on function public.abo_meldung_nehmen(bigint, text, text) from anon, authenticated, public;
 revoke all on function public.abo_meldung_zurueck(bigint, text) from anon, authenticated, public;
+revoke all on function public.abo_kuendigung_alte(text, bigint, timestamptz) from anon, authenticated, public, service_role;
+revoke all on function public.abo_kuendigung_verlaengert(text, bigint, timestamptz) from anon, authenticated, public;
+revoke all on function public.abo_kuendigung_verlaengert_fertig(bigint, uuid, timestamptz, text, text) from anon, authenticated, public;
+grant execute on function public.abo_kuendigung_verlaengert(text, bigint, timestamptz) to service_role;
+grant execute on function public.abo_kuendigung_verlaengert_fertig(bigint, uuid, timestamptz, text, text) to service_role;
 revoke all on function public.abo_meldung_fertig(bigint, text) from anon, authenticated, public;
 revoke all on function public.abo_meldung_offen() from anon, authenticated, public;
 revoke all on function public.abo_nachhol_erstattung() from anon, authenticated, public;
