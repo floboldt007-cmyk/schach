@@ -100,7 +100,10 @@ export function oeffneBeenden(wunsch) {
 
 // Einstieg ueber die Adresse: "#kuendigen" (Impressum, ohne Anmeldung) oder "#kuendigen=<Token>" (Link aus der Mail).
 // Beim Laden des Pakets merken, weil das Routing die Adresse danach umschreiben kann; geoeffnet wird bei app:bereit.
+// "#kuendigung-zuruecknehmen=<Token>" (Mail nach einer Kuendigung ohne Anmeldung) oeffnet nur die Seite mit dem Knopf.
 export function kuendigenAusAdresse(hash) {
+  const z = /^#kuendigung-zuruecknehmen=([0-9a-f]{64})$/.exec(String(hash || ''));
+  if (z) return { aktion: 'zuruecknehmen', token: z[1] };
   const m = /^#kuendigen(?:=([0-9a-f]{64}))?$/.exec(String(hash || ''));
   return m ? { aktion: 'kuendigen', token: m[1] || '' } : null;
 }

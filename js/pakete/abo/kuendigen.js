@@ -13,6 +13,7 @@
 //     token (64 Hex-Zeichen)              Link aus der Mail: Kuendigen ohne Anmeldung
 //     weder noch und nicht angemeldet     Kuendigungsformular mit der Kontoadresse, ohne Anmeldung (Codex #334 Befund 9,
 //                                         § 312k Abs. 2: kein Umweg ueber das Postfach); Widerruf ohne Anmeldung: Link schicken
+//     aktion 'zuruecknehmen' + token      Link "Das war ich nicht" (P6): nur Text und Knopf, Oeffnen allein tut nichts
 //   modusFuer({ token, angemeldet, aktion }) -> 'link' | 'kuendigen' | 'widerrufen' | 'formular' | 'anfordern'
 //   WORTE   die Pflichtwoerter der Knoepfe auf Deutsch (texte.js muss sie zeichengenau fuehren, im Test geprueft)
 // Optik wie das Trainer-Blatt (gleiche Klassen, css/pakete/abo.css), Schliessen per Knopf, Escape und Schleier.
@@ -20,7 +21,7 @@ import { t, sprache } from '../../sprache.js';
 import './texte.js';
 import { anim, tempo } from '../../bewegung.js';
 import { sitzung } from '../../konto.js';
-import { beendeAbo, fordereKuendigungsLink, kuendigeMitLink, kuendigeOhneAnmeldung, nutzerId, stelleAboCssSicher } from '../../abo.js';
+import { beendeAbo, fordereKuendigungsLink, kuendigeMitLink, kuendigeOhneAnmeldung, nimmKuendigungZurueck, nutzerId, stelleAboCssSicher } from '../../abo.js';
 const A = (k, w) => t('p-abo.' + k, w);
 
 export const WORTE = Object.freeze({
@@ -40,7 +41,7 @@ const EMAIL = /^[^\s@<>"']{1,200}@[^\s@<>"']{1,200}\.[A-Za-z]{2,63}$/;
 let offen = null;
 
 export function modusFuer({ token = '', angemeldet = false, aktion = 'kuendigen' } = {}) {
-  if (/^[0-9a-f]{64}$/.test(String(token || ''))) return 'link';
+  if (/^[0-9a-f]{64}$/.test(String(token || ''))) return aktion === 'zuruecknehmen' ? 'ruecknahme' : 'link';
   if (angemeldet) return aktion === 'widerrufen' ? 'widerrufen' : 'kuendigen';
   return aktion === 'widerrufen' ? 'anfordern' : 'formular';
 }
@@ -53,9 +54,10 @@ export function zeigeBeenden({ aktion = 'kuendigen', token = '' } = {}) {
   const kuendigt = modus === 'kuendigen' || modus === 'link' || modus === 'formular';
   const s = sitzung();
   const email = s && s.user && typeof s.user.email === 'string' ? s.user.email : '';
-  const titel = modus === 'widerrufen' ? A('widerrufenKnopf') : A('kuendigenKnopf');
+  const ruecknahme = modus === 'ruecknahme';
+  const titel = ruecknahme ? A('b.zurueckTitel') : modus === 'widerrufen' ? A('widerrufenKnopf') : A('kuendigenKnopf');
   const wer = [A('b.wer'), modus === 'link' ? A('b.werLink') : (email || A('b.werKonto'))];
-  const zeilen = modus === 'anfordern' ? [] : modus === 'formular' ? [
+  const zeilen = modus === 'anfordern' ? [] : ruecknahme ? [[A('b.vertrag'), 'Crownmate Premium']] : modus === 'formular' ? [
     [A('b.vertrag'), 'Crownmate Premium'],
     [A('b.bestaetigung'), A('b.perMail')],
   ] : modus === 'widerrufen' ? [
@@ -94,7 +96,7 @@ export function zeigeBeenden({ aktion = 'kuendigen', token = '' } = {}) {
       ${modus === 'anfordern'
         ? `<p class="trainer-beschreibung">${esc(A('b.anfordernText'))}</p>
            <label class="beenden-feld">${esc(A('b.email'))}<input type="email" autocomplete="email" required maxlength="320" class="beenden-email"></label>`
-        : `<p class="trainer-beschreibung">${esc(modus === 'widerrufen' ? A('b.widerrufText') : modus === 'formular' ? A('b.formularText') : A('b.kuendigenText'))}</p>
+        : `<p class="trainer-beschreibung">${esc(ruecknahme ? A('b.zurueckText') : modus === 'widerrufen' ? A('b.widerrufText') : modus === 'formular' ? A('b.formularText') : A('b.kuendigenText'))}</p>
            ${modus === 'formular' ? `<label class="beenden-feld">${esc(A('b.formularEmail'))}<input type="email" autocomplete="email" required maxlength="320" class="beenden-email"></label>` : ''}
            <dl class="beenden-angaben">${zeilen.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>${formular}`}
       <p class="trainer-stand beenden-stand" aria-live="polite"></p>
@@ -122,7 +124,7 @@ export function zeigeBeenden({ aktion = 'kuendigen', token = '' } = {}) {
     const k = [];
     if (!erledigt) {
       if (modus === 'anfordern') k.push(knopf(A('b.linkSchicken'), 'primaer', 'anfordern'));
-      else k.push(knopf(modus === 'widerrufen' ? A('bestaetigenKnopf') : A('jetztKnopf'), 'primaer', 'los'));
+      else k.push(knopf(ruecknahme ? A('b.zurueckKnopf') : modus === 'widerrufen' ? A('bestaetigenKnopf') : A('jetztKnopf'), 'primaer', 'los'));
     } else if (erklaerung) {
       k.push(knopf(A('b.herunterladen'), 'primaer', 'herunterladen'), knopf(A('b.drucken'), '', 'drucken'));
     }
@@ -161,12 +163,19 @@ export function zeigeBeenden({ aktion = 'kuendigen', token = '' } = {}) {
     }
     if (kuendigt) { d0 = angaben(); if (!d0) return; }
     laeuft = true; stand.textContent = A('b.laeuft'); zeichne();
-    const r = modus === 'link' ? await kuendigeMitLink(token, d0)
+    const r = ruecknahme ? await nimmKuendigungZurueck(token)
+      : modus === 'link' ? await kuendigeMitLink(token, d0)
       : modus === 'formular' ? await kuendigeOhneAnmeldung(konto, d0)
       : await beendeAbo(modus === 'widerrufen' ? 'widerrufen' : 'kuendigen', d0);
     laeuft = false;
     if (r.ok) {
       erledigt = true;
+      if (ruecknahme) {
+        stand.textContent = A('b.zurueckOk');
+        if (/^#kuendigung-zuruecknehmen/.test(location.hash)) { try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) { /* egal */ } }
+        zeichne();
+        return;
+      }
       const d = r.daten || {};
       const eingang = Date.parse(d.eingang) || Date.now();
       const teile = [modus === 'widerrufen' ? A('b.okWiderruf', { zeit: zeit(eingang) }) : A('b.okKuendigung', { zeit: zeit(eingang) })];

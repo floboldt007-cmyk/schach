@@ -19,6 +19,7 @@
 --        npx supabase functions deploy abo-kasse        (erst, wenn wieder verkauft werden soll)
 -- Danach 15 Minuten warten, bevor Auftraege von Hand erstattet werden: ein laufender Aufruf der neuen Fassung kann noch
 -- zahlen (lauf_bis in der gesicherten Zeile). Erst im Dashboard nachsehen, dann hoechstens den Rest erstatten.
+-- Links "Das war ich nicht" aus schon verschickten Mails wirken danach nicht mehr (Ruecknahme von Hand bei Stripe).
 -- Widerrufe mit stand 'eingegangen' in abo_vorgaenge fuehrt die alte Fassung NICHT weiter: von Hand erledigen.
 -- WIEDER VOR: Gibt es dann Stripe-Abos oder Stripe-Ereignisse, lehnt abo-codex334-schema.sql ab (ABO_STRIPE_BESTAND),
 -- denn die Sicherung wird nicht zurueckgelesen. Den Rueckweg mit zahlenden Kunden also nur im Notfall gehen.
@@ -42,7 +43,7 @@ declare
   v text;
 begin
   perform set_config('lock_timeout', '20s', true);
-  foreach v in array array['abos', 'stripe_ereignisse', 'abo_vorgaenge', 'abo_zahlungen', 'abo_streite', 'abo_erstattungen', 'abo_kassen', 'abo_versand'] loop
+  foreach v in array array['abos', 'stripe_ereignisse', 'abo_vorgaenge', 'abo_zahlungen', 'abo_streite', 'abo_erstattungen', 'abo_kassen', 'abo_versand', 'abo_ruecknahmen'] loop
     if to_regclass('public.' || v) is not null then
       execute format('lock table public.%I in access exclusive mode', v);
     end if;
@@ -67,12 +68,17 @@ begin
   drop table if exists public.abo_zahlungen;
   drop table if exists public.abo_streite;
   drop table if exists public.abo_versand;
+  drop table if exists public.abo_ruecknahmen;
   -- letzte_zahlung_am und offene_streite legte nur ein frueherer Entwurf dieser Datei an (nie live)
   alter table public.abos drop column if exists letzte_zahlung_am, drop column if exists offene_streite, drop column if exists zahlung_zurueck_am;
   alter table public.stripe_ereignisse drop column if exists bezug;
 end;
 $$;
 
+drop function if exists public.abo_ruecknahme_anlegen(text, bigint, bigint, bigint, bigint);
+drop function if exists public.abo_ruecknahme_greifen(text);
+drop function if exists public.abo_ruecknahme_abschliessen(text);
+drop function if exists public.abo_ruecknahme_neuer(text, bigint);
 drop function if exists public.abo_stripe_buchen(text, text, timestamptz, text, text, uuid, text, timestamptz, text, jsonb);
 drop function if exists public.abo_wende_bezug(uuid, text, timestamptz, text, text, timestamptz, text, jsonb);
 drop function if exists public.abo_formular_eingang(text, text, text, text, date, text);

@@ -692,7 +692,7 @@ alter table public.abo_vorgaenge add constraint abo_vorgaenge_formular_klasse
   check (formular_klasse is null or formular_klasse in ('naechster', 'frueh', 'spaet'));
 alter table public.abo_vorgaenge drop constraint if exists abo_vorgaenge_stand;
 alter table public.abo_vorgaenge add constraint abo_vorgaenge_stand
-  check (stand is null or stand in ('eingegangen', 'ausgefuehrt', 'fehlgeschlagen', 'ohne_vertrag'));
+  check (stand is null or stand in ('eingegangen', 'ausgefuehrt', 'fehlgeschlagen', 'ohne_vertrag', 'zurueckgenommen'));
 alter table public.abo_vorgaenge drop constraint if exists abo_vorgaenge_weg;
 alter table public.abo_vorgaenge add constraint abo_vorgaenge_weg check (weg in ('angemeldet', 'link', 'formular'));
 create index if not exists abo_vorgaenge_formular on public.abo_vorgaenge (lower(bestaetigung_an), erstellt_am) where weg = 'formular';
@@ -815,6 +815,102 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
+-- P6 (Flo, 02.12.2026): "Das war ich nicht" - Ruecknahme genau einer Formular-Kuendigung per Link aus der Mail
+-- Nur der SHA-256 der Kennung. ende/gesetzt: Stand bei Stripe nach dieser Kuendigung (cancel_at, canceled_at),
+-- vorher: cancel_at davor. Gueltig bis zum Ende der bezahlten Zeit, hoechstens 14 Tage, einmal.
+-- ---------------------------------------------------------------------------
+create table if not exists public.abo_ruecknahmen (
+  hash text primary key,
+  vorgang bigint not null unique, -- bewusst ohne Fremdschluessel: abo-beenden-zurueck.sql muss abo_vorgaenge loeschen koennen
+  user_id uuid not null references auth.users (id) on delete cascade,
+  abo_id text not null,
+  ende bigint not null,
+  gesetzt bigint not null,
+  vorher bigint,
+  ablauf timestamptz not null,
+  lauf_bis timestamptz,
+  verbraucht_am timestamptz,
+  erstellt_am timestamptz not null default now(),
+  constraint abo_ruecknahmen_hash check (hash ~ '^[0-9a-f]{64}$')
+);
+alter table public.abo_ruecknahmen enable row level security;
+revoke all on table public.abo_ruecknahmen from anon, authenticated, public;
+grant select, insert, update, delete on table public.abo_ruecknahmen to service_role;
+
+create or replace function public.abo_ruecknahme_anlegen(p_hash text, p_vorgang bigint, p_ende bigint, p_gesetzt bigint, p_vorher bigint)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  delete from public.abo_ruecknahmen r where r.ablauf < now() - interval '90 days';
+  insert into public.abo_ruecknahmen (hash, vorgang, user_id, abo_id, ende, gesetzt, vorher, ablauf)
+    select p_hash, v.id, v.user_id, v.abo_id, p_ende, p_gesetzt, p_vorher, least(to_timestamp(p_ende), now() + interval '14 days')
+    from public.abo_vorgaenge v
+    where v.id = p_vorgang and v.art = 'kuendigung' and v.weg = 'formular' and v.freigegeben and v.user_id is not null
+      and v.abo_id is not null and to_timestamp(p_ende) > now()
+    on conflict do nothing;
+  return found;
+end;
+$$;
+
+-- Jede spaetere Erklaerung zu diesem Abo sperrt, auch eine fehlgeschlagene oder nur eingegangene (im Zweifel nie zuruecknehmen)
+create or replace function public.abo_ruecknahme_neuer(p_abo text, p_vorgang bigint)
+returns boolean
+language sql
+security definer
+set search_path = ''
+as $$
+  select exists (select 1 from public.abo_vorgaenge v where v.abo_id = p_abo and v.id > p_vorgang);
+$$;
+
+-- grund: ok | ungueltig | benutzt | zu_spaet | neuer | laeuft. ok sperrt weitere Versuche fuer zwei Minuten.
+create or replace function public.abo_ruecknahme_greifen(p_hash text)
+returns table (grund text, vorgang bigint, user_id uuid, abo_id text, ende bigint, gesetzt bigint, vorher bigint)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  r public.abo_ruecknahmen;
+begin
+  select * into r from public.abo_ruecknahmen x where x.hash = p_hash for update;
+  grund := case
+    when r.hash is null then 'ungueltig'
+    when r.verbraucht_am is not null then 'benutzt'
+    when to_timestamp(r.ende) <= clock_timestamp() then 'zu_spaet'
+    when r.ablauf <= clock_timestamp() then 'ungueltig'
+    when public.abo_ruecknahme_neuer(r.abo_id, r.vorgang) then 'neuer'
+    when r.lauf_bis > clock_timestamp() then 'laeuft'
+    else 'ok' end;
+  if grund = 'ok' then
+    update public.abo_ruecknahmen x set lauf_bis = clock_timestamp() + interval '2 minutes' where x.hash = p_hash;
+    vorgang := r.vorgang; user_id := r.user_id; abo_id := r.abo_id; ende := r.ende; gesetzt := r.gesetzt; vorher := r.vorher;
+  end if;
+  return next;
+end;
+$$;
+
+-- true: zurueckgenommen und verbraucht. false: inzwischen gibt es eine neuere Erklaerung, der Aufrufer stellt wieder her.
+create or replace function public.abo_ruecknahme_abschliessen(p_hash text)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  r public.abo_ruecknahmen;
+begin
+  select * into r from public.abo_ruecknahmen x where x.hash = p_hash and x.verbraucht_am is null for update;
+  if not found or public.abo_ruecknahme_neuer(r.abo_id, r.vorgang) then return false; end if;
+  update public.abo_ruecknahmen x set verbraucht_am = now() where x.hash = p_hash;
+  update public.abo_vorgaenge v set stand = 'zurueckgenommen' where v.id = r.vorgang;
+  return true;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
 -- Befund 8: Kuendigungslink auch im Zahlungsrueckstand (ersetzt die Fassung aus abo-beenden-schema.sql)
 -- ---------------------------------------------------------------------------
 create or replace function public.abo_link_anlegen(p_email text, p_hash text, p_ablauf timestamptz)
@@ -894,6 +990,10 @@ revoke all on function public.abo_widerruf_eingang(uuid, text, integer) from ano
 revoke all on function public.abo_widerruf_abschliessen(bigint, timestamptz, integer, boolean) from anon, authenticated, public;
 revoke all on function public.abo_kuendigung_abschliessen(bigint, text, timestamptz, boolean, text) from anon, authenticated, public;
 revoke all on function public.abo_formular_eingang(text, text, text, text, date, text) from anon, authenticated, public;
+revoke all on function public.abo_ruecknahme_anlegen(text, bigint, bigint, bigint, bigint) from anon, authenticated, public;
+revoke all on function public.abo_ruecknahme_neuer(text, bigint) from anon, authenticated, public;
+revoke all on function public.abo_ruecknahme_greifen(text) from anon, authenticated, public;
+revoke all on function public.abo_ruecknahme_abschliessen(text) from anon, authenticated, public;
 revoke all on function public.abo_link_anlegen(text, text, timestamptz) from anon, authenticated, public;
 grant execute on function public.abo_kasse_offen(uuid) to service_role;
 grant execute on function public.abo_kasse_merken(uuid, text, text, timestamptz) to service_role;
@@ -908,4 +1008,8 @@ grant execute on function public.abo_widerruf_eingang(uuid, text, integer) to se
 grant execute on function public.abo_widerruf_abschliessen(bigint, timestamptz, integer, boolean) to service_role;
 grant execute on function public.abo_kuendigung_abschliessen(bigint, text, timestamptz, boolean, text) to service_role;
 grant execute on function public.abo_formular_eingang(text, text, text, text, date, text) to service_role;
+grant execute on function public.abo_ruecknahme_anlegen(text, bigint, bigint, bigint, bigint) to service_role;
+grant execute on function public.abo_ruecknahme_neuer(text, bigint) to service_role;
+grant execute on function public.abo_ruecknahme_greifen(text) to service_role;
+grant execute on function public.abo_ruecknahme_abschliessen(text) to service_role;
 grant execute on function public.abo_link_anlegen(text, text, timestamptz) to service_role;

@@ -414,6 +414,16 @@ export async function kuendigeOhneAnmeldung(email, angaben = null) {
     return beendenFehler(e);
   }
 }
+// "Das war ich nicht" aus der Bestaetigungsmail einer Kuendigung ohne Anmeldung
+export async function nimmKuendigungZurueck(token) {
+  try {
+    const d = await anfrage(mitRegion(BEENDEN_PFAD), { methode: 'POST', daten: { aktion: 'formular_zuruecknehmen', token: String(token || '') } });
+    if (nutzerId()) istPremium({ neu: true }).catch(() => {});
+    return { ok: true, daten: d || {} };
+  } catch (e) {
+    return beendenFehler(e);
+  }
+}
 export async function kuendigeMitLink(token, angaben = null) {
   try {
     const d = await anfrage(mitRegion(BEENDEN_PFAD), { methode: 'POST', daten: { ...angabenFuer(angaben), aktion: 'link_kuendigen', token: String(token || '') } });

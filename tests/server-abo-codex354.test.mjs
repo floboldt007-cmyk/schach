@@ -571,7 +571,7 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
   const TOKEN = '07'.repeat(32);
   const R = { aktion: 'formular_zuruecknehmen', token: TOKEN };
   const stripePosts = (n) => n.aufrufe.filter((a) => a.methode === 'POST' && a.url.includes('/v1/subscriptions/'));
-  const warten = (n) => n.lauf(F, { anon: true, ...sofort });
+  const warten = async (n) => { const a = await n.lauf(F, { anon: true, ...sofort }); await pause(60); return a; };
   {
     const n = netz();
     await warten(n);
@@ -598,7 +598,7 @@ for (const [aktion, schalter] of [['link_anfordern', 'linkTreffer'], ['formular_
     await n.lauf({ aktion: 'kuendigen' });
     pruefe('P6: angemeldete Kuendigung bekommt nie einen Ruecknahme-Link', n.s.zumEnde && !n.s.ruecknahme && !n.mails().some((m) => m.text.includes('kuendigung-zuruecknehmen')));
     const z = netz();
-    await z.lauf({ ...F, zeitpunkt: new Date(T0 + 400 * TAG_MS).toISOString().slice(0, 10) }, { anon: true, ...sofort });
+    await z.lauf({ ...F, zeitpunkt: new Date(T0 + 400 * TAG_MS).toISOString().slice(0, 10) }, { anon: true, ...sofort }); await pause(60);
     pruefe('P6: spaeter Wunschtag bleibt Handpruefung ohne Link', stripePosts(z).length === 0 && !z.s.ruecknahme);
   }
   {

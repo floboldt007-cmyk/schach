@@ -1107,6 +1107,12 @@ Erst einrichten, wenn das Abo aus dem Abschnitt oben läuft. Reihenfolge:
    ein Fremder kann mit dem Formular diese Bremse auslösen, die Handprüfung ist dann der Weg; nicht lesbare Abos, nicht bestätigte Kündigungen und Wunschtage nach dem Periodenende stehen als `fehlgeschlagen`)
    mindestens täglich nachsehen: `select * from public.abo_vorgaenge where stand in ('eingegangen', 'fehlgeschlagen',
    'ohne_vertrag') order by erstellt_am;`
+   **Kündigung ohne Anmeldung (P6, entschieden 02.12.2026, rechtlich ungeprüft):** wirkt zum Ende der bezahlten Zeit. Die Mail
+   ans Konto trägt „Das war ich nicht, rückgängig machen“ (Tabelle `abo_ruecknahmen`, nur Hash, einmal, höchstens 14 Tage und bis
+   zum Periodenende; die Seite nimmt erst per Knopf zurück). Gibt es zum Abo irgendeine spätere Erklärung oder einen anderen
+   Stand bei Stripe, tut der Link nichts (`ruecknahme_neuer`), dann prüft Flo von Hand. `stand = 'zurueckgenommen'`: 24 Stunden lang
+   kündigt das Formular dieses Abo nicht automatisch, neue Anträge kommen in die Handprüfung. Steht im Protokoll
+   `ruecknahme_neuer … handpruefung`, kam eine Kündigung genau dazwischen und ließ sich nicht wieder setzen: bei Stripe kündigen.
 6. **Bereitstellen:** `npx supabase functions deploy abo-beenden --no-verify-jwt` (die Function prüft die Anmeldung
    selbst, weil der Link-Weg ohne Anmeldung funktionieren muss).
 7. **Im Testmodus ausprobieren:** Testabo abschließen, „Vertrag widerrufen“ (Erstattung im Stripe-Dashboard sichtbar,

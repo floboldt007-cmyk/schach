@@ -11,6 +11,8 @@
 //                   raus. In der Datenbank steht nur der SHA-256 des Tokens (abo-beenden-schema.sql), dort auch die
 //                   Begrenzung auf 3 Links je Adresse und Stunde.
 //   link_kuendigen  OHNE Anmeldung, { token }. Wie kuendigen, die Identitaet belegt der Link aus der Mail.
+//   formular_zuruecknehmen  OHNE Anmeldung, { token } aus der Bestaetigungsmail einer Formular-Kuendigung ("Das war ich
+//                   nicht"). Nimmt nur genau diese Kuendigung zurueck (nimmZurueck), einmalig, hoechstens 14 Tage.
 // kuendigen und link_kuendigen nehmen seit T-068 (§ 312k Abs. 2) freiwillig { art, grund, name, zeitpunkt, email }:
 //   art 'ordentlich' (Vorgabe) | 'ausserordentlich', grund (bis 500 Zeichen), name (bis 200), zeitpunkt 'naechster'
 //   (Vorgabe, fruehestmoeglich) | 'JJJJ-MM-TT', email = weitere Adresse fuer die Bestaetigung (die Kontoadresse bekommt
@@ -27,6 +29,7 @@
 //       handpruefung: bei Stripe liegt schon etwas, Flo prueft, erstattet_cent null)
 //   200 link_anfordern { ok: true }
 //   204 OPTIONS  400/413 'eingabe'  401 'anmeldung'  405 'methode'  409 'kein_abo' | 'frist_vorbei'
+//   200 formular_zuruecknehmen { art: 'ruecknahme' }  409 'ruecknahme_neuer'  410 'ruecknahme_ungueltig' | 'ruecknahme_zu_spaet'
 //   410 'link_ungueltig'  502 'stripe'  503 'nicht_eingerichtet' | 'server' | 'stripe'
 // Die Antwort enthaelt nie Schluessel, Nutzer-ID, Stripe-Kennungen oder E-Mail.
 
@@ -47,7 +50,7 @@ export const ZAHL_FENSTER_MS = 10 * 60 * 1000;
 export const MAX_SEITEN = 20;
 // Codex #351: Mindestdauer der Antworten ohne Anmeldung, wenn die Laufzeit keine Hintergrund-Ausfuehrung bietet
 export const MIN_DAUER_MS = 2500;
-export const AKTIONEN = Object.freeze(['kuendigen', 'widerrufen', 'link_anfordern', 'link_kuendigen', 'formular_kuendigen']);
+export const AKTIONEN = Object.freeze(['kuendigen', 'widerrufen', 'link_anfordern', 'link_kuendigen', 'formular_kuendigen', 'formular_zuruecknehmen']);
 
 const MUSTER = Object.freeze({
   uuid: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
@@ -65,6 +68,9 @@ const TEXTE = Object.freeze({
   kein_abo: { de: 'Zu diesem Konto läuft kein Abo.', en: 'There is no subscription for this account.' },
   frist_vorbei: { de: 'Die Widerrufsfrist von 14 Tagen ist vorbei. Du kannst das Abo kündigen.', en: 'The 14-day withdrawal period has ended. You can cancel the subscription.' },
   link_ungueltig: { de: 'Der Link ist abgelaufen oder schon benutzt. Fordere bitte einen neuen an.', en: 'This link has expired or was already used. Please request a new one.' },
+  ruecknahme_ungueltig: { de: 'Der Link ist abgelaufen oder schon benutzt. Schreib uns bitte an die Adresse im Impressum.', en: 'This link has expired or was already used. Please write to the address in the legal notice.' },
+  ruecknahme_zu_spaet: { de: 'Das Abo ist schon beendet, die Kündigung lässt sich nicht mehr zurücknehmen. Du kannst ein neues Abo abschließen.', en: 'The subscription has already ended, so the cancellation can no longer be withdrawn. You can start a new subscription.' },
+  ruecknahme_neuer: { de: 'Zu diesem Abo gibt es eine neuere Erklärung oder einen neuen Stand. Wir haben nichts geändert. Schreib uns bitte an die Adresse im Impressum.', en: 'There is a newer statement or state for this subscription. We have not changed anything. Please write to the address in the legal notice.' },
   nicht_eingerichtet: { de: 'Kündigen ist gerade nicht eingerichtet. Schreib uns bitte an die Adresse im Impressum.', en: 'Cancelling is not set up right now. Please write to the address in the legal notice.' },
   stripe: { de: 'Stripe ist gerade nicht erreichbar. Versuch es bitte gleich noch einmal.', en: 'Stripe is not available right now. Please try again shortly.' },
   server: { de: 'Der Server ist gerade nicht erreichbar.', en: 'The server is not available right now.' },
@@ -281,7 +287,8 @@ export function erklaerungText({ art, grund, name, tag, eingang, wirksam, pruefu
 }
 
 // offen: nur eingegangen, Flo fuehrt von Hand aus (dann nichts versprechen)
-function mailKuendigung({ erklaerung, offen = false }) {
+// zurueck: Link "Das war ich nicht" (nur Formular ohne Anmeldung, P6)
+function mailKuendigung({ erklaerung, offen = false, zurueck = null }) {
   return {
     betreff: 'Bestätigung deiner Kündigung: Crownmate Premium',
     text: [
@@ -293,6 +300,7 @@ function mailKuendigung({ erklaerung, offen = false }) {
       '',
       offen ? 'Wir bearbeiten sie von Hand und melden uns bei dir.' : 'Bis dahin kannst du Premium weiter nutzen, danach wird nichts mehr abgebucht.',
       'Das Spiel selbst bleibt für dich gratis.',
+      ...(zurueck ? ['', `Das war ich nicht, rückgängig machen: ${zurueck}`, 'Der Link gilt einmal, bis zum Ende der bezahlten Zeit und höchstens 14 Tage. Er öffnet eine Seite, erst der Knopf dort nimmt die Kündigung zurück.'] : []),
       '',
       'Crownmate',
     ].join('\n'),
@@ -336,6 +344,78 @@ async function zweitMailsHeute(holen, basis, schluessel, uid, t) {
   } catch (e) {
     return Infinity;
   }
+}
+
+// P6 (Flo, 02.12.2026): Wer ohne Anmeldung fuer eine fremde Adresse kuendigt, soll dem Konto nicht schaden. Die Mail ans
+// Konto traegt darum einen Link. Gespeichert wird nur der Hash, dazu der Stand bei Stripe nach unserer Kuendigung (Ende und
+// canceled_at): stimmt er spaeter nicht mehr, hat jemand anders neu gekuendigt, und der Link tut nichts. -> Adresse | null
+async function ruecknahmeLink(k, vorgang, sub, vorher) {
+  const rueckkehr = rueckkehrAus(k.umgebung.ABO_RUECKKEHR);
+  const ende = Number(sub.cancel_at) || periode(sub).ende;
+  const gesetzt = Number(sub.canceled_at);
+  if (!rueckkehr || !ende || !gesetzt) { k.log('abo-beenden ruecknahme_ohne_link'); return null; }
+  const token = neuesToken(k.zufall);
+  const r = await rpc(k.f, k.basis, k.dienst, 'abo_ruecknahme_anlegen', { p_hash: await sha256hex(token), p_vorgang: vorgang, p_ende: ende, p_gesetzt: gesetzt, p_vorher: vorher });
+  if (!r.ok || r.wert !== true) { k.log('abo-beenden ruecknahme_ohne_link'); return null; }
+  return `${rueckkehr}#kuendigung-zuruecknehmen=${token}`;
+}
+
+// Nimmt genau die Kuendigung dieses Vorgangs zurueck. Jede spaetere Erklaerung zu diesem Abo (egal auf welchem Weg) und
+// jeder fremde Stand bei Stripe sperren. Stripe hat keine Bedingung am POST: kommt genau dazwischen eine neue Erklaerung,
+// meldet abo_ruecknahme_abschliessen false (sie ist VOR ihrem Stripe-Aufruf gespeichert), dann wird wieder gekuendigt.
+async function nimmZurueck(k, token) {
+  const { f, basis, dienst, rk, t, log } = k;
+  const p_hash = await sha256hex(token);
+  const r = await rpc(f, basis, dienst, 'abo_ruecknahme_greifen', { p_hash });
+  const z = r.ok && Array.isArray(r.wert) ? r.wert[0] : null;
+  if (!z) return fehler(503, 'server');
+  if (z.grund === 'ungueltig' || z.grund === 'benutzt') return fehler(410, 'ruecknahme_ungueltig');
+  if (z.grund === 'zu_spaet') return fehler(410, 'ruecknahme_zu_spaet');
+  if (z.grund === 'neuer') return fehler(409, 'ruecknahme_neuer');
+  const uid = typeof z.user_id === 'string' && MUSTER.uuid.test(z.user_id) ? z.user_id.toLowerCase() : null;
+  const ende = Number(z.ende);
+  const vorher = Number(z.vorher) || null;
+  if (z.grund !== 'ok' || !uid || !MUSTER.sub.test(String(z.abo_id || '')) || !(ende > 0)) return fehler(503, 'server');
+  if (t >= ende * 1000) return fehler(410, 'ruecknahme_zu_spaet');
+  const a = await aboZeile(f, basis, dienst, uid);
+  if (!a.ok) return fehler(503, 'server');
+  if (!a.zeile || a.zeile.abo !== z.abo_id) return fehler(409, 'ruecknahme_neuer');
+  const pfad = `/subscriptions/${z.abo_id}`;
+  const lies = async () => {
+    const g = await stripe(f, 'GET', pfad, null, rk);
+    if (!g.ok) return { fehler: g.status === 404 ? fehler(410, 'ruecknahme_zu_spaet') : fehler(503, 'stripe') };
+    const d = g.daten || {};
+    if (d.customer !== a.zeile.kunde) return { fehler: fehler(409, 'ruecknahme_neuer') };
+    if (['canceled', 'incomplete_expired'].includes(d.status)) return { fehler: fehler(410, 'ruecknahme_zu_spaet') };
+    return { zum: Number(d.cancel_at) || (d.cancel_at_period_end ? periode(d).ende : null), gesetzt: Number(d.canceled_at) };
+  };
+  const setze = async (p, schluessel) => {
+    let s = await stripe(f, 'POST', pfad, p, rk, schluessel);
+    if (!s.ok && s.wiederholen) s = await stripe(f, 'POST', pfad, p, rk, schluessel);
+    return s.ok;
+  };
+  const jetzt = await lies();
+  if (jetzt.fehler) return jetzt.fehler;
+  // Steht der Zielstand schon (Antwort eines frueheren Versuchs verloren), nur noch abschliessen
+  if (jetzt.zum !== vorher) {
+    if (jetzt.zum !== ende || jetzt.gesetzt !== Number(z.gesetzt)) return fehler(409, 'ruecknahme_neuer');
+    const p = new URLSearchParams();
+    if (vorher) p.append('cancel_at', String(vorher)); else p.append('cancel_at_period_end', 'false');
+    if (!(await setze(p, `crownmate-ruecknahme-v${Number(z.vorgang)}`))) { log('abo-beenden ruecknahme_stripe'); return fehler(503, 'stripe'); }
+    const danach = await lies();
+    if (danach.fehler || danach.zum !== vorher) { log('abo-beenden ruecknahme_nicht_bestaetigt'); return danach.fehler || fehler(503, 'stripe'); }
+  }
+  const fertig = await rpc(f, basis, dienst, 'abo_ruecknahme_abschliessen', { p_hash });
+  if (!fertig.ok) { log('abo-beenden ruecknahme_abschluss_fehlt'); return fehler(503, 'server'); }
+  if (fertig.wert !== true) {
+    const p = new URLSearchParams();
+    p.append('cancel_at_period_end', 'true');
+    const ok = await setze(p, `crownmate-ruecknahme-wieder-v${Number(z.vorgang)}`);
+    log(`abo-beenden ruecknahme_neuer vorgang=${Number(z.vorgang)} wieder=${ok}${ok ? '' : ' handpruefung'}`);
+    return fehler(409, 'ruecknahme_neuer');
+  }
+  log(`abo-beenden ruecknahme vorgang=${Number(z.vorgang)}`);
+  return antwort(200, { art: 'ruecknahme' });
 }
 
 // Kuendigung ausfuehren. vorgang: die Erklaerung steht schon in abo_vorgaenge (Formular, abo_formular_eingang), sonst
@@ -395,9 +475,11 @@ async function kuendige(k, { uid, email, weg, eingabe, vorgang = null, mailFrei 
   };
 
   let d = null;
+  let vorher = null;
   if (weg === 'formular') {
     const ende = periode(sub).ende;
     const bisher = Number(sub.cancel_at) || (sub.cancel_at_period_end ? ende : null);
+    vorher = bisher;
     const neu = spaeter ? Number(p.get('cancel_at')) : ende;
     if (!sub.cancel_at_period_end && bisher && !neu) return { status: 0, hand: true }; // W9: nicht vergleichbar
     if (sub.cancel_at_period_end || (bisher && !(neu < bisher))) { d = { ...sub, cancel_at: bisher }; log('abo-beenden formular schon_gekuendigt'); }
@@ -448,7 +530,9 @@ async function kuendige(k, { uid, email, weg, eingabe, vorgang = null, mailFrei 
   if (!mailFrei) log('abo-beenden mail_gebremst');
   if (an.length && mailFrei) {
     const m = mailKuendigung({ erklaerung });
-    const mZweit = mailKuendigung({ erklaerung: ohneLinks(erklaerung) });
+    // Nur wenn DIESER Vorgang die Kuendigung gesetzt hat (nicht schon_gekuendigt) und sie noch laeuft
+    const zurueck = weg === 'formular' && !gelesen && d.status !== 'canceled' ? await ruecknahmeLink(k, id, d, vorher) : null;
+    const mZweit = mailKuendigung({ erklaerung: ohneLinks(erklaerung), zurueck });
     for (const [i, adresse] of an.entries()) {
       // P6 (#354): Das Formular kann jeder fuer eine fremde Adresse abschicken, sein Freitext geht darum ohne Links in
       // die Mail. Auf der Seite und in abo_vorgaenge steht die Erklaerung woertlich.
@@ -772,6 +856,8 @@ export async function verarbeite({ methode, koerper, autorisierung } = {}, umgeb
   try { d = JSON.parse(koerper); } catch (e) { return fehler(400, 'eingabe'); }
   if (!d || typeof d !== 'object' || Array.isArray(d) || !AKTIONEN.includes(d.aktion)) return fehler(400, 'eingabe');
 
+  if (d.aktion === 'formular_zuruecknehmen' && !(typeof d.token === 'string' && MUSTER.token.test(d.token))) return fehler(400, 'eingabe');
+
   const basis = String(umgebung.SUPABASE_URL || '').replace(/\/+$/, '');
   const dienst = umgebung.SUPABASE_SERVICE_ROLE_KEY;
   const oeffentlich = umgebung.SUPABASE_ANON_KEY || dienst;
@@ -783,7 +869,7 @@ export async function verarbeite({ methode, koerper, autorisierung } = {}, umgeb
   }
   const f = holen || globalThis.fetch;
   const t = Number.isFinite(jetzt) ? jetzt : Date.now();
-  const k = { f, basis, dienst, rk, t, log, umgebung };
+  const k = { f, basis, dienst, rk, t, log, umgebung, zufall };
 
   if (d.aktion === 'link_anfordern') {
     const email = typeof d.email === 'string' ? d.email.trim() : '';
@@ -858,6 +944,8 @@ export async function verarbeite({ methode, koerper, autorisierung } = {}, umgeb
     });
     return antwort(200, { art: 'kuendigung', eingang: new Date(t).toISOString(), erklaerung });
   }
+
+  if (d.aktion === 'formular_zuruecknehmen') return nimmZurueck(k, d.token);
 
   if (d.aktion === 'link_kuendigen') {
     const token = typeof d.token === 'string' ? d.token.trim().toLowerCase() : '';

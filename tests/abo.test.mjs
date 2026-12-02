@@ -930,6 +930,27 @@ async function browserTeil(browser) {
     await kontext.close();
   }
 
+  // ---------- P6: "Das war ich nicht" - Oeffnen nimmt nichts zurueck, erst der Knopf ----------
+  gruppe = 'Kuendigung zuruecknehmen';
+  {
+    const tok = 'b'.repeat(64);
+    const { kontext, seite, fehler, anfragen, srv } = await neueSeite(browser, { konto: false, server: { produkt: [PRODUKT] } });
+    srv.beenden = { art: 'ruecknahme' };
+    const posts = () => anfragen.filter((a) => a.url.includes('/functions/v1/abo-beenden')).map((a) => { try { return JSON.parse(a.daten); } catch (e) { return null; } });
+    await seite.goto(BASIS + '#kuendigung-zuruecknehmen=' + tok);
+    await seite.waitForSelector('.beenden-karte[data-modus="ruecknahme"]', { timeout: 15000 });
+    await seite.waitForTimeout(400);
+    pruefe('Oeffnen des Links schickt nichts ab, kein Kuendigungsformular', posts().length === 0 && await seite.locator('.beenden-formular').count() === 0);
+    await seite.click('.beenden-knoepfe [data-beenden="los"]');
+    await seite.waitForFunction(() => !document.querySelector('.beenden-knoepfe [data-beenden="los"]'), null, { timeout: 5000 }).catch(() => {});
+    const g = posts();
+    pruefe('Knopf schickt genau die Ruecknahme mit Kennung', g.length === 1 && g[0].aktion === 'formular_zuruecknehmen' && g[0].token === tok && Object.keys(g[0]).length === 2, g);
+    pruefe('Erfolg steht da, kein zweiter Versuch moeglich, nichts von gekuendigt', /zurückgenommen|withdrawn/.test(await seite.locator('.beenden-stand').innerText())
+      && !/Gekündigt am|Cancelled on/.test(await seite.locator('.beenden-stand').innerText()));
+    pruefe('keine Fehler', fehler.length === 0, fehler);
+    await kontext.close();
+  }
+
   // ---------- § 312k: Kuendigen ohne Anmeldung per Link, gleiche Angaben (T-068) ----------
   gruppe = 'Kuendigen per Link';
   {
