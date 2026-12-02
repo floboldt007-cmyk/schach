@@ -361,6 +361,32 @@ reset role;`);
     pruefe('Bausteine: Kasse merken, Erstattung vormerken, Kuendigung vor Stripe sichern, Formular mit Bremse; Nutzer kommen an nichts davon',
       r.ok, r.info);
   }
+  {
+    // Die bisherigen RLS-Tests laufen auch MIT der Folge-Datei (Kaper-Fall, Erstattung, Rueckbuchung, Links)
+    const a = await lauf(db, lies('supabase/abo-rls-test.sql'));
+    const b = await lauf(db, lies('supabase/abo-beenden-rls-test.sql'));
+    pruefe('mit abo-codex334-schema.sql: abo-rls-test.sql und abo-beenden-rls-test.sql weiter erfolgreich',
+      !a.fehler && a.letzte.includes('Abo-RLS-Test erfolgreich') && !b.fehler && b.letzte.includes('Abo-Beenden-RLS-Test erfolgreich'),
+      a.fehler || b.fehler || a.letzte + ' / ' + b.letzte);
+  }
+  {
+    // Rueckweg: zurueck-Datei, dann abo-schema.sql und abo-beenden-schema.sql erneut -> alter Stand, alte Tests gruen;
+    // danach laesst sich die Folge-Datei wieder einspielen
+    const z = await lauf(db, lies('supabase/abo-codex334-zurueck.sql'));
+    const s1 = await lauf(db, lies('supabase/abo-schema.sql'));
+    const s2 = await lauf(db, lies('supabase/abo-beenden-schema.sql'));
+    const weg = await lauf(db, "select to_regclass('public.abo_kassen') is null and to_regclass('public.abo_erstattungen') is null"
+      + " and to_regprocedure('public.abo_formular_eingang(text, text, text, text, date, text)') is null"
+      + " and not exists (select 1 from information_schema.columns where table_name = 'abos' and column_name in ('offene_streite', 'zahlung_zurueck_am', 'letzte_zahlung_am'))"
+      + " and position('offene_streite' in pg_get_functiondef('public.abo_wende_an(uuid, text, timestamptz, text, text, timestamptz, text)'::regprocedure)) = 0 as ok;");
+    const t1 = await lauf(db, lies('supabase/abo-rls-test.sql'));
+    const t2 = await lauf(db, lies('supabase/abo-beenden-rls-test.sql'));
+    const neu = await lauf(db, lies('supabase/abo-codex334-schema.sql'));
+    pruefe('Rueckweg codex334: zurueck + abo-schema + abo-beenden erneut -> neue Teile weg, alte Funktionen zurueck, alte Tests gruen, erneut einspielbar',
+      !z.fehler && !s1.fehler && !s2.fehler && weg.letzte === '{"ok":true}' && !t1.fehler && t1.letzte.includes('erfolgreich')
+      && !t2.fehler && t2.letzte.includes('erfolgreich') && !neu.fehler,
+      z.fehler || s1.fehler || s2.fehler || weg.fehler || weg.letzte || t1.fehler || t2.fehler || neu.fehler);
+  }
 }
 
 {

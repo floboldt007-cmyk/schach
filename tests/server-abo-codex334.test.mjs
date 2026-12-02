@@ -89,6 +89,7 @@ function stripeNetz(extra = {}) {
   const aufrufe = [];
   const f = async (url, opt = {}) => {
     aufrufe.push({ url, ...opt });
+    if (extra[url]) return extra[url](opt);
     if (url === 'https://api.stripe.com/v1/invoice_payments?payment%5Btype%5D=payment_intent&payment%5Bpayment_intent%5D=pi_Alt1&limit=1')
       return antwortVon(200, { data: [{ id: 'inpay_1', invoice: 'in_Alt1', payment: { type: 'payment_intent', payment_intent: 'pi_Alt1' } }] });
     if (url === 'https://api.stripe.com/v1/invoice_payments?payment%5Btype%5D=payment_intent&payment%5Bpayment_intent%5D=pi_Neu1&limit=1')
@@ -97,7 +98,6 @@ function stripeNetz(extra = {}) {
       return antwortVon(200, { data: [] });
     if (url === 'https://api.stripe.com/v1/invoices/in_Alt1') return antwortVon(200, RECHNUNG_ALT);
     if (url === 'https://api.stripe.com/v1/invoices/in_Neu1') return antwortVon(200, { ...RECHNUNG_ALT, id: 'in_Neu1', parent: { subscription_details: { subscription: 'sub_Neu1' } } });
-    if (extra[url]) return extra[url](opt);
     if (url.startsWith(`${BASIS}/rest/v1/rpc/abo_stripe_ereignis`)) return antwortVon(200, 'neu');
     return antwortVon(404, {});
   };

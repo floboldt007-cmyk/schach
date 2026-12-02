@@ -36,7 +36,8 @@ const ENDE_S = START_S + 30 * 86400;
 const ZEILE = [{ status: 'aktiv', abo_id: 'sub_Probe1', kunde_id: 'cus_Probe1', quelle: 'stripe', gueltig_bis: new Date((START_S + 30 * 86400) * 1000).toISOString() }];
 const SUB = { id: 'sub_Probe1', customer: 'cus_Probe1', status: 'active', start_date: START_S,
   items: { data: [{ current_period_start: START_S, current_period_end: ENDE_S }] } };
-const CHARGE = { id: 'ch_Probe1', paid: true, status: 'succeeded', refunded: false, amount: 3000, amount_refunded: 0, created: START_S + 5 };
+const CHARGE = { id: 'ch_Probe1', paid: true, status: 'succeeded', refunded: false, amount: 3000, amount_refunded: 0, created: START_S + 5,
+  invoice: 'in_Probe1' }; // Abo der Zahlung steht in der Rechnung (Codex #334 Befund 3)
 
 function netz(o = {}) {
   const s = { user: { id: UID, email: MAIL, email_confirmed_at: '2026-01-01T00:00:00Z' }, userStatus: 200, abo: ZEILE,
@@ -64,6 +65,7 @@ function netz(o = {}) {
     }
     if (url.startsWith('https://api.stripe.com/v1/charges?')) return antwort(s.charges.status, s.charges.daten);
     if (url === 'https://api.stripe.com/v1/refunds') return antwort(s.erstattung.status, s.erstattung.daten);
+    if (url === 'https://api.stripe.com/v1/invoices/in_Probe1') return antwort(200, { id: 'in_Probe1', parent: { subscription_details: { subscription: 'sub_Probe1' } } });
     return antwort(404, {});
   };
   return { f, aufrufe, s };

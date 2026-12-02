@@ -214,6 +214,17 @@ export async function verarbeite({ methode, koerper, autorisierung } = {}, umgeb
   if (!bisher.ok) return fehler(503, 'server');
   if (bisher.laeuft) return fehler(409, 'kauf_laeuft');
 
+  // Codex #334 Befund 1: Eine noch offene Bezahlseite dieses Kontos wiederverwenden. Sonst bekaeme ein zweiter Klick im
+  // naechsten 10-Minuten-Fenster (anderer Idempotency-Key) eine zweite Seite, und wer beide bezahlt, hat zwei Abos.
+  // Ohne abo-codex334-schema.sql (Funktion fehlt) verkauft die Kasse nicht: lieber kein Kauf als ein Doppelabo.
+  const offen = await rpc(f, basis, dienst, 'abo_kasse_offen', { p_user: uid });
+  if (!offen.ok) { log('abo-kasse kasse_offen_fehlt'); return fehler(503, 'server'); }
+  const alte = Array.isArray(offen.wert) ? offen.wert[0] : null;
+  if (alte && typeof alte.kassen_url === 'string' && MUSTER.kasse.test(alte.kassen_url)) {
+    log('abo-kasse offene_seite ' + art);
+    return antwort(200, { kassen_url: alte.kassen_url });
+  }
+
   const fensterBeginn = Math.floor(t / FENSTER_MS) * FENSTER_MS;
   const ablauf = Math.floor((fensterBeginn + GUELTIG_MS) / 1000);
   const parameter = kassenParameter({ uid, preis, kunde: bisher.kunde, email, rueckkehr, ablauf });
@@ -230,6 +241,17 @@ export async function verarbeite({ methode, koerper, autorisierung } = {}, umgeb
     if (!id || !url) {
       log('abo-kasse stripe_antwort');
       return fehler(503, 'stripe');
+    }
+    // Merken. Hat ein gleichzeitiger zweiter Aufruf schon eine Seite gemerkt, gilt die: die eigene wird bei Stripe
+    // beendet (danach nicht mehr bezahlbar). Laesst sich nichts merken, wird die eigene ebenfalls beendet.
+    const gemerkt = await rpc(f, basis, dienst, 'abo_kasse_merken',
+      { p_user: uid, p_sitzung: id, p_url: url, p_ablauf: new Date(ablauf * 1000).toISOString() });
+    const gilt = gemerkt.ok && typeof gemerkt.wert === 'string' && MUSTER.kasse.test(gemerkt.wert) ? gemerkt.wert : null;
+    if (gilt !== url) {
+      const weg = await stripeAufruf(f, `/checkout/sessions/${id}/expire`, new URLSearchParams(), umgebung.ABO_STRIPE_RK, `crownmate-abo-ende-${id}`);
+      log(`abo-kasse ${gilt ? 'zweite_seite_beendet' : 'merken_fehlt'} ${weg.ok ? 'ok' : (weg.status || 'netz')}`);
+      if (!gilt) return fehler(503, 'server');
+      return antwort(200, { kassen_url: gilt });
     }
     log('abo-kasse ok ' + art);
     return antwort(200, { kassen_url: url });

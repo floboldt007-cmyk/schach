@@ -211,10 +211,11 @@ const abo = (o = {}) => ({ id: 'sub_Probe1', object: 'subscription', customer: '
   pruefe('Rueckbuchung offen, gewonnen und verloren werden getrennt abgebildet', offen.daten.status === 'strittig'
     && gewonnen.daten.status === 'wiederherstellen' && verloren.daten.status === 'abgelaufen'
     && [offen, gewonnen, verloren].every((x) => x.daten.abo_id === 'sub_Probe1'));
-  // Vorher: ohne Abo-ID 'kein_abo'. Das traf JEDES echte Ereignis (Kaltreview #334): jetzt ordnet der Kunde zu
+  // Kaltreview #334 (29.11.): echte Ereignisse tragen keine Abo-ID. Die Zuordnung NUR ueber den Kunden war aber falsch
+  // (Codex #334 Befund 2: die Erstattung eines alten Abos nahm dem neuen Premium). auswerten() allein verbucht daher
+  // nichts ohne Abo-ID; verarbeite() laedt das Abo ueber die Rechnung nach (unten, Abschnitt "Ereignisse in der Form").
   const ohneAbo = auswerten(ereignis('charge.dispute.created', { id: 'dp_2', object: 'dispute', charge: charge({ metadata: {} }) }));
-  pruefe('Rueckbuchung ohne Abo-ID: ueber den Kunden zugeordnet (abo_id leer)', ohneAbo.daten && ohneAbo.daten.status === 'strittig'
-    && ohneAbo.daten.kunde_id === 'cus_Probe1' && ohneAbo.daten.abo_id === null, ohneAbo);
+  pruefe('Rueckbuchung ohne Abo-ID: auswerten() allein ordnet nicht nur ueber den Kunden zu (kein_abo)', ohneAbo.ignoriert === 'kein_abo', ohneAbo);
   pruefe('fremder oder ungueltiger Kunde wird abgelehnt', auswerten(ereignis('charge.refunded', charge({ customer: 'cus fremd' }))).ignoriert === 'kein_kunde');
 }
 pruefe('kaputte Ereignisse -> ignoriert',
@@ -352,11 +353,11 @@ const json = (r) => JSON.parse(r.koerper);
 {
   const roh = (o = {}) => ({ id: 'ch_Roh1', object: 'charge', amount: 399, amount_refunded: 399, refunded: true,
     customer: 'cus_Probe1', payment_intent: 'pi_Roh1', metadata: {}, ...o });
+  // Codex #334 Befund 2: ohne Abo-ID verbucht auswerten() allein nichts; verarbeite() laedt das Abo nach (unten)
   const alt = auswerten(ereignis('charge.refunded', roh({ invoice: 'in_Roh1' })), ['price_Trainer1']);
   const neu = auswerten(ereignis('charge.refunded', roh()), ['price_Trainer1']);
-  pruefe('Befund 3 echt: volle Erstattung (alte API, invoice als ID) nimmt Premium', alt.daten && alt.daten.status === 'abgelaufen'
-    && alt.daten.kunde_id === 'cus_Probe1' && alt.daten.abo_id === null, alt);
-  pruefe('Befund 3 echt: volle Erstattung (API basil, ohne invoice) nimmt Premium', neu.daten && neu.daten.status === 'abgelaufen', neu);
+  pruefe('Befund 3 echt: volle Erstattung ohne Abo-ID (alte API und basil) wartet in auswerten() auf das Nachladen (kein_abo)',
+    alt.ignoriert === 'kein_abo' && neu.ignoriert === 'kein_abo', { alt, neu });
   pruefe('Werkstatt-Einmalkauf (Gast, ohne customer): Erstattung beruehrt kein Abo',
     auswerten(ereignis('charge.refunded', roh({ customer: null })), ['price_Trainer1']).ignoriert === 'kein_kunde');
 
@@ -369,6 +370,11 @@ const json = (r) => JSON.parse(r.koerper);
       aufrufe.push({ url, ...opt });
       if (url.startsWith('https://api.stripe.com/')) {
         if (stripeAntwort instanceof Error) throw stripeAntwort;
+        // Abo der Zahlung (Codex #334 Befund 2): pi_Roh1 -> Rechnung in_Roh1 -> sub_Probe1
+        if (stripeAntwort.ok !== false && url.includes('/v1/invoice_payments?'))
+          return { ok: true, status: 200, async json() { return { data: [{ invoice: 'in_Roh1' }] }; } };
+        if (stripeAntwort.ok !== false && url === 'https://api.stripe.com/v1/invoices/in_Roh1')
+          return { ok: true, status: 200, async json() { return { id: 'in_Roh1', parent: { subscription_details: { subscription: 'sub_Probe1' } } }; } };
         return { ok: stripeAntwort.ok !== false, status: stripeAntwort.status || 200, async json() { return stripeAntwort.koerper; } };
       }
       return { ok: true, status: 200, async json() { return 'neu'; } };
@@ -383,7 +389,7 @@ const json = (r) => JSON.parse(r.koerper);
   const stripeRuf = offen.aufrufe.find((a) => a.url.startsWith('https://api.stripe.com/'));
   pruefe('Befund 3 echt: Rueckbuchung (Charge als ID) laedt die Charge mit dem Kassen-Schluessel und verbucht strittig',
     offen.r.status === 200 && offen.rpc.length === 1 && JSON.parse(offen.rpc[0].body).status === 'strittig'
-    && JSON.parse(offen.rpc[0].body).kunde_id === 'cus_Probe1' && stripeRuf && stripeRuf.url === 'https://api.stripe.com/v1/charges/ch_Roh1'
+    && JSON.parse(offen.rpc[0].body).kunde_id === 'cus_Probe1' && JSON.parse(offen.rpc[0].body).abo_id === 'sub_Probe1' && stripeRuf && stripeRuf.url === 'https://api.stripe.com/v1/charges/ch_Roh1'
     && stripeRuf.method === 'GET' && stripeRuf.headers.Authorization === 'Bearer rk_test_Probe1', { s: offen.r.status, k: offen.r.koerper });
   pruefe('Befund 3 echt: verlorene Rueckbuchung (Charge als ID) nimmt Premium',
     verloren.r.status === 200 && verloren.rpc.length === 1 && JSON.parse(verloren.rpc[0].body).status === 'abgelaufen', verloren.r);
@@ -399,8 +405,9 @@ const json = (r) => JSON.parse(r.koerper);
   pruefe('Rueckbuchung eines Gast-Kaufs (Werkstatt): ignoriert kein_kunde, keine Datenbank',
     gast.r.status === 200 && JSON.parse(gast.r.koerper).ignoriert === 'kein_kunde' && gast.rpc.length === 0, gast.r);
   const erst = await lauf(ereignis('charge.refunded', roh()), UMG, ok);
-  pruefe('Erstattung braucht keinen Stripe-Aufruf (customer steht in der Charge)',
-    erst.r.status === 200 && erst.rpc.length === 1 && !erst.aufrufe.some((a) => a.url.startsWith('https://api.stripe.com/')), erst.r);
+  pruefe('Erstattung ohne Abo-ID: Abo ueber invoice_payments und Rechnung nachgeladen (Codex #334 Befund 2), dann verbucht',
+    erst.r.status === 200 && erst.rpc.length === 1 && JSON.parse(erst.rpc[0].body).abo_id === 'sub_Probe1'
+    && erst.aufrufe.some((a) => a.url.includes('/v1/invoice_payments?')), erst.r);
 }
 
 // ---------------------------------------------------------------------------

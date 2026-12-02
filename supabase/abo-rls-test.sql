@@ -413,7 +413,11 @@ begin
   if r <> 'neu' or a.gueltig_bis <> t0 + interval '90 days' or a.kunde_id <> 'cus_B1' then
     raise exception 'FEHLER: echtes Ereignis von B kommt nach dem Kaper-Versuch nicht mehr an (%, %)', r, row_to_json(a);
   end if;
-  -- 12c. Derselbe Kunde schliesst waehrend der Laufzeit noch einmal ab (C: cus_C1 laeuft mit sub_C2): kein Konflikt
+  -- 12c. Derselbe Kunde schliesst nach seiner Kuendigung, waehrend der Restlaufzeit, noch einmal ab (C: cus_C1, sub_C2
+  -- gekuendigt): kein Konflikt. Laeuft das alte Abo UNGEKUENDIGT weiter, ist es ein Doppelabo und wird 'konflikt'
+  -- (Codex #334 Befund 1, abo-codex334-schema.sql, Fall in tests/server-abo-sql.test.mjs).
+  perform public.abo_stripe_ereignis('evt_k4b', 'customer.subscription.updated', t0 + interval '113 seconds', 'cus_C1', 'sub_C2',
+    null, 'gekuendigt', t0 + interval '30 days', 'monat');
   r := public.abo_stripe_ereignis('evt_k5', 'checkout.session.completed', t0 + interval '114 seconds', 'cus_C1', 'sub_C4',
     'c3333333-3333-4333-8333-333333333333', 'aktiv', t0 + interval '1 day', null);
   select * into a from public.abos where user_id = 'c3333333-3333-4333-8333-333333333333';
