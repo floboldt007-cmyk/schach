@@ -78,6 +78,9 @@ html[data-bewegung="aus"] .ss-ende-held { animation: none; }
 .vk-orden-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 700; }
 .vk-orden-stufe { font-size: 11px; color: var(--text-2); }
 .vk[data-ki] .vk-kopf { min-height: 100px; }
+/* Flo 02.12.2026 ("Banner zu gross, ueberlappt im Rahmen"): die drei KI-Banner tragen ihr Schild (198 von 1200) schon bei x 300.
+   Es ist breiter als das runde Bild und schaute heraus. Darum liegt es ganz links ausserhalb der Karte; das Zeichen KI steht am Namen. */
+.vk[data-ki]:not([data-groesse="streifen"]) { --banner-motiv: -40px; }
 
 /* Streifen in der Spielerleiste: kleines Banner, hoechstens so hoch wie der Name */
 .vk[data-groesse="streifen"] { display: inline-flex; align-items: center; gap: 6px; overflow: visible; border: 0; background: none; box-shadow: none; border-radius: 0; }

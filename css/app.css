@@ -208,7 +208,7 @@ html[data-koordinaten="aus"] .brett .koord { display: none; }
   border: 2px solid var(--bf, var(--linie-2));
   box-shadow: var(--s1);
   display: grid; place-items: center; color: inherit; font: inherit; }
-.avatar img { width: 84%; height: 84%; image-rendering: pixelated; -webkit-user-drag: none; user-select: none; }
+.avatar img { width: 84%; height: 84%; border-radius: 20%; image-rendering: pixelated; -webkit-user-drag: none; user-select: none; }
 .avatar.ich { background: var(--flo-grund); border-color: var(--flo-grund); color: #F3F1EC;
   font-family: var(--display); font-weight: var(--gw-titel); font-size: calc(var(--g) * .46); line-height: 1; }
 
