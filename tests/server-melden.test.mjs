@@ -169,6 +169,21 @@ pruefe('Aufraeumen loescht Meldungen ueber 6 Monate', weg === 1 &&
   Number(await wert(db, `select count(*) from public.meldungen where melder = '${B}'`)) === 0, weg);
 pruefe('frische Meldungen bleiben', Number(await wert(db, `select count(*) from public.meldungen where melder = '${A}'`).catch(() => 0)) === 6);
 
+// ---------- Auskunft an einen Gemeldeten (ANLEITUNG): genau die Abfrage, die Flo ausfuehrt ----------
+{
+  const anl = lies('supabase/ANLEITUNG.md');
+  const ab = anl.slice(anl.indexOf('**Auskunft an einen Gemeldeten'));
+  const sql = anl.includes('**Auskunft an einen Gemeldeten') ? (ab.match(/```sql\n([\s\S]*?)```/) || [])[1] || '' : '';
+  const db5 = await neueDb();
+  await db5.exec(`insert into public.meldungen (melder, gemeldet, grund, notiz, gemeldeter_name, partie, tag) values
+    ('${A}', '${B}', 'name', 'Text von A', 'bert_b', '0f8fad5b-d9cb-469f-a165-70867728950e', '2026-12-01'), ('${B}', '${A}', 'verhalten', 'Text von B', 'anna', null, '2026-12-01')`);
+  const frage = (mail) => db5.query(sql.replace('konto@beispiel.de', mail)).catch((e) => ({ rows: [{ fehler: e.message }] }));
+  const x = await frage(' B@x.invalid');
+  pruefe('Auskunft: nur die Meldung ueber diesen einen Gemeldeten', sql !== '' && x.rows.length === 1 && x.rows[0].notiz === 'Text von A', JSON.stringify(x.rows));
+  pruefe('Auskunft: ohne Melder, Partie und Kennung', sql !== '' && x.rows.length === 1 && Object.keys(x.rows[0]).sort().join() === 'am,gemeldeter_name,grund,notiz,stand', JSON.stringify(x.rows));
+  pruefe('Auskunft: unbekannte Adresse gibt nichts, die Abfrage aendert nichts', sql !== '' && (await frage('niemand@x.invalid')).rows.length === 0 && !/insert|update|delete/i.test(sql));
+}
+
 // ---------- Loeschen mit dem Konto ----------
 await db.exec(`delete from auth.users where id = '${B}'`);
 pruefe('Konto des Gemeldeten geloescht: seine Meldungen weg',
