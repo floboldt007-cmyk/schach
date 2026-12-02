@@ -56,8 +56,7 @@
       "pflicht": "jetzt"
     },
     "melden-schema.sql": {
-      "pflicht": "warnung",
-      "pflicht_ab": "Spieler melden (T-012 Teil B, R34) von Flo eingespielt; danach jetzt"
+      "pflicht": "jetzt"
     },
     "namen-filter-schema.sql": {
       "pflicht": "jetzt"
