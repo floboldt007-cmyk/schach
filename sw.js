@@ -7,8 +7,8 @@
 //   node tests/sw.test.mjs --aktualisieren   (zaehlt hoch und setzt STAND neu).
 // Die neue Version wartet, bis die App neu startet oder Flo im Hinweis "Neu laden" tippt
 // (Nachricht 'aktivieren', siehe js/app.js).
-const VERSION = 418;
-const STAND = 'b94e37524031';   // Pruefsumme ueber alle DATEIEN (tests/sw.test.mjs prueft sie)
+const VERSION = 419;
+const STAND = '75841c96ef06';   // Pruefsumme ueber alle DATEIEN (tests/sw.test.mjs prueft sie)
 const PRAEFIX = 'schach-arena-';
 const CACHE = PRAEFIX + 'v' + VERSION;
 const BASIS = new URL('./', self.location).pathname;   // z. B. /schach/
@@ -241,6 +241,11 @@ const DATEIEN = [
   'js/pakete/abo/index.js',
   'js/pakete/abo/trainer.js',
   'js/pakete/verwaltung/index.js',
+  'js/postfach.js',
+  'js/ui/postfach.js',
+  'js/pakete/postfach/index.js',
+  'js/pakete/postfach/texte.js',
+  'css/pakete/postfach.css',
   'js/coach-ki.js',
   'js/pakete/coach-ki/index.js',
   'js/schule.js',
@@ -905,7 +910,6 @@ const KERN = [
   'js/freigaben.js',
   'js/karte.js',
   'js/ui/visitenkarte.js',
-  'js/ui/premium-emblem.js',
   'css/visitenkarte.css',
   'js/pakete/sammlung/stufen.js',
   'js/pakete/sammlung/moment.js',
@@ -1072,6 +1076,10 @@ const KERN = [
   'js/abo.js',
   'js/verwaltung.js',
   'js/pakete/verwaltung/index.js',
+  'js/postfach.js',
+  'js/pakete/postfach/index.js',
+  'js/pakete/postfach/texte.js',
+  'css/pakete/postfach.css',
   'js/nachholen.js',
   'js/online.js',
   'js/serverzeit.js',
@@ -1103,6 +1111,7 @@ const KERN = [
   'js/ui/duell.js',
   'js/ui/einstellungen.js',
   'js/ui/gegner-profil.js',
+  'js/ui/premium-emblem.js',
   'js/ui/icons.js',
   'js/ui/partie.js',
   'js/ui/seite.js',

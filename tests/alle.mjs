@@ -115,6 +115,7 @@ const SUITEN = [
   { name: 'r19-mail-datenschutz', datei: 'r19-mail-datenschutz.test.mjs', args: [], was: 'Kontakt kontakt@crownmate.de überall, kein Entwurfs-Kasten, Löschliste mit Abo, Coach und Klassen der Leitung (DE/EN), Sprunglink Löschseite EN' },
   { name: 'datenschutz-karte', datei: 'datenschutz-karte.test.mjs', args: [], was: 'Datenschutz Visitenkarte: Online-Elo nur in gewerteten Partien, Erfinder/Pionier nur auf der eigenen Karte' },
   { name: 'datenschutz-verwaltung', datei: 'datenschutz-verwaltung.test.mjs', args: [], was: 'Datenschutz Verwaltung durch den Betreiber: Daten, Aenderungen, Protokoll, lit. b/f, Auskunft, Loeschung' },
+  { name: 'postfach-app', datei: 'postfach-app.test.mjs', args: [], was: 'Postfach-Oberflaeche (T-029): Umschlag, Abholen, Besitz, 404 unsichtbar, offline, Premium ohne Druck, 320 px, DE/EN' },
   { name: 'datenschutz-postfach', datei: 'datenschutz-postfach.test.mjs', args: [], was: 'Datenschutz Postfach: gespeicherte Felder, lit. b, Dauer, Auskunft, Loeschlisten (DE/EN)' },
   { name: 'datenschutz-paket2', datei: 'datenschutz-paket2.test.mjs', args: [], was: 'Datenschutz Paket 2: Weltrangliste, Seasons, Altersbestaetigung, Season-Schalter, Konto ab 13' },
   { name: 'partie-hoehe', datei: 'partie-hoehe.test.mjs', args: [], was: 'Bot-Partie ohne Seitenueberlauf und Sieg-Blatt ohne Innen-Scrollen, Brett nicht kleiner (7 Geraete, R7 B8/B10)' },

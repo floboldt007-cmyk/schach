@@ -135,8 +135,11 @@ const QUELLEN = [kaeufe];
 export function besitzQuelle(quelle) {
   if (quelle && typeof quelle.lies === 'function' && !QUELLEN.some((q) => q.name === quelle.name)) QUELLEN.push(quelle);
 }
+let ladung = 0;
 export async function ladeBesitz() {
   if (!sitzung()) return null;
+  // nur die zuletzt begonnene Ladung schreibt: eine aeltere (vor dem Abholen gestartet) naehme das Geschenk sonst wieder weg
+  const nr = ++ladung;
   try {
     const s = await aktiveSitzung();
     const uid = userId(s);
@@ -151,7 +154,7 @@ export async function ladeBesitz() {
       if (!ids.includes(id)) ids.push(id);
     }
     const jetzt = sitzung();
-    if (!jetzt || userId(jetzt) !== uid) return null;
+    if (!jetzt || userId(jetzt) !== uid || nr !== ladung) return null;
     const vorher = eigenerMerker();
     try { globalThis.localStorage.setItem(BESITZ_SCHLUESSEL, JSON.stringify({ konto: uid, ids })); } catch (e) { /* nur Komfort */ }
     // geaendert (neuer Kauf, abgeholtes Geschenk, erstattet): js/app.js wendet Brett und Figuren neu an und zeichnet neu

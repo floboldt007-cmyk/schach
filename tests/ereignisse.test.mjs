@@ -205,6 +205,8 @@ const ORT_TABELLE = {
   'sammlung:musik?': 'wahl',
   // Startseite "Als Naechstes" (Variante A, Flo 08.11.2026): Tagesziele unter den Wegen, Host js/ui/heim.js
   'heim:naechstes': 'dom',
+  // Knoepfe im Kopf der Startseite (Postfach, T-029), Host js/ui/heim.js
+  'heim:kopf': 'dom',
 };
 pruefe('ORTE: alle Orte der Tabelle (BAUPLAN 3.4) mit ihrer Art', JSON.stringify(Object.entries(ORTE).sort()) === JSON.stringify(Object.entries(ORT_TABELLE).sort()), ORTE);
 pruefe('ORTE: eingefroren', Object.isFrozen(ORTE));

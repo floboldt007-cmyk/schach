@@ -71,6 +71,8 @@ export const ORTE = Object.freeze({
   // Startseite "Als Naechstes" (Variante A, Flo 08.11.2026): Tagesziele als je eine Zeile unter den Wegen, Host
   // js/ui/heim.js. Kontext { app, tag, zeile({ symbol, titel, text, label, beiTipp, paket }) -> button.heim-zeile }
   'heim:naechstes': 'dom',
+  // eigene Knoepfe im Kopf der Startseite, vor Hell/Dunkel (Postfach, T-029), Host js/ui/heim.js, Kontext { app }
+  'heim:kopf': 'dom',
   'partie:gegner-leiste': 'dom',
   'partie:matt': 'aufruf',
   'ergebnis:abrechnung': 'dom',

@@ -711,6 +711,29 @@ im SQL Editor wie im Abschnitt darüber.
 **Rückweg:** `supabase/benutzername-bestaetigt-zurueck.sql`. Namen und Sperr-Fristen bleiben, nur der Haken ist weg.
 Danach gilt wieder der Stand der Sperr-Datei (erstes Setzen frei).
 
+## Postfach (Stand 02.12.2026, vorbereitet, noch nicht eingespielt)
+
+Spieler mit Benutzernamen bekommen einen Begrüßungsbrief mit dem Brett Sandstein und je Liga-Stufe höchstens einen
+Aufstiegsbrief (das Banner selbst kommt aus der Liga). Abholen geht genau einmal, entschieden vom Server. Käufe zeigt das
+Postfach nur zum Lesen aus `besitz`. **Ohne diese Datei** bleiben Umschlag und Zeile in der App unsichtbar, alles andere
+läuft wie bisher.
+
+1. Vorher müssen `schema.sql`, `daten-schema.sql` und die Liga-Dateien eingespielt sein; `abo-schema.sql` ist freiwillig
+   (ohne sie bleiben Premium-Briefe verschlossen). Die Voraussetzungen stehen im Kopf der Datei.
+2. Im **SQL Editor** den ganzen Inhalt von `supabase/postfach-schema.sql` ausführen. Die Datei darf mehrfach laufen.
+   Vorhandene Konten mit Benutzernamen bekommen den Begrüßungsbrief dabei nachträglich.
+3. `notify pgrst, 'reload schema';` ausführen.
+4. Prüfen: den Inhalt von `supabase/postfach-rls-test.sql` ausführen. Alles darin wird am Ende zurückgerollt.
+5. Auf der Webseite anmelden, Startseite öffnen: oben steht ein Umschlag mit der Zahl neuer Briefe, unter „Ich“ eine Zeile.
+6. Danach in `werkzeuge/rpc-pflicht.json` die Zeile `postfach-schema.sql` auf Pflicht stellen.
+
+Datenschutztext und App gehören in denselben Live-Gang wie das SQL. `meine_daten()` steht gleich in `daten-schema.sql`,
+`saison-schema.sql`, `weltrang-schema.sql` und `postfach-schema.sql`: keine ältere Fassung davon nachträglich einspielen,
+sonst fehlen die Briefe in der Datenauskunft.
+
+**Rückweg:** `supabase/postfach-zurueck.sql` (Kopf lesen). Danach ist das Postfach in der App wieder unsichtbar; ein
+abgeholtes Brett gilt beim nächsten Abgleich nicht mehr als Besitz.
+
 ## Google-Anmeldung einrichten
 
 Die App hat in der Konto-Gruppe den Knopf „Mit Google anmelden“. Er leitet zu Supabase
