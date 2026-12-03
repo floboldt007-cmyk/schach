@@ -129,7 +129,7 @@ import { kopfBretter, vorratName, eigenerSiegEffekt } from '../ausruestung.js';
 import { BOTS, botNachId, botZug, botSatz, staerkeFuerElo, ANLASS_NACH_ERGEBNIS } from '../bots.js';
 import { zugZufall } from '../tag.js';
 import {
-  bewerteZug, analysierePartie, klassifiziere, gewinnChance, sanDeutsch, sanAnzeige, materialBilanz, seitenGenauigkeit, warKnapp, coachKern,
+  bewerteZug, analysierePartie, klassifiziere, ungenauStill, gewinnChance, sanDeutsch, sanAnzeige, materialBilanz, seitenGenauigkeit, warKnapp, coachKern,
   analyseSchluessel, ANALYSE_KNOTEN, nimmVorab,
 } from '../review.js';
 import { eroeffnung, eroeffnungsAnzeige, eroeffnungVorbereiten } from '../openings.js';
@@ -323,6 +323,7 @@ export function zeige(root, params, app) {
     extra: (laufend && kopie(laufend.extra))
       || (typeof params?.kurs === 'string' && /^[a-z0-9-]{1,40}$/.test(params.kurs) ? { lernen: { kurs: params.kurs } } : {}),
     liveTrivial: [],   // je Ply: selbstverstaendlicher Zug (fuer die COMBO neutral)
+    liveStumm: [],     // je Ply: "ungenau" nur durch die Untergrenze, live nicht gemeldet (ungenauStill)
     maxSerie: 0,
     blasePrio: 0,
     chess: startFen ? new Chess(startFen) : new Chess(),
@@ -380,6 +381,7 @@ export function zeige(root, params, app) {
     }
     (laufend.liveKlassen || []).forEach((k, i) => { if (i < z.zuege.length && k) z.liveKlassen[i] = k; });
     (laufend.liveTrivial || []).forEach((t, i) => { if (i < z.zuege.length) z.liveTrivial[i] = t === true; });
+    (laufend.liveStumm || []).forEach((t, i) => { if (i < z.zuege.length) z.liveStumm[i] = t === true; });
   }
 
   // ---------- Hilfen fuer Plies ----------
@@ -391,6 +393,7 @@ export function zeige(root, params, app) {
     z.fens.push(m.after);
     z.liveKlassen.push(null);
     z.liveTrivial.push(false);
+    z.liveStumm.push(false);
     z.live.push(null);
     // R19 Uhr: beim Nachspielen einer fortgesetzten Partie gibt es die Uhr noch nicht (zeiten kommen aus dem Speicher);
     // 864000 Zehntel (24 h) ist die Obergrenze, die pruefeZeiten (js/storage.js) noch annimmt
@@ -803,8 +806,8 @@ export function zeige(root, params, app) {
       if (istFlo(i) && liveAn()) {
         const k = z.liveKlassen[i];
         const e = z.live[i];
-        if (k) sym = `<span class="z-sym k-${esc(k)}" title="${esc(KLASSEN_WORT[k])}">${symbolSvg(k)}<span class="sr">${esc(KLASSEN_NAME[k])}: </span></span>`;  // Vorlesen: Name ohne Satzzeichen (sonst "Solid.:")
-        else if (e && e.status === 'rechnet') sym = '<i class="z-wartet" aria-hidden="true"></i>';
+        if (k && !z.liveStumm[i]) sym = `<span class="z-sym k-${esc(k)}" title="${esc(KLASSEN_WORT[k])}">${symbolSvg(k)}<span class="sr">${esc(KLASSEN_NAME[k])}: </span></span>`;  // Vorlesen: Name ohne Satzzeichen (sonst "Solid.:")
+        else if (!k && e && e.status === 'rechnet') sym = '<i class="z-wartet" aria-hidden="true"></i>';
       }
       // .angesehen setzt zeigeZugNav am Ende auf die Knoten, darum nicht im Teil (sonst wiche der Merker vom Knoten ab)
       return `<span class="z${i === letzter ? ' aktuell' : ''}${istFlo(i) ? ' du' : ''}" data-ply="${i}">${sym}${esc(sanAnzeige(z.san[i]))}</span>`;
@@ -1120,6 +1123,7 @@ export function zeige(root, params, app) {
   function coachErgebnis(ply, { neu = true } = {}) {
     const e = z.live[ply];
     if (!e || e.status !== 'fertig' || !liveAn()) return;
+    if (z.liveStumm[ply]) { coachLeer(); return; }
     const erg = e.erg;
     const k = erg.klasse;
     const ende = erg.analyseNachher && erg.analyseNachher.ende;
@@ -1358,6 +1362,7 @@ export function zeige(root, params, app) {
       eintrag.erg = erg;
       z.liveKlassen[ply] = erg.klasse;
       z.liveTrivial[ply] = erg.trivial === true;
+      z.liveStumm[ply] = ungenauStill(erg);
       merkeSerie();
       speichereLaufend();
       zeigeBewertung(ply);
@@ -1395,7 +1400,7 @@ export function zeige(root, params, app) {
     if (!botHatGezogen && z.phase !== 'ende' || z.phase === 'ende' && z.zuege.length === ply + 1) {
       const nach = e.erg.uci.slice(2, 4);
       brett.markiere(null, 'bewertung');
-      if (an) {
+      if (an && !z.liveStumm[ply]) {
         brett.markiere([nach], 'k-' + k);
         brett.zeigeAbzeichen(nach, k);
         effekt(nach, k);
@@ -1760,7 +1765,7 @@ export function zeige(root, params, app) {
     const anzahl = z.zuege.length - fp;
     for (let i = 0; i < anzahl; i++) {
       z.chess.undo();
-      z.zuege.pop(); z.san.pop(); z.verbose.pop(); z.fens.pop(); z.liveKlassen.pop(); z.liveTrivial.pop();
+      z.zuege.pop(); z.san.pop(); z.verbose.pop(); z.fens.pop(); z.liveKlassen.pop(); z.liveTrivial.pop(); z.liveStumm.pop();
       const e = z.live.pop();
       if (e && e.erledigt) e.erledigt();   // wartende Bot-Pause loesen; Marke ist damit veraltet
     }
@@ -1843,6 +1848,7 @@ export function zeige(root, params, app) {
       hinweise: z.hinweise, zuruecknahmen: z.zuruecknahmen, liveKlassen: z.liveKlassen.slice(), gestartet: z.gestartet,
       modus: z.modus, ziel: z.ziel, extra: z.extra, maxSerie: z.maxSerie,
       liveTrivial: z.zuege.map((_, i) => z.liveTrivial[i] === true),
+      liveStumm: z.zuege.map((_, i) => z.liveStumm[i] === true),
       ...spielFelder(),
       ...(schachuhr ? { uhr: uhrStand(Date.now()) } : {}),
     };
@@ -2982,7 +2988,7 @@ export function zeige(root, params, app) {
   const nachholen = !!(laufend && fpStart >= 0 && !z.liveKlassen[fpStart]);
   if (nachholen) neuerLiveEintrag(fpStart);
   if (nachholen && liveAn()) coachRechnet(fpStart, { sofort: true });
-  else if (laufend && fpStart >= 0 && z.liveKlassen[fpStart] && liveAn()) {
+  else if (laufend && fpStart >= 0 && z.liveKlassen[fpStart] && !z.liveStumm[fpStart] && liveAn()) {
     coachZeige(`<span class="c-symbol">${symbolSvg(z.liveKlassen[fpStart])}</span><div class="c-kopf"><span class="c-klasse">${esc(t('partie.coach.weiter'))}</span>
       <span class="c-zug">${esc(zugLabel(fpStart))}</span></div><p class="c-text">${esc(t('partie.coach.letzterZug', { wort: KLASSEN_WORT[z.liveKlassen[fpStart]] }))}</p>`,
     `k-${z.liveKlassen[fpStart]} kompakt`, null);

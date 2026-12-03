@@ -1903,6 +1903,22 @@ async function testeErweiterungen(browser) {
   });
   pruefe('serieBis: Rückschlag (trivial) neutral, verschenkender Rückschlag bricht', combo.s4 === 3 && combo.s6 === 3 && combo.s8 === 4 && combo.bruch === 1, JSON.stringify(combo));
   pruefe('COMBO-Chip: keiner beim Rückschlag, data-stufe leer/heiss/ueberladen/unaufhaltsam', JSON.stringify(combo.chips) === JSON.stringify(['', 'COMBO ×4|', 'COMBO ×6|heiss', 'COMBO ×9|ueberladen', 'COMBO ×12|unaufhaltsam']), JSON.stringify(combo.chips));
+  // Flo 02.12.2026: "ungenau" nur durch die Untergrenze meldet die Partie live nicht (Merker liveStumm), sonst schon
+  const stumm = await seite.evaluate(() => {
+    const P = window.__partie;
+    const z = P.z;
+    z.zuege.length = 1; z.zuege[0] = 'e2e4'; z.san[0] = 'e4'; z.liveKlassen[0] = 'ungenau'; z.liveTrivial[0] = false;
+    z.live[0] = { status: 'fertig', erg: { klasse: 'ungenau', uci: 'e2e4', besterZug: 'd2d4', evalVorher: { cp: -800, mate: null }, evalNachher: { cp: -1150, mate: null },
+      analyseNachher: { lines: [{ eval: { cp: -1150, mate: null }, pv: [] }] }, coach: 'Test.' } };
+    return [true, false].map((an) => {
+      z.liveStumm[0] = an;
+      const n = P.protokoll.filter((x) => x.typ === 'abzeichen').length;
+      P.zeigeBewertung(0);
+      return [document.querySelectorAll('.zugliste .k-ungenau').length, document.querySelectorAll('.coach.k-ungenau').length,
+        P.protokoll.filter((x) => x.typ === 'abzeichen').length - n, z.liveKlassen[0]];
+    });
+  });
+  pruefe('Ungenau nur durch die Untergrenze: kein Zeichen, kein Coach, kein Abzeichen, Klasse bleibt; sonst gemeldet', JSON.stringify(stumm) === '[[0,0,0,"ungenau"],[1,1,1,"ungenau"]]', JSON.stringify(stumm));
   await seite.evaluate(() => { window.__test = {}; localStorage.removeItem('schach-arena:v1:laufend'); window.__app.gehe('arena'); });
   await seite.waitForSelector('.screen.arena');
   // echtes Zurueckschlagen: 1.e4 d5 2.exd5 (Bot) Dxd5 (Flo mit Schwarz) ist trivial, die Serie bleibt

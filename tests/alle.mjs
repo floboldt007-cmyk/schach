@@ -38,6 +38,7 @@ const SUITEN = [
   { name: 'konto-link', datei: 'konto-link.test.mjs', args: [], exklusiv: 'Browser-Zeitfenster (Dialoge, Uhr)', was: 'Anmelde-Link: Rückkehr, Abgleich-Riegel, zwei Tabs (Browser)' },
   { name: 'dialog-zuklappen', datei: 'dialog-zuklappen.test.mjs', args: [], exklusiv: 'Browser-Zeitfenster (Dialoge, Uhr)', was: 'Rueckfrage-Dialog: Tipp auf den Schleier loest nichts darunter aus, Klick 50 ms nach dem Schliessen kommt an (iPhone 13, SE, PC)' },
   { name: 'apple-knopf', datei: 'apple-knopf.test.mjs', args: [], was: 'Anmeldeblatt: abgeschalteter Apple-Weg berechnet unsichtbar, Google und Code-Anmeldung sichtbar, Datenhinweis nennt nur angebotene Wege (Browser)' },
+  { name: 'r37-ungenau-still', datei: 'r37-ungenau-still.test.mjs', args: [], was: 'Live: ungenau in entschiedener Lage nur durch die Untergrenze wird nicht gemeldet, die Klasse bleibt' },
   { name: 'r33-analyse-leiste', datei: 'r33-analyse-leiste.test.mjs', args: [], was: 'Analyse am Handy: die feste Knopfleiste ist deckend, unter dem Brett scheint nichts durch (hell und dunkel, Browser)' },
   { name: 'online', datei: 'online.test.mjs', args: [], was: 'Online gegen Freunde: Einladung, Zuege, Abfrage' },
   { name: 'online-haengt-vertrag', datei: 'online-haengt-vertrag.test.mjs', args: [], was: 'Haengende Online-Partie: Client wartet gewertet ranked_haengt_s + 1 s, sonst 10 Min (Vertrag mit zwei-ligen-schema.sql)' },
