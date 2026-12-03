@@ -164,6 +164,7 @@ const SUITEN = [
   { name: 'r20-sieg-frei-genau', datei: 'r20-sieg-frei-genau.test.mjs', args: [], was: 'Feinschliff R20: Sieg ohne Sterne (freie Partie, Kurs Kapitel 6) zeigt die Genauigkeit statt eines leeren Rahmens' },
   { name: 'r23-ipad-blatt', datei: 'r23-ipad-blatt.test.mjs', args: [], was: 'Feinschliff R23: Knopf Fertig im Sammlungs-Blatt ganz sichtbar ueber der Unterkante (iPad, Handy, PC)' },
   { name: 'r22-tastatur', datei: 'r22-tastatur.test.mjs', args: [], was: 'Tastatur/Vorleser: Fokus nach Ich-Blatt zurueck, Coach aufklappbar, Knoepfe benannt (PC + iPhone 13)' },
+  { name: 'r38-tabfalle', datei: 'r38-tabfalle.test.mjs', args: [], was: 'Tab-Falle der Blaetter: Felder, Links, Radios per Tab erreichbar (PC + iPhone 13)' },
   { name: 'r24-coach-verloren', datei: 'r24-coach-verloren.test.mjs', args: [], was: 'Flos Ja R24: Coach in klar verlorener Lage hoechstens Ungenau, Patzer beim Kippen bleibt' },
   { name: 'r24-koord-kontrast', datei: 'r24-koord-kontrast.test.mjs', args: [], was: 'Flos Ja R24: Brett-Koordinaten mindestens 4,5:1 auf allen Brettern, hell und dunkel, mit Schatten' },
   { name: 'r24-raetsel-tr0101', datei: 'r24-raetsel-tr0101.test.mjs', args: [], was: 'Flos Ja R24: tr-0101 hat genau eine gewinnende Loesung' },
