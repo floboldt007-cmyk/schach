@@ -97,6 +97,19 @@ pruefe('echte Ausnahmeliste laesst Preise nirgends durch', !['impressum.html', '
 pruefe('Ausnahmeliste enthaelt selbst keine Daten', pruefen(readFileSync(path.join(WURZEL, 'werkzeuge', 'privat-waechter-ausnahmen.txt'), 'utf8')
   .split('\n').map((text, i) => ({ pfad: 'x', nr: i + 1, text })), []).length === 0);
 
+// N1: lange Zeilen (Base64-Blob, Minified-Code) duerfen den CI-Job nicht in den Timeout treiben: je Probe 300.000 Zeichen
+for (const [name, t] of Object.entries({
+  buchstaben: 'a'.repeat(300000), base64: 'QUJD+/9x'.repeat(37500), ziffern: '1'.repeat(300000), punkte: 'a.'.repeat(150000),
+  domainkette: 'x' + AT + 'ab.'.repeat(100000), at_kette: 'x [' + 'at] ' + 'ab.'.repeat(100000), gross: 'A'.repeat(300000),
+})) {
+  const s = performance.now(); zeilePruefen(t); const d = performance.now() - s;
+  pruefe(`N1: lange Zeile ${name} in unter 1,5 s (${Math.round(d)} ms)`, d < 1500);
+}
+pruefe('N1: Mail am Ende einer langen Zeile wird weiter gefunden', arten('x'.repeat(5000) + ' max' + AT + 'gmail.com') === 'mail');
+pruefe('N1: Preis nach langer Zahl wird weiter gefunden', arten('1'.repeat(5000) + ' 4,99 ' + E) === 'preis');
+pruefe('kopfPfad: abschliessender Tab faellt weg', hinzugefuegt(['diff --git a/a b.md b/a b.md', '--- /dev/null', '+++ b/a b.md\t',
+  '@@ -0,0 +1 @@', '+x'].join('\n'))[0]?.pfad === 'a b.md');
+
 // 5. Kuerzen: der Treffer steht nie voll im Protokoll
 pruefe('kuerzen zeigt nur den Anfang', kuerzen('max.muster' + AT + 'gmail.com') === 'ma********');
 

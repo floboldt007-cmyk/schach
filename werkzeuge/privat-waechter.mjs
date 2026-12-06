@@ -57,13 +57,14 @@ const KEIN_ORT = new Set(['zug', 'züge', 'zuege', 'brett', 'feld', 'rand', 'end
   'aufgaben', 'rätsel', 'raetsel', 'stellungen', 'nutzer', 'schüler', 'schueler', 'start', 'schluss', 'level', 'stufe', 'runde',
   'tag', 'handy', 'abend', 'morgen', 'knoten', 'pruefung', 'prüfung', 'versuch', 'versuche', 'durchlauf', 'zuege', 'platz']);
 const EURO = '(?:€|&euro;|&#8364;|&#x20[aA][cC];|\\\\u20[aA][cC]|\\bEUR\\b|\\bEuro\\b)';
+// N1: jedes Muster setzt in einer langen Folge nur einmal an und ist begrenzt lang, sonst wuechse die Zeit quadratisch
 const ziffern = (t) => (t.match(/\d/g) || []).length;
 
 export const MUSTER = [
-  { art: 'preis', re: new RegExp('\\d+(?:[.,](?:\\d{1,2}|-{1,2}))?\\s*' + EURO + '|' + EURO + '\\s*\\d', 'g') },
-  { art: 'mail', re: /[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})/g, echt: echteMail },
+  { art: 'preis', re: new RegExp('(?<!\\d)\\d{1,12}(?:[.,](?:\\d{1,2}|-{1,2}))?\\s*' + EURO + '|' + EURO + '\\s*\\d', 'g') },
+  { art: 'mail', re: /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@([A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,10}\.[A-Za-z]{2,24})/g, echt: echteMail },
   // versteckte Form mit [at] oder (at) statt @
-  { art: 'mail', re: /[A-Za-z0-9._%+-]+\s*(?:\[at\]|\(at\)|\{at\})\s*([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})/gi, echt: echteMail },
+  { art: 'mail', re: /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}\s{0,3}(?:\[at\]|\(at\)|\{at\})\s{0,3}([A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,10}\.[A-Za-z]{2,24})/gi, echt: echteMail },
   { art: 'telefon', re: /(?:\+|\b00)49[\s/-]?(?:\(0\)[\s/-]?)?[1-9]\d{1,4}[\s/-]?\d{3,}(?:[\s-]?\d{2,})*|\b0(?:1[5-7]\d|[2-9]\d{1,3})[\s/-]\d{3,}(?:[\s-]?\d{2,})*|\b01[5-7]\d{8,9}\b|\(0\d{2,5}\)[\s/-]?\d{3,}(?:[\s-]?\d{2,})*/g },
   // andere Laendervorwahlen (+43, +41, +1 ...): mindestens drei Zifferngruppen und 9 bis 15 Ziffern
   { art: 'telefon', re: /(?<![\w.,)\]])(?:\+|\b00)(?!49)[1-9]\d{0,2}[\s/-]?(?:\(0\)[\s/-]?)?\(?\d{1,5}\)?(?:[\s/-]?\d{2,}){2,}/g,
@@ -114,7 +115,7 @@ export function ausnahmenLesen(text) {
 export const ausgenommen = (ausnahmen, pfad, art) => ausnahmen.some((a) => a.re.test(pfad) && (!a.arten || a.arten.includes(art)));
 
 function kopfPfad(z) {
-  let p = z.slice(4);
+  let p = z.slice(4).replace(/\t$/, '');      // git haengt bei Pfaden mit Leerzeichen einen Tab an
   if (p === '/dev/null') return null;
   if (p.startsWith('"') && p.endsWith('"')) p = p.slice(1, -1).replace(/\\(.)/g, '$1');
   return p.startsWith('b/') ? p.slice(2) : p;
