@@ -1,0 +1,14 @@
+# Ausnahmen fuer werkzeuge/privat-waechter.mjs. Hier stehen NUR Pfad-Muster, nie echte Daten.
+# Form: <pfad-muster> [art,art]   Arten: preis, mail, telefon, iban, adresse. Ohne Art gilt die ganze Datei.
+# * passt ohne /, ** auch ueber Ordner. Jede Zeile sagt in einem Kommentar, warum.
+
+# Gesetzlich vorgeschriebene Angaben (Anbieterkennzeichnung, Verantwortlicher, Kontakt fuer Loeschanfragen)
+impressum*.html mail,telefon,adresse
+datenschutz*.html mail,telefon,adresse
+konto-loeschen*.html mail
+
+# Fremde Bibliotheken: Lizenzvermerke nennen ihre Autoren (Pflicht der Lizenz, nichts von uns)
+vendor/** mail
+
+# Der eigene Test zeigt absichtlich Beispiele jeder Art (alle erfunden, IBAN ist das Lehrbuch-Beispiel der Bundesbank)
+tests/privat-waechter.test.mjs
