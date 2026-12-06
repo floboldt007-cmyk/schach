@@ -2,7 +2,7 @@
 // laesst Platzhalter und Schachcode in Ruhe, zeigt Funde nur gekuerzt und wird im Zweifel rot.
 // Beispielwerte sind aus Teilen zusammengesetzt, damit diese Datei selbst sauber bleibt. Laeuft im CI-Job privat-waechter.
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
@@ -150,6 +150,66 @@ r = lauf('--basis', 'gibt-es-nicht');
 pruefe('unbekannter Stand: Ausgang 2 (im Zweifel rot)', r.status === 2, r.stdout + r.stderr);
 r = lauf('--basis');
 pruefe('--basis ohne Wert: Ausgang 2', r.status === 2, r.stdout + r.stderr);
+
+// 7. W7: jeder Commit einzeln. Ein Wert, der in Commit 1 dazukommt und in Commit 2 wieder geht, liegt trotzdem im Verlauf.
+writeFileSync(path.join(ORDNER, 'kurz.js'), `export const m = '${boese}';\n`); git('add', '.'); git('commit', '-qm', 'rein');
+const reinSha = git('rev-parse', 'HEAD').stdout.trim();
+writeFileSync(path.join(ORDNER, 'kurz.js'), "export const m = '';\n"); git('add', '.'); git('commit', '-qm', 'raus');
+r = lauf('--basis', 'HEAD~2');
+pruefe('W7: Endstand allein sieht rein/raus nicht (die Luecke)', r.status === 0, r.stdout + r.stderr);
+r = lauf('--commits', 'HEAD~2..HEAD');
+pruefe('W7: --commits findet den Wert im ersten Commit: Ausgang 1', r.status === 1, r.stdout + r.stderr);
+pruefe('W7: Meldung nennt den Commit', r.stdout.includes(reinSha.slice(0, 7)), r.stdout);
+pruefe('W7: Wert steht nicht im Protokoll', !r.stdout.includes(boese) && !r.stdout.includes('gmail'), r.stdout);
+r = lauf('--commits', 'HEAD..HEAD');
+pruefe('W7: leerer Bereich: Ausgang 0', r.status === 0, r.stdout + r.stderr);
+r = lauf('--commits');
+pruefe('W7: --commits ohne Wert: Ausgang 2', r.status === 2, r.stdout + r.stderr);
+r = lauf('--commits', 'gibt-es-nicht..HEAD');
+pruefe('W7: --commits mit unbekanntem Stand: Ausgang 2', r.status === 2, r.stdout + r.stderr);
+// Altlast: genau ein bekannter Commit wird uebersprungen, mit Begruendung in der Liste
+const listeOrig = readFileSync(path.join(ORDNER, 'werkzeuge', 'privat-waechter-ausnahmen.txt'), 'utf8');
+writeFileSync(path.join(ORDNER, 'werkzeuge', 'privat-waechter-ausnahmen.txt'), listeOrig + `commit ${reinSha}  # Probe-Altlast\n`);
+r = lauf('--commits', 'HEAD~2..HEAD');
+pruefe('W7: Altlast-Commit wird uebersprungen: Ausgang 0', r.status === 0, r.stdout + r.stderr);
+pruefe('W7: Altlast-Zeile ist kein Pfad-Muster', ausnahmenLesen(`commit ${reinSha}\n`).length === 0);
+writeFileSync(path.join(ORDNER, 'werkzeuge', 'privat-waechter-ausnahmen.txt'), listeOrig);
+
+// 8. W7: Push-Haken. Nackte Gegenstelle, Klon mit core.hooksPath auf den versionierten Haken-Ordner.
+const HAKEN = path.join(WURZEL, 'werkzeuge', 'git-haken', 'pre-push');
+const FERN = mkdtempSync(path.join(os.tmpdir(), 'privat-waechter-fern-'));
+spawnSync('git', ['init', '-q', '--bare', FERN]);
+const KLON = mkdtempSync(path.join(os.tmpdir(), 'privat-waechter-klon-'));
+const k = (...a) => spawnSync('git', a, { cwd: KLON, encoding: 'utf8',
+  env: { ...process.env, PATH: path.dirname(process.execPath) + path.delimiter + process.env.PATH } });
+k('init', '-q'); k('config', 'user.email', 'probe' + AT + 'example.invalid'); k('config', 'user.name', 'Probe');
+mkdirSync(path.join(KLON, 'werkzeuge', 'git-haken'), { recursive: true });
+for (const d of ['werkzeuge/privat-waechter.mjs', 'werkzeuge/privat-waechter-ausnahmen.txt', 'CNAME']) copyFileSync(path.join(WURZEL, d), path.join(KLON, d));
+let hakenDa = true;
+try { copyFileSync(HAKEN, path.join(KLON, 'werkzeuge', 'git-haken', 'pre-push')); chmodSync(path.join(KLON, 'werkzeuge', 'git-haken', 'pre-push'), 0o755); }
+catch { hakenDa = false; }
+pruefe('Haken: werkzeuge/git-haken/pre-push ist versioniert', hakenDa);
+k('config', 'core.hooksPath', 'werkzeuge/git-haken'); k('remote', 'add', 'origin', FERN);
+k('add', '.'); k('commit', '-qm', 'basis');
+r = k('push', '-q', 'origin', 'HEAD:refs/heads/haupt');
+pruefe('Haken: sauberer neuer Zweig wird gepusht', r.status === 0, r.stdout + r.stderr);
+writeFileSync(path.join(KLON, 'gut.js'), "export const x = 'Zug 12';\n"); k('add', '.'); k('commit', '-qm', 'gut');
+r = k('push', '-q', 'origin', 'HEAD:refs/heads/haupt');
+pruefe('Haken: sauberer Folge-Commit wird gepusht', r.status === 0, r.stdout + r.stderr);
+writeFileSync(path.join(KLON, 'kurz.js'), `export const m = '${boese}';\n`); k('add', '.'); k('commit', '-qm', 'rein');
+writeFileSync(path.join(KLON, 'kurz.js'), "export const m = '';\n"); k('add', '.'); k('commit', '-qm', 'raus');
+r = k('push', '-q', 'origin', 'HEAD:refs/heads/neu');
+pruefe('Haken: neuer Zweig mit rein/raus wird abgebrochen', r.status !== 0 && /Push abgebrochen/.test(r.stderr), r.stdout + r.stderr);
+pruefe('Haken: Zweig fehlt danach auf der Gegenstelle', spawnSync('git', ['--git-dir', FERN, 'rev-parse', '--verify', '-q', 'refs/heads/neu']).status !== 0);
+pruefe('Haken: Wert steht nicht in der Ausgabe', !(r.stdout + r.stderr).includes(boese));
+r = k('push', '-q', 'origin', 'HEAD:refs/heads/haupt');
+pruefe('Haken: bestehender Zweig mit rein/raus wird abgebrochen', r.status !== 0 && /Push abgebrochen/.test(r.stderr), r.stdout + r.stderr);
+r = k('push', '-q', 'origin', ':refs/heads/haupt');
+pruefe('Haken: Zweig loeschen geht durch', r.status === 0, r.stdout + r.stderr);
+
+// 9. Impressum-Zeile in tests/daten.test.mjs (Anbieter-Anschrift ist Pflichtangabe) traegt den Vermerk
+const anbieter = readFileSync(path.join(WURZEL, 'tests', 'daten.test.mjs'), 'utf8').split('\n').find((z) => z.includes('const ANBIETER ='));
+pruefe('Anbieter-Zeile in daten.test.mjs ist mit Vermerk sauber', !!anbieter && zeilePruefen(anbieter).length === 0, anbieter && arten(anbieter));
 
 console.log(`\nPrivat-Waechter: ${ok} ok, ${schlecht} Fehler`);
 process.exitCode = schlecht ? 1 : 0;

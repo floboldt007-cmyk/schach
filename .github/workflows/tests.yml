@@ -220,6 +220,8 @@ jobs:
   # Privat-Waechter (Plan Dezember 1.2, Flos Ja 06.12.2026): Preise, Mails, Telefonnummern, IBAN und Adressen gehoeren
   # nicht in dieses oeffentliche Repo. Geprueft werden nur die Zeilen, die der PR neu hinzufuegt (Merge-Commit gegen
   # HEAD^1 = Ziel-Zweig). Fehlalarm: werkzeuge/privat-waechter-ausnahmen.txt. Unabhaengig von der Vorpruefung, kostet Sekunden.
+  # W7: zusaetzlich jeder Commit des PR einzeln (HEAD^1..HEAD^2), damit ein wieder entfernter Wert nicht durchrutscht.
+  # Live-PRs (Kopf claude/integration) nur Endstand: ihre Commits wurden beim Weg nach integration schon einzeln geprueft.
   privat-waechter:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -227,7 +229,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -235,6 +237,9 @@ jobs:
         run: node tests/privat-waechter.test.mjs
       - name: Neue Zeilen des PR pruefen
         run: node werkzeuge/privat-waechter.mjs --basis HEAD^1
+      - name: Jeden Commit des PR einzeln pruefen
+        if: github.head_ref != 'claude/integration'
+        run: node werkzeuge/privat-waechter.mjs --commits HEAD^1..HEAD^2
 
   # Merkt sich einen VOLL gruenen PR-Baum (chromium 1-3, webkit, sql, privat-waechter), damit stabil und der Gleichstand-Merge
   # ihn nicht noch einmal testen. Laeuft nur, wenn alle Jobs gruen sind (needs ohne always). Ein abgelaufenes Artefakt heisst testen.

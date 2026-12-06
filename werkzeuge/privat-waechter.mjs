@@ -5,6 +5,11 @@
 //
 // Aufruf:  node werkzeuge/privat-waechter.mjs [--basis <ref>]    Unterschied <ref>..HEAD (Vorgabe HEAD^1)
 //          node werkzeuge/privat-waechter.mjs --alles             alle Dateien im Repo (nur zum Nachsehen)
+//          node werkzeuge/privat-waechter.mjs --commits <a>..<b>  JEDER Commit in a..b einzeln (W7): ein Wert, der in
+//                                                                 Commit 1 dazukommt und in Commit 2 geht, bleibt ein Fund
+//          node werkzeuge/privat-waechter.mjs --commits neu:<sha> fuer einen neuen Zweig: Commits, die auf keinem Remote liegen
+//          Merge-Commits zaehlen hier nicht mit; ihren Inhalt prueft der Endstand (--basis). Bekannte Altlast-Commits stehen
+//          in der Ausnahmeliste als "commit <volle Kennung>" mit Grund.
 // Ausgang: 0 sauber, 1 Fund, 2 Fehler. Ein Fehler zaehlt wie ein Fund: im Zweifel rot.
 //
 // Fehlalarm? Zuerst werkzeuge/privat-waechter-ausnahmen.txt (Pfad-Muster, optional mit Art). Fuer eine einzelne
@@ -102,14 +107,27 @@ export function zeilePruefen(text) {
   return funde;
 }
 
-// Ausnahmeliste: je Zeile "<pfad-muster>" (ganze Datei) oder "<pfad-muster> <art>[,<art>]"; * ohne /, ** mit /
+const zeilenDerListe = (text) => text.split(/\r?\n/).map((z) => z.replace(/#.*/, '').trim()).filter(Boolean);
+const ALTLAST_RE = /^commit\s+([0-9a-f]{40}|[0-9a-f]{64})$/;
+
+// Ausnahmeliste: je Zeile "<pfad-muster>" (ganze Datei) oder "<pfad-muster> <art>[,<art>]"; * ohne /, ** mit /.
+// Zeilen "commit <volle Kennung>" sind keine Pfad-Muster, sondern Altlast fuer --commits (altlastLesen).
 export function ausnahmenLesen(text) {
-  return text.split(/\r?\n/).map((z) => z.replace(/#.*/, '').trim()).filter(Boolean).map((z) => {
+  return zeilenDerListe(text).filter((z) => !/^commit\s/.test(z)).map((z) => {
     const [muster, arten] = z.split(/\s+/);
     const re = new RegExp('^' + muster.split(/(\*\*|\*)/).map((t) => (t === '**' ? '.*' : t === '*' ? '[^/]*'
       : t.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))).join('') + '$');
     return { re, arten: arten ? arten.split(',') : null };
   });
+}
+
+// Nur volle Kennungen: eine Kurzform koennte spaeter auf einen zweiten Commit passen. Eine kaputte commit-Zeile ist ein Fehler.
+export function altlastLesen(text) {
+  return new Set(zeilenDerListe(text).filter((z) => /^commit\s/.test(z)).map((z) => {
+    const m = ALTLAST_RE.exec(z);
+    if (!m) throw new Error('Ausnahmeliste: Altlast braucht die volle Commit-Kennung: ' + z.slice(0, 20));
+    return m[1];
+  }));
 }
 
 export const ausgenommen = (ausnahmen, pfad, art) => ausnahmen.some((a) => a.re.test(pfad) && (!a.arten || a.arten.includes(art)));
@@ -157,7 +175,8 @@ const daten = (t) => t.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g,
 export const pfadSicher = (p) => zeilePruefen(p).length === 0;
 
 export function meldung(f) {
-  const text = `Privat-Waechter: ${f.art} (${kuerzen(f.treffer)}) gehoert nicht ins oeffentliche Repo`;
+  const wo = f.commit ? ` in Commit ${f.commit.slice(0, 10)} (Zeile im Commit)` : '';
+  const text = `Privat-Waechter: ${f.art} (${kuerzen(f.treffer)})${wo} gehoert nicht ins oeffentliche Repo`;
   if (pfadSicher(f.pfad)) return `::error file=${wert(f.pfad)},line=${f.nr}::${daten(text)}`;
   return `::error::${daten(text)}; Datei ${kuerzen(f.pfad)} (Name trifft selbst ein Muster), Zeile ${f.nr}`;
 }
@@ -172,8 +191,8 @@ export function hinweis(pfad, binaer) {
 
 export function pruefen(zeilen, ausnahmen) {
   const funde = [];
-  for (const { pfad, nr, text } of zeilen) {
-    for (const f of zeilePruefen(text)) if (!ausgenommen(ausnahmen, pfad, f.art)) funde.push({ pfad, nr, ...f });
+  for (const { pfad, nr, text, commit } of zeilen) {
+    for (const f of zeilePruefen(text)) if (!ausgenommen(ausnahmen, pfad, f.art)) funde.push({ pfad, nr, commit, ...f });
   }
   return funde;
 }
@@ -194,16 +213,41 @@ function alleZeilen() {
   return zeilen;
 }
 
+// W7: jeder Commit des Bereichs einzeln, in EINER git-Abfrage. Vor jedem Commit steht eine Zeile "\0<kennung>";
+// eine Diff-Zeile beginnt immer mit +, -, Leerzeichen oder \, kann diese Trennzeile also nicht nachmachen.
+export function commitsLesen(roh) {
+  const teile = roh.split(/^\x00([0-9a-f]{40}|[0-9a-f]{64})$/m);
+  const zeilen = [];
+  for (let j = 1; j < teile.length; j += 2) {
+    for (const z of hinzugefuegt(teile[j + 1])) zeilen.push({ ...z, commit: teile[j] });
+  }
+  return zeilen;
+}
+
+function commitZeilen(spec) {
+  let bereich;
+  if (/^neu:[0-9a-f]{40}$|^neu:[0-9a-f]{64}$/.test(spec)) bereich = [spec.slice(4), '--not', '--remotes'];
+  else if (/^[^\s.][^\s]*\.\.[^\s.][^\s]*$/.test(spec) && !spec.includes('...')) bereich = [spec];
+  else throw new Error('--commits braucht <a>..<b> oder neu:<volle Kennung>');
+  return commitsLesen(git(['log', '--no-merges', '--reverse', '-p', '--format=%x00%H', '--unified=0', '--no-color',
+    '--no-ext-diff', '--no-renames', '--text', ...bereich, '--']));
+}
+
 function main(argv) {
   const i = argv.indexOf('--basis');
   const basis = i >= 0 ? argv[i + 1] : 'HEAD^1';
   if (i >= 0 && !basis) throw new Error('--basis braucht einen Stand');
-  const ausnahmen = ausnahmenLesen(readFileSync(AUSNAHMEN_DATEI, 'utf8'));
+  const c = argv.indexOf('--commits');
+  if (c >= 0 && !argv[c + 1]) throw new Error('--commits braucht einen Bereich');
+  const liste = readFileSync(AUSNAHMEN_DATEI, 'utf8');
+  const ausnahmen = ausnahmenLesen(liste);
+  const altlast = altlastLesen(liste);
   const zeilen = argv.includes('--alles') ? alleZeilen()
+    : c >= 0 ? commitZeilen(argv[c + 1]).filter((z) => !altlast.has(z.commit))
     : hinzugefuegt(git(['diff', '--unified=0', '--no-color', '--no-ext-diff', '--no-renames', '--text', basis, 'HEAD', '--']));
   const funde = pruefen(zeilen, ausnahmen);
   for (const f of funde) console.log(meldung(f));
-  if (!argv.includes('--alles')) {
+  if (!argv.includes('--alles') && c < 0) {
     // W10: Bilder, PDF, Archive und alles Binaere, das der PR hinzufuegt oder aendert: Hinweis, nicht rot
     const teile = git(['diff', '--numstat', '-z', '--no-renames', '--diff-filter=AM', basis, 'HEAD', '--']).split('\0');
     for (const t of teile) {

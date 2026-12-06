@@ -12,3 +12,7 @@ vendor/** mail
 
 # Der eigene Test ist NICHT ausgenommen (W9): seine erfundenen Werte sind aus Teilen zusammengesetzt oder tragen den
 # Vermerk mit Art in der Zeile.
+
+# Altlast fuer --commits (W7): einzelne Commits, die schon oeffentlich sind und nur erfundene Werte tragen. Volle Kennung.
+# Erster Commit des Waechters (PR #366): Testwerte wie Musterstrasse und Beispiel-IBAN, damals per Ausnahme erlaubt (Flos Ja 06.12.2026)
+commit bbe0eae66d9b20b5adb7591a0b7d38ec481a4f5d
