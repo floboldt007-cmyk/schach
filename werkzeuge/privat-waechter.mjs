@@ -7,9 +7,13 @@
 //          node werkzeuge/privat-waechter.mjs --alles             alle Dateien im Repo (nur zum Nachsehen)
 //          node werkzeuge/privat-waechter.mjs --commits <a>..<b>  JEDER Commit in a..b einzeln (W7): ein Wert, der in
 //                                                                 Commit 1 dazukommt und in Commit 2 geht, bleibt ein Fund
-//          node werkzeuge/privat-waechter.mjs --commits neu:<sha> fuer einen neuen Zweig: Commits, die auf keinem Remote liegen
-//          Merge-Commits zaehlen hier nicht mit; ihren Inhalt prueft der Endstand (--basis). Bekannte Altlast-Commits stehen
+//          node werkzeuge/privat-waechter.mjs --commits neu:<sha> fuer einen neuen Zweig: Commits, die nicht auf origin liegen
+//          (N4: ein Commit, den nur eine andere Gegenstelle kennt, ist fuer das oeffentliche Repo nicht geprueft)
+//          Merge-Commits zaehlen mit (N1): geprueft wird, was der Merge SELBST hinzufuegt (Konfliktloesung), per
+//          git log --diff-merges=remerge (ab Git 2.36). Ein sauberer Merge ist leer. Bekannte Altlast-Commits stehen
 //          in der Ausnahmeliste als "commit <volle Kennung>" mit Grund.
+// git laeuft im Repo des Arbeitsordners, nicht im Ordner dieses Skripts (N2): der Push-Haken startet eine Kopie aus
+// origin/main in einem Temp-Ordner. Ausnahmeliste und CNAME liegen immer neben dem Skript.
 // Ausgang: 0 sauber, 1 Fund, 2 Fehler. Ein Fehler zaehlt wie ein Fund: im Zweifel rot.
 //
 // Fehlalarm? Zuerst werkzeuge/privat-waechter-ausnahmen.txt (Pfad-Muster, optional mit Art). Fuer eine einzelne
@@ -197,8 +201,16 @@ export function pruefen(zeilen, ausnahmen) {
   return funde;
 }
 
+let repo = null;
+function repoWurzel() {
+  if (repo) return repo;
+  const r = spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' });
+  if (r.status !== 0) throw new Error('kein git-Repo im Arbeitsordner: ' + (r.stderr || r.error || '').toString().trim());
+  return (repo = r.stdout.trim());
+}
+
 function git(args) {
-  const r = spawnSync('git', ['-c', 'core.quotePath=false', ...args], { cwd: WURZEL, encoding: 'utf8', maxBuffer: 1 << 30 });
+  const r = spawnSync('git', ['-c', 'core.quotePath=false', ...args], { cwd: repoWurzel(), encoding: 'utf8', maxBuffer: 1 << 30 });
   if (r.status !== 0) throw new Error('git ' + args.join(' ') + ' scheiterte: ' + (r.stderr || r.error || '').toString().trim());
   return r.stdout;
 }
@@ -206,7 +218,7 @@ function git(args) {
 function alleZeilen() {
   const zeilen = [];
   for (const pfad of git(['ls-files']).split('\n').filter(Boolean)) {
-    const roh = readFileSync(path.join(WURZEL, pfad));
+    const roh = readFileSync(path.join(repoWurzel(), pfad));
     if (roh.subarray(0, 8000).includes(0)) continue;      // binaer wie bei git: ein Nullbyte am Anfang
     roh.toString('utf8').split('\n').forEach((text, i) => zeilen.push({ pfad, nr: i + 1, text }));
   }
@@ -226,10 +238,10 @@ export function commitsLesen(roh) {
 
 function commitZeilen(spec) {
   let bereich;
-  if (/^neu:[0-9a-f]{40}$|^neu:[0-9a-f]{64}$/.test(spec)) bereich = [spec.slice(4), '--not', '--remotes'];
+  if (/^neu:[0-9a-f]{40}$|^neu:[0-9a-f]{64}$/.test(spec)) bereich = [spec.slice(4), '--not', '--remotes=origin'];
   else if (/^[^\s.][^\s]*\.\.[^\s.][^\s]*$/.test(spec) && !spec.includes('...')) bereich = [spec];
   else throw new Error('--commits braucht <a>..<b> oder neu:<volle Kennung>');
-  return commitsLesen(git(['log', '--no-merges', '--reverse', '-p', '--format=%x00%H', '--unified=0', '--no-color',
+  return commitsLesen(git(['log', '--diff-merges=remerge', '--reverse', '-p', '--format=%x00%H', '--unified=0', '--no-color',
     '--no-ext-diff', '--no-renames', '--text', ...bereich, '--']));
 }
 

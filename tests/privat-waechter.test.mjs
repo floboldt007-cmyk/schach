@@ -2,7 +2,7 @@
 // laesst Platzhalter und Schachcode in Ruhe, zeigt Funde nur gekuerzt und wird im Zweifel rot.
 // Beispielwerte sind aus Teilen zusammengesetzt, damit diese Datei selbst sauber bleibt. Laeuft im CI-Job privat-waechter.
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
@@ -174,26 +174,80 @@ r = lauf('--commits', 'HEAD~2..HEAD');
 pruefe('W7: Altlast-Commit wird uebersprungen: Ausgang 0', r.status === 0, r.stdout + r.stderr);
 pruefe('W7: Altlast-Zeile ist kein Pfad-Muster', ausnahmenLesen(`commit ${reinSha}\n`).length === 0);
 writeFileSync(path.join(ORDNER, 'werkzeuge', 'privat-waechter-ausnahmen.txt'), listeOrig);
+// N1 (Kaltpruefung 49): ein Merge zeigt, was er selbst hinzufuegt (remerge). Saubere Merges bleiben leer, sonst kaemen
+// alle Zeilen des anderen Elternteils ein zweites Mal (auch Altlast von ausserhalb des Bereichs).
+const zweigHaupt = git('rev-parse', '--abbrev-ref', 'HEAD').stdout.trim();
+git('checkout', '-qb', 'seite-alt'); writeFileSync(path.join(ORDNER, 'altwert.js'), `export const a = '${boese}';\n`);
+git('add', '.'); git('commit', '-qm', 'alter Wert');
+const altSha = git('rev-parse', 'HEAD').stdout.trim();
+git('checkout', '-q', zweigHaupt); writeFileSync(path.join(ORDNER, 'neben.js'), "export const n = 'Zug 3';\n");
+git('add', '.'); git('commit', '-qm', 'neben');
+r = git('merge', '-q', '--no-edit', 'seite-alt');
+pruefe('N1: sauberer Merge gelingt (Testaufbau)', r.status === 0, r.stdout + r.stderr);
+r = lauf('--commits', `${altSha}..HEAD`);
+pruefe('N1: sauberer Merge bringt den Wert von ausserhalb nicht noch einmal: Ausgang 0', r.status === 0, r.stdout + r.stderr);
+const vorKonflikt = git('rev-parse', 'HEAD').stdout.trim();
+git('checkout', '-qb', 'seite-konflikt'); writeFileSync(path.join(ORDNER, 'konflikt.txt'), 'seite\n');
+git('add', '.'); git('commit', '-qm', 'seite');
+git('checkout', '-q', zweigHaupt); writeFileSync(path.join(ORDNER, 'konflikt.txt'), 'haupt\n');
+git('add', '.'); git('commit', '-qm', 'haupt');
+r = git('merge', '-q', '--no-edit', 'seite-konflikt');
+pruefe('N1: Merge hat einen Konflikt (Testaufbau)', r.status !== 0, r.stdout + r.stderr);
+writeFileSync(path.join(ORDNER, 'konflikt.txt'), `${boese}\n`); git('add', '.'); git('commit', '-q', '--no-edit');
+const mergeSha = git('rev-parse', 'HEAD').stdout.trim();
+writeFileSync(path.join(ORDNER, 'konflikt.txt'), 'fertig\n'); git('add', '.'); git('commit', '-qm', 'aufgeraeumt');
+r = lauf('--commits', `${vorKonflikt}..HEAD`);
+pruefe('N1: Wert nur in der Konfliktloesung, danach entfernt: Ausgang 1', r.status === 1, r.stdout + r.stderr);
+pruefe('N1: Meldung nennt den Merge-Commit', r.stdout.includes(mergeSha.slice(0, 10)), r.stdout);
+pruefe('N1: Wert steht nicht im Protokoll', !r.stdout.includes(boese), r.stdout);
+// N3: direkte Pushes nach claude/integration prueft ein eigener CI-Job, jeden Commit seit main einzeln
+r = lauf('--commits', '0'.repeat(40) + '..HEAD');
+pruefe('N3: unbekannter Bereichsanfang: Ausgang 2 (im Zweifel rot)', r.status === 2, r.stdout + r.stderr);
+const tests = readFileSync(path.join(WURZEL, '.github', 'workflows', 'tests.yml'), 'utf8');
+const pushJob = (tests.split(/\n  privat-waechter-push:\n/)[1] || '').split(/\n  [a-z][\w-]*:\n/)[0];
+pruefe('N3: CI-Job privat-waechter-push fuer direkte Pushes nach claude/integration', pushJob.includes("github.event_name == 'push'")
+  && pushJob.includes('refs/heads/claude/integration') && pushJob.includes('--commits origin/main..HEAD')
+  && pushJob.includes('fetch-depth: 0'), pushJob.slice(0, 300));
 
-// 8. W7: Push-Haken. Nackte Gegenstelle, Klon mit core.hooksPath auf den versionierten Haken-Ordner.
-const HAKEN = path.join(WURZEL, 'werkzeuge', 'git-haken', 'pre-push');
+// 8. Push-Haken (W7, N2, N4). Er liegt im gemeinsamen git-Ordner des Klons (gilt fuer jede Arbeitskopie, auch auf altem
+// Stand) und holt Waechter und Ausnahmeliste aus origin/main. Nackte Gegenstellen, Einrichtung ueber einrichten.sh.
+const GIT_HAKEN = path.join(WURZEL, 'werkzeuge', 'git-haken');
+const SH = process.platform === 'win32'
+  ? path.resolve(spawnSync('git', ['--exec-path'], { encoding: 'utf8' }).stdout.trim(), '..', '..', '..', 'usr', 'bin', 'sh.exe') : 'sh';
+const umg = { ...process.env, PATH: path.dirname(process.execPath) + path.delimiter + process.env.PATH };
+const gitIn = (ort) => (...a) => spawnSync('git', a, { cwd: ort, encoding: 'utf8', env: umg });
+const einrichten = (ort) => spawnSync(SH, [path.join(GIT_HAKEN, 'einrichten.sh')], { cwd: ort, encoding: 'utf8', env: umg });
 const FERN = mkdtempSync(path.join(os.tmpdir(), 'privat-waechter-fern-'));
-spawnSync('git', ['init', '-q', '--bare', FERN]);
+const ZWEIT = mkdtempSync(path.join(os.tmpdir(), 'privat-waechter-zweit-'));
+spawnSync('git', ['init', '-q', '--bare', FERN]); spawnSync('git', ['init', '-q', '--bare', ZWEIT]);
 const KLON = mkdtempSync(path.join(os.tmpdir(), 'privat-waechter-klon-'));
-const k = (...a) => spawnSync('git', a, { cwd: KLON, encoding: 'utf8',
-  env: { ...process.env, PATH: path.dirname(process.execPath) + path.delimiter + process.env.PATH } });
+const k = gitIn(KLON);
 k('init', '-q'); k('config', 'user.email', 'probe' + AT + 'example.invalid'); k('config', 'user.name', 'Probe');
-mkdirSync(path.join(KLON, 'werkzeuge', 'git-haken'), { recursive: true });
+k('remote', 'add', 'origin', FERN); k('remote', 'add', 'zweit', ZWEIT);
+writeFileSync(path.join(KLON, 'README.md'), 'Schach\n'); k('add', '.'); k('commit', '-qm', 'leer');
+const leerSha = k('rev-parse', 'HEAD').stdout.trim();
+r = k('push', '-q', 'origin', 'HEAD:refs/heads/main');
+pruefe('Haken: Testaufbau, main ohne Waechter liegt auf der Gegenstelle', r.status === 0, r.stdout + r.stderr);
+k('config', 'core.hooksPath', 'werkzeuge/git-haken');            // der alte, relative Weg (N2)
+r = einrichten(KLON);
+pruefe('N2: einrichten.sh laeuft durch', r.status === 0, r.stdout + r.stderr);
+pruefe('N2: einrichten.sh entfernt den relativen core.hooksPath', k('config', '--get', 'core.hooksPath').status === 1);
+pruefe('N2: Haken liegt im gemeinsamen git-Ordner', existsSync(path.join(KLON, '.git', 'hooks', 'pre-push')));
+r = einrichten(KLON);
+pruefe('N2: einrichten.sh ein zweites Mal: Ausgang 0', r.status === 0, r.stdout + r.stderr);
+writeFileSync(path.join(KLON, 'gut.js'), "export const x = 'Zug 12';\n"); k('add', '.'); k('commit', '-qm', 'gut');
+r = k('push', '-q', 'origin', 'HEAD:refs/heads/main');
+pruefe('N2: origin/main ohne Waechter: Push abgebrochen', r.status !== 0 && /Push abgebrochen/.test(r.stderr) && /origin\/main/.test(r.stderr),
+  r.stdout + r.stderr);
+// Waechter auf main bringen (Pflege am Haken vorbei, wie beim ersten Live-Gang)
+mkdirSync(path.join(KLON, 'werkzeuge'));
 for (const d of ['werkzeuge/privat-waechter.mjs', 'werkzeuge/privat-waechter-ausnahmen.txt', 'CNAME']) copyFileSync(path.join(WURZEL, d), path.join(KLON, d));
-let hakenDa = true;
-try { copyFileSync(HAKEN, path.join(KLON, 'werkzeuge', 'git-haken', 'pre-push')); chmodSync(path.join(KLON, 'werkzeuge', 'git-haken', 'pre-push'), 0o755); }
-catch { hakenDa = false; }
-pruefe('Haken: werkzeuge/git-haken/pre-push ist versioniert', hakenDa);
-k('config', 'core.hooksPath', 'werkzeuge/git-haken'); k('remote', 'add', 'origin', FERN);
-k('add', '.'); k('commit', '-qm', 'basis');
+k('add', '.'); k('commit', '-qm', 'waechter');
+r = k('push', '-q', '--no-verify', 'origin', 'HEAD:refs/heads/main');
+pruefe('Haken: Testaufbau, Waechter liegt auf origin/main', r.status === 0, r.stdout + r.stderr);
 r = k('push', '-q', 'origin', 'HEAD:refs/heads/haupt');
 pruefe('Haken: sauberer neuer Zweig wird gepusht', r.status === 0, r.stdout + r.stderr);
-writeFileSync(path.join(KLON, 'gut.js'), "export const x = 'Zug 12';\n"); k('add', '.'); k('commit', '-qm', 'gut');
+writeFileSync(path.join(KLON, 'gut2.js'), "export const y = 'Zug 13';\n"); k('add', '.'); k('commit', '-qm', 'gut2');
 r = k('push', '-q', 'origin', 'HEAD:refs/heads/haupt');
 pruefe('Haken: sauberer Folge-Commit wird gepusht', r.status === 0, r.stdout + r.stderr);
 writeFileSync(path.join(KLON, 'kurz.js'), `export const m = '${boese}';\n`); k('add', '.'); k('commit', '-qm', 'rein');
@@ -204,8 +258,31 @@ pruefe('Haken: Zweig fehlt danach auf der Gegenstelle', spawnSync('git', ['--git
 pruefe('Haken: Wert steht nicht in der Ausgabe', !(r.stdout + r.stderr).includes(boese));
 r = k('push', '-q', 'origin', 'HEAD:refs/heads/haupt');
 pruefe('Haken: bestehender Zweig mit rein/raus wird abgebrochen', r.status !== 0 && /Push abgebrochen/.test(r.stderr), r.stdout + r.stderr);
+// N4: was nur auf einer ANDEREN Gegenstelle liegt, gilt fuer origin nicht als geprueft
+r = k('push', '-q', '--no-verify', 'zweit', 'HEAD:refs/heads/x');
+pruefe('N4: Testaufbau, rein/raus liegt auf der zweiten Gegenstelle', r.status === 0, r.stdout + r.stderr);
+r = k('push', '-q', 'origin', 'HEAD:refs/heads/n4');
+pruefe('N4: neuer Zweig nach origin mit Commit, der nur auf zweit liegt: abgebrochen', r.status !== 0 && /Push abgebrochen/.test(r.stderr),
+  r.stdout + r.stderr);
+// N2: eine Arbeitskopie auf altem Stand (ohne werkzeuge/) pusht nicht mehr ungeprueft
+const ALT = mkdtempSync(path.join(os.tmpdir(), 'privat-waechter-alt-'));
+r = k('worktree', 'add', '-q', '--detach', ALT, leerSha);
+pruefe('N2: Testaufbau, Arbeitskopie auf altem Stand', r.status === 0 && !existsSync(path.join(ALT, 'werkzeuge')), r.stdout + r.stderr);
+const alt = gitIn(ALT);
+writeFileSync(path.join(ALT, 'kurz.js'), `export const m = '${boese}';\n`); alt('add', '.'); alt('commit', '-qm', 'rein');
+writeFileSync(path.join(ALT, 'kurz.js'), "export const m = '';\n"); alt('add', '.'); alt('commit', '-qm', 'raus');
+r = alt('push', '-q', 'origin', 'HEAD:refs/heads/alt-stand');
+pruefe('N2: Arbeitskopie auf altem Stand: rein/raus wird abgebrochen', r.status !== 0 && /Push abgebrochen/.test(r.stderr), r.stdout + r.stderr);
 r = k('push', '-q', 'origin', ':refs/heads/haupt');
 pruefe('Haken: Zweig loeschen geht durch', r.status === 0, r.stdout + r.stderr);
+// Ein fremder pre-push wird nie ueberschrieben
+const DRITT = mkdtempSync(path.join(os.tmpdir(), 'privat-waechter-dritt-'));
+spawnSync('git', ['init', '-q', DRITT]);
+const fremd = '#!/bin/sh\necho fremd\n';
+writeFileSync(path.join(DRITT, '.git', 'hooks', 'pre-push'), fremd);
+r = einrichten(DRITT);
+pruefe('N2: fremder pre-push: einrichten.sh bricht ab und laesst ihn stehen', r.status !== 0
+  && readFileSync(path.join(DRITT, '.git', 'hooks', 'pre-push'), 'utf8') === fremd, r.stdout + r.stderr);
 
 // 9. Impressum-Zeile in tests/daten.test.mjs (Anbieter-Anschrift ist Pflichtangabe) traegt den Vermerk
 const anbieter = readFileSync(path.join(WURZEL, 'tests', 'daten.test.mjs'), 'utf8').split('\n').find((z) => z.includes('const ANBIETER ='));
