@@ -1,0 +1,39 @@
+# Ausnahmen fuer werkzeuge/privat-waechter.mjs. Hier stehen NUR Pfad-Muster, nie echte Daten.
+# Form: <pfad-muster> [art,art]   Arten: preis, mail, telefon, iban, adresse. Ohne Art gilt die ganze Datei.
+# * passt ohne /, ** auch ueber Ordner. Jede Zeile sagt in einem Kommentar, warum.
+
+# Gesetzlich vorgeschriebene Angaben (Anbieterkennzeichnung, Verantwortlicher, Kontakt fuer Loeschanfragen)
+impressum*.html mail,telefon,adresse
+datenschutz*.html mail,telefon,adresse
+konto-loeschen*.html mail
+
+# Fremde Bibliotheken: Lizenzvermerke nennen ihre Autoren (Pflicht der Lizenz, nichts von uns)
+vendor/** mail
+
+# Der eigene Test ist NICHT ausgenommen (W9): seine erfundenen Werte sind aus Teilen zusammengesetzt oder tragen den
+# Vermerk mit Art in der Zeile.
+
+# Altlast fuer --commits (W7): einzelne Commits, die schon oeffentlich sind und nur erfundene Werte tragen. Volle Kennung.
+# Erster Commit des Waechters (PR #366): Testwerte wie Musterstrasse und Beispiel-IBAN, damals per Ausnahme erlaubt (Flos Ja 06.12.2026)
+commit bbe0eae66d9b20b5adb7591a0b7d38ec481a4f5d
+
+# Altlast aus claude/integration (N4, Kaltpruefung 49, gemessen 06.12.2026 mit --commits origin/main..HEAD: 22 Funde in
+# 14 Commits). Alle schon oeffentlich; ohne diese Zeilen sperren sie Push-Haken und CI, sobald nur origin/main bekannt ist.
+# Testpreise in Tests
+commit 4ceb552aae69270bdff8e8a9c9702334c54e4479
+commit ba8c2b3539c0386440a708a3ff2b7778577e9b14
+commit 2ec8d83006bdb9b8ca267be2812526e8ad7aa3f2
+commit 3efa4f7a728f1f329e22354817ef94a76c1c49b0
+commit f82214fb3d9d5503674e1b672abaed9828c7e4bf
+# erfundene Testmails (Schul-Domain) und Testpreise in Schul-Tests und RLS-Test
+commit 904f26df2560eca3cb9b54a9f8ba8021f7497eda
+commit 4a617a448a4d3876665af152d3145c6019ae4d0f
+commit 411eff8e3db1389637bbc459d07530e532814da8
+# Anbieter-Angaben aus dem Impressum (Pflichtangabe) in Tests
+commit b8e38b9f5f9e5f3d90875091076fb792aff6743b
+commit ba2501722b89adf1fb7ad5d1a1a73dc5d776f88a
+commit 123f13bf2e838899b6282a151c5dbaeff82c2aa1
+# Autoren-Hinweis der Schach-Bibliothek (Lizenzvermerk, oeffentlich) in den Einstellungen
+commit ec9775a3f8c75c2c8858f8a3ccd3fe859c64a361
+commit 84c5b81503d35945982171e723b8b427562a98a0
+commit 7ca856633d54fbccbadbb5003dd389aa37a338e9

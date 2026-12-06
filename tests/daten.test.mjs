@@ -529,7 +529,7 @@ async function browserAblauf(browser) {
   // Datenschutzerklaerung und Impressum: erreichbar, Anbieter-Angaben (Name, Anschrift, E-Mail), keine Telefonnummer,
   // keine fremde E-Mail-Adresse. Beide sind fertig, ohne Entwurf und ohne Platzhalter: seit R19 (14.11.2026) steht die eigene
   // Adresse kontakt@crownmate.de drin und der Entwurfs-Kasten der Datenschutzerklaerung ist weg (Flos Entscheidung).
-  const ANBIETER = ['Florian Boldt', '51379 Leverkusen', 'kontakt@crownmate.de'];
+  const ANBIETER = ['Florian Boldt', '51379 Leverkusen', 'kontakt@crownmate.de'];  // privat-waechter: ok adresse
   const nurAnbieterKontakt = (t) => (t.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[a-z]{2,}/g) || []).every((m) => m === 'kontakt@crownmate.de')
     && !/\+49|\b0\d{2,5}[\s/-]*\d{4,}/.test(t);
   for (const [datei, muss, entwurf] of [['datenschutz.html', ['Frankfurt', 'GitHub', 'Google', 'Art. 6 Abs. 1 lit. a', 'Art. 6 Abs. 1 lit. b', 'Eltern', 'Werbung', 'Beschwerde', 'LDI NRW', ...ANBIETER], false],

@@ -217,10 +217,52 @@ jobs:
           path: artifacts/
           if-no-files-found: ignore
 
-  # Merkt sich einen VOLL gruenen PR-Baum (chromium 1-3, webkit, sql), damit stabil und der Gleichstand-Merge ihn nicht
-  # noch einmal testen. Laeuft nur, wenn alle drei Jobs gruen sind (needs ohne always). Ein abgelaufenes Artefakt heisst testen.
+  # Privat-Waechter (Plan Dezember 1.2, Flos Ja 06.12.2026): Preise, Mails, Telefonnummern, IBAN und Adressen gehoeren
+  # nicht in dieses oeffentliche Repo. Geprueft werden nur die Zeilen, die der PR neu hinzufuegt (Merge-Commit gegen
+  # HEAD^1 = Ziel-Zweig). Fehlalarm: werkzeuge/privat-waechter-ausnahmen.txt. Unabhaengig von der Vorpruefung, kostet Sekunden.
+  # W7: zusaetzlich jeder Commit des PR einzeln (HEAD^1..HEAD^2), damit ein wieder entfernter Wert nicht durchrutscht.
+  # Live-PRs (Kopf claude/integration) nur Endstand: ihre Commits wurden beim Weg nach integration schon einzeln geprueft.
+  privat-waechter:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Waechter selbst pruefen
+        run: node tests/privat-waechter.test.mjs
+      - name: Neue Zeilen des PR pruefen
+        run: node werkzeuge/privat-waechter.mjs --basis HEAD^1
+      - name: Jeden Commit des PR einzeln pruefen
+        if: github.head_ref != 'claude/integration'
+        run: node werkzeuge/privat-waechter.mjs --commits HEAD^1..HEAD^2
+
+  # N3 (Kaltpruefung 49): ein direkter Push nach claude/integration laeuft an keinem PR vorbei, und der Live-PR prueft nur
+  # den Endstand. Darum hier jeder Commit einzeln, der noch nicht auf main liegt (origin/main..HEAD), nicht nur die des
+  # letzten Pushs: die concurrency-Gruppe oben bricht einen aelteren Lauf auf integration ab, dessen Commits sonst nie
+  # geprueft wuerden. Bekannte, schon oeffentliche Altfunde stehen als Altlast in der Ausnahmeliste.
+  privat-waechter-push:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/claude/integration'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Jeden Commit seit main einzeln pruefen
+        run: node werkzeuge/privat-waechter.mjs --commits origin/main..HEAD
+
+  # Merkt sich einen VOLL gruenen PR-Baum (chromium 1-3, webkit, sql, privat-waechter), damit stabil und der Gleichstand-Merge
+  # ihn nicht noch einmal testen. Laeuft nur, wenn alle Jobs gruen sind (needs ohne always). Ein abgelaufenes Artefakt heisst testen.
   gruen-merken:
-    needs: [chromium, webkit, sql]
+    needs: [chromium, webkit, sql, privat-waechter]
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 3
