@@ -10,5 +10,5 @@ konto-loeschen*.html mail
 # Fremde Bibliotheken: Lizenzvermerke nennen ihre Autoren (Pflicht der Lizenz, nichts von uns)
 vendor/** mail
 
-# Der eigene Test zeigt absichtlich Beispiele jeder Art (alle erfunden, IBAN ist das Lehrbuch-Beispiel der Bundesbank)
-tests/privat-waechter.test.mjs
+# Der eigene Test ist NICHT ausgenommen (W9): seine erfundenen Werte sind aus Teilen zusammengesetzt oder tragen den
+# Vermerk mit Art in der Zeile.
